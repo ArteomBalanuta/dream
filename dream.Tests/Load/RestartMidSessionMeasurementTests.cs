@@ -280,6 +280,8 @@ public sealed class RestartMidSessionMeasurementTests(ITestOutputHelper output)
             // and restart-b is killed and is still waiting to respawn when the server stops.
             server2.Runtime.LootContent = WaveIRuntimeKit.AlwaysDropCatalog(drops: 1);
             await KillAWolfAsync(server2, rejoined[0]);
+            // Kill loot lies on the ground until an explicit pickup intent (ground drops).
+            Assert.Equal(1, GroundPickupKit.PickUpAll(server2.Runtime, new PlayerSessionId(Sessions[0])));
             WaveIRuntimeKit.Kill(server2.Runtime, Sessions[1]);
             await server2.TickAsync();
             Assert.True(await server2.FlushAllAsync());
