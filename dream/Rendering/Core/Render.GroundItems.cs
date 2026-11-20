@@ -1,5 +1,6 @@
 using Dream.Client.Replication;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Drops;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Shadows;
 using Dream.Rendering.Ui;
@@ -8,11 +9,11 @@ using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Core;
 
-// Ground items and NPCs (M3): the placeholder boxes in the world pass and their clickable labels in the
+// Ground items and NPCs (M3): the item models and the villagers in the world pass and their clickable labels in the
 // classic HUD. The scene calls DrawWorldEntities once a frame; the HUD pass then reads what it left.
 public partial class Render
 {
-    private readonly List<WorldBox> _worldEntityBoxes = new();
+    private GroundDropRenderer? _groundDropRenderer;
     private NpcModelRenderer? _npcModelRenderer;
     private readonly List<WorldEntityLabel> _worldEntityLabels = new();
     private ClientGroundItemCache? _entityGround;
@@ -24,13 +25,17 @@ public partial class Render
     // The vendor window's state, drawn by the classic HUD; set with DrawWorldEntities.
     public VendorHudState? Vendor { get; private set; }
 
-    public int LastWorldEntityBoxCount => _worldEntityBoxes.Count;
+    // Ground items the last DrawWorldEntities submitted.
+    public int LastGroundDropCount => _groundDropRenderer?.LastDrawnCount ?? 0;
+
+    // The ground items' models, created on the first frame that draws them.
+    public GroundDropRenderer Drops => _groundDropRenderer ??= new GroundDropRenderer(this);
 
     // The villagers' models, created on the first frame that draws them (a field initializer
     // cannot see `this`, and Render's constructor does not need one more renderer).
     public NpcModelRenderer Npcs => _npcModelRenderer ??= new NpcModelRenderer(this);
 
-    // Draws the flat boxes of the ground items, the villagers' models, and remembers what the HUD
+    // Draws the villagers' models, the ground items' models' models, and remembers what the HUD
     // labels need. deltaTime is this frame's dt: each villager's clip advances by it exactly once.
     public void DrawWorldEntities(
         Camera camera,
@@ -51,57 +56,12 @@ public partial class Render
 
         Npcs.Draw(camera, npcs, deltaTime);
 
-        _worldEntityBoxes.Clear();
-        WorldEntityRenderer.CollectBoxes(ground, npcs, camera.Position, _worldEntityBoxes);
-        if (_worldEntityBoxes.Count == 0)
-        {
-            return;
-        }
-
-        Shader shader = _shaders["default"];
-        Matrix4 view = camera.GetViewMatrix();
-        for (int n = 0; n < _worldEntityBoxes.Count; n++)
-        {
-            WorldBox box = _worldEntityBoxes[n];
-            shader.Use();
-            shader.SetVector3("color", box.Color);
-            DrawCubeInternal(shader, Matrix4.CreateScale(box.Size) * Matrix4.CreateTranslation(box.Center), view);
-        }
+        Drops.Draw(camera, ground, FogOrigin ?? camera.Position);
     }
 
-    // The ground items' boxes as shadow casters: the boxes DrawWorldEntities collected last frame, drawn depth-only with the
-    // fallback cube mesh (one call per box, where the visible pass's debug cube costs six). Returns the boxes drawn.
-    internal int DrawShadowGroundItems(in ShadowCasterView view)
-    {
-        Shader? shader = null;
-        int drawn = 0;
-        try
-        {
-            for (int n = 0; n < _worldEntityBoxes.Count; n++)
-            {
-                WorldBox box = _worldEntityBoxes[n];
-                Vector3 half = box.Size * 0.5f;
-                if (!view.Accepts(box.Center - half, box.Center + half))
-                {
-                    continue;
-                }
-
-                shader ??= BeginShadowDepthProgram(in view.View, in view.Projection);
-                shader.SetModelMatrix(Matrix4.CreateScale(box.Size) * Matrix4.CreateTranslation(box.Center));
-                _fallbackCubeBuffer.DrawBatched();
-                drawn++;
-            }
-        }
-        finally
-        {
-            if (shader is not null)
-            {
-                StaticMeshBuffer.EndBatchedDraws();
-            }
-        }
-
-        return drawn;
-    }
+    // The ground items as shadow casters: the drops DrawWorldEntities collected last frame, depth-only (no rings).
+    // Returns the items drawn.
+    internal int DrawShadowGroundItems(in ShadowCasterView view) => Drops.DrawCasters(in view);
 
     // Projects the ground-item and NPC labels into the classic HUD's label list.
     private void AppendEconomyLabels(Camera camera)
