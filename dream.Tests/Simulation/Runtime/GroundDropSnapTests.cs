@@ -40,20 +40,65 @@ public sealed class GroundDropSnapTests
 
     private static float FloorOf(WorldSessionRuntime runtime) => runtime.SnapDrop(new Vector3(X, 1.5f, Z), X, Z).Y;
 
+    // The standing height of a column (the top of its highest solid cell), or -1 with nothing in it.
+    private static int TopOf(WorldSessionRuntime runtime, int x, int z)
+    {
+        for (int y = runtime.Map.Height - 1; y >= 0; y--)
+        {
+            if (runtime.Map.TryGetCubeAtCell(x, y, z)?.IsSolid == true)
+            {
+                return y + 1;
+            }
+        }
+
+        return -1;
+    }
+
+    // The first cell (x0, z0) whose columns x0-3..x0+3 by z0-3..z0+3 are all one flat height: the startup map has hills,
+    // and these tests need open floor round their cubes. Scans from the middle of the map outward in x.
+    private static (int X, int Z, int Floor) FlatPatch(WorldSessionRuntime runtime, int xMin, int xMax)
+    {
+        for (int cx = xMin; cx <= xMax; cx++)
+        {
+            for (int cz = 4; cz < runtime.Map.Depth - 4; cz++)
+            {
+                int top = TopOf(runtime, cx, cz);
+                bool flat = top > 0;
+                for (int dx = -3; dx <= 3 && flat; dx++)
+                {
+                    for (int dz = -3; dz <= 3 && flat; dz++)
+                    {
+                        int x = cx + dx;
+                        flat = x >= 0 && x < runtime.Map.Width && TopOf(runtime, x, cz + dz) == top;
+                    }
+                }
+
+                if (flat)
+                {
+                    return (cx, cz, top);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("no flat patch on the startup map");
+    }
+
     [Fact]
     public void ARingPointInsideATwoBlockPillar_StepsInToAnOpenFloorPoint_NeverIntoTheCube()
     {
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
-        float floor = FloorOf(runtime);
-        AddColumn(runtime, 20, 20, floor, 2);
-        Vector3 death = new(19.6f, floor, 20.5f);
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        AddColumn(runtime, cx, cz, floor, 2);
+        float z = cz + 0.5f;
+        Vector3 death = new(cx - 1.6f, floor, z);
 
-        // The full ring point (20.3) and the 0.7 step (20.09) are in the pillar; the 0.4 step (19.88) is open floor.
-        Vector3 snapped = runtime.SnapDrop(death, 20.3f, 20.5f);
+        // The full ring point (cx + 0.3) is in the pillar, the 0.7 step (cx - 0.27) leaves no room for the body beside it, and
+        // the 0.4 step (cx - 0.84) is open floor.
+        Vector3 snapped = runtime.SnapDrop(death, cx + 0.3f, z);
 
         Assert.Equal(floor, snapped.Y);
-        Assert.Equal(19.6f + (0.7f * 0.4f), snapped.X, 3);
-        Assert.Equal(20.5f, snapped.Z);
+        Assert.Equal(cx - 1.6f + (1.9f * 0.4f), snapped.X, 3);
+        Assert.Equal(z, snapped.Z);
         AssertStandableInsideMap(runtime, snapped);
     }
 
@@ -61,18 +106,18 @@ public sealed class GroundDropSnapTests
     public void ARingPointOverACliffDeeperThanTheRise_NeverLandsInTheAir()
     {
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
-        float floor = FloorOf(runtime);
-        for (int x = 10; x <= 19; x++)
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        for (int x = cx - 3; x <= cx; x++)
         {
-            AddColumn(runtime, x, 20, floor, 3);
+            AddColumn(runtime, x, cz, floor, 3);
         }
 
         // On the top of a 3 m wall; the ring point is off its end, 3 m above the floor.
-        Vector3 death = new(19.5f, floor + 3f, 20.5f);
-        Vector3 snapped = runtime.SnapDrop(death, 20.2f, 20.5f);
+        Vector3 death = new(cx + 0.5f, floor + 3f, cz + 0.5f);
+        Vector3 snapped = runtime.SnapDrop(death, cx + 1.2f, cz + 0.5f);
 
         Assert.Equal(floor + 3f, snapped.Y);
-        Assert.True(snapped.X < 20f);
+        Assert.True(snapped.X < cx + 1f);
         AssertStandableInsideMap(runtime, snapped);
     }
 
@@ -80,11 +125,23 @@ public sealed class GroundDropSnapTests
     public void ADeathNextToTheMapEdge_NeverGivesAPointOutsideTheMap()
     {
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
-        float floor = FloorOf(runtime);
-        Vector3 death = new(0.9f, floor, 20.5f);
+        // A flat strip along the x = 0 border.
+        int z = -1;
+        int floor = -1;
+        for (int cz = 1; cz < runtime.Map.Depth - 1 && z < 0; cz++)
+        {
+            floor = TopOf(runtime, 0, cz);
+            if (floor > 0 && TopOf(runtime, 1, cz) == floor && TopOf(runtime, 2, cz) == floor)
+            {
+                z = cz;
+            }
+        }
+
+        Assert.True(z > 0, "no flat strip at the map edge");
+        Vector3 death = new(0.9f, floor, z + 0.5f);
 
         // The ring point is at x = 0.2, outside the 0.5 m margin.
-        Vector3 snapped = runtime.SnapDrop(death, 0.2f, 20.5f);
+        Vector3 snapped = runtime.SnapDrop(death, 0.2f, z + 0.5f);
 
         AssertStandableInsideMap(runtime, snapped);
         Assert.NotEqual(0.2f, snapped.X);
@@ -94,12 +151,12 @@ public sealed class GroundDropSnapTests
     public void ADeathBoxedInSoEveryRingCandidateFails_GivesExactlyTheDeathPosition()
     {
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
-        float floor = FloorOf(runtime);
-        AddColumn(runtime, 20, 20, floor, 3);
-        Vector3 death = new(20.5f, floor + 3f, 20.5f);
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        AddColumn(runtime, cx, cz, floor, 3);
+        Vector3 death = new(cx + 0.5f, floor + 3f, cz + 0.5f);
 
-        // Every candidate (22.0, 21.55, 21.1) is off the one-cell column, 3 m above the floor.
-        Vector3 snapped = runtime.SnapDrop(death, 22f, 20.5f);
+        // Every candidate (cx + 2, cx + 1.55, cx + 1.1) is off the one-cell column, 3 m above the floor.
+        Vector3 snapped = runtime.SnapDrop(death, cx + 2f, cz + 0.5f);
 
         Assert.Equal(death, snapped);
         AssertStandableInsideMap(runtime, snapped);
