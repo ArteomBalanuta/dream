@@ -25,6 +25,7 @@ ASSET_GENERATORS = (
     ("gen_ground_flora", lambda m, root: m.main(root / "animations" / "ground")),
     ("gen_ground_stone", lambda m, root: m.main(root / "animations" / "ground")),
     ("gen_ground_decals", lambda m, root: m.main(root / "animations" / "ground")),
+    ("gen_drops", lambda m, root: m.main(root / "animations" / "drops")),
 )
 
 
