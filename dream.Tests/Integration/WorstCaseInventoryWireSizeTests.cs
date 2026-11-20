@@ -2,6 +2,7 @@ using OpenTK.Mathematics;
 using Xunit;
 using Xunit.Abstractions;
 using Dream.Multiplayer.Protocol;
+using Dream.Multiplayer.Sessions;
 using Dream.Server;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
@@ -80,7 +81,7 @@ public sealed class WorstCaseInventoryWireSizeTests(ITestOutputHelper output)
 
             Assert.Empty(inventory.BuildSnapshot(key).Slots);
 
-            // 63 rolled 1x1 items in the bag; the 64th comes from the kill.
+            // 63 rolled 1x1 items in the bag; the 64th comes from the kill (dropped, then picked up).
             for (int i = 0; i < BagGrid.CellCount - 1; i++)
             {
                 Assert.Equal(
@@ -104,7 +105,16 @@ public sealed class WorstCaseInventoryWireSizeTests(ITestOutputHelper output)
                 await client.WaitForSnapshotTickAsync(server.Runtime.CurrentServerTick);
             }
 
-            WireFrame frame = client.Frames.First(f => f.Decoded.Message is InventoryPushMessage);
+            // The kill's own push only says the item went to the ground. The 64th item is picked up and the host
+            // pushes the whole bag, as a trade or a quest turn-in does (MarkInventoryPush).
+            GroundItemSnapshot ground = Assert.Single(GroundPickupKit.Ground(server.Runtime));
+            Assert.Equal(InventoryEquipOutcome.Equipped, inventory.TryPickUpGround(key, ground.ItemInstanceId, ground.Position, server.Runtime.CurrentServerTick));
+            server.Runtime.MarkInventoryPush(new PlayerSessionId(client.SessionId));
+            await server.TickAsync();
+            Assert.True(await server.FlushAllAsync());
+            await client.WaitForSnapshotTickAsync(server.Runtime.CurrentServerTick);
+
+            WireFrame frame = client.Frames.First(f => f.Decoded.Message is InventoryPushMessage { Inventory: not null });
             push = (InventoryPushMessage)frame.Decoded.Message;
             pushBytes = frame.Payload.Length;
             await server.DisconnectAsync(client);

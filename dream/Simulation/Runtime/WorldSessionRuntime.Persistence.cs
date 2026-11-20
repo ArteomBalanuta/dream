@@ -65,7 +65,7 @@ public sealed partial class WorldSessionRuntime : IRuntimePersistenceHost
         ApplyPersistedPlayerState(sessionId, profile, worldState);
         ApplyLoadedInventory(profile.PlayerName, inventory);
         // A rejoin gives the character a new actor id; the client judges a ground claim by actor id.
-        if (TryResolveAuthoritativePlayerTarget(sessionId, out _, out IAuthoritativePlayerTarget? claimant) && claimant != null)
+        if (_sessions.TryGet(sessionId, out ConnectedPlayer? claimant) && claimant != null)
         {
             _inventory.RebindGroundClaims(profile.PlayerName, claimant.ActorId);
         }
