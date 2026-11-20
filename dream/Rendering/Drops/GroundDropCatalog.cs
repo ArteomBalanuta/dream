@@ -68,8 +68,8 @@ public static class GroundDropCatalog
     // Max horizontal vertex distance of each model in wu (the manifest's "radius"; a test pins it within 0.02).
     private static readonly float[] Radii =
     [
-        0.36f, 0.26f, 0.34f, 0.30f, 0.34f, 0.36f, 0.35f, 0.36f, 0.22f, 0.27f, 0.21f, 0.22f, 0.21f, 0.18f, 0.24f, 0.18f,
-        0.18f, 0.24f, 0.26f, 0.30f, 0.15f, 0.13f, 0.13f, 0.11f, 0.11f, 0.22f,
+        0.37f, 0.26f, 0.30f, 0.28f, 0.27f, 0.36f, 0.38f, 0.37f, 0.29f, 0.27f, 0.18f, 0.28f, 0.17f, 0.17f, 0.24f, 0.20f,
+        0.20f, 0.24f, 0.26f, 0.22f, 0.11f, 0.11f, 0.14f, 0.08f, 0.06f, 0.17f,
     ];
 
     // Resolved once: AssetPaths combines on every read, and per-draw lookups must not allocate.
