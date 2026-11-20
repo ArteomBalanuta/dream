@@ -110,11 +110,15 @@ public sealed partial class WorldSessionRuntime
         return SnapDrop(deathPosition, ring.X, ring.Z);
     }
 
-    // The ring-radius fractions tried after the full ring point (0.7 m, then 0.5 m and 0.3 m on the kill ring).
-    private static readonly float[] SnapDropSteps = [1f, 0.7f, 0.4f];
+    // The ring-radius fractions tried, from the full ring point (0.7 m on the kill ring, then 0.5 m and 0.3 m)
+    // down to the reference x/z itself.
+    private static readonly float[] SnapDropSteps = [1f, 0.7f, 0.4f, 0f];
 
     // Snaps (x, z) to standable ground within DropSnapMaxRise of reference.Y; else steps that point toward the
-    // reference x/z; else the reference position. The reference is a place a body stands (a death, a caller).
+    // reference x/z (the last step is the reference x/z). When even that fails -- the reference is in the air (a
+    // body centre, a flyer, an enemy over a fresh crater) or in a pocket too tight for a body -- straight down onto
+    // the first solid cell under the reference, so a drop never floats and never jumps to a hilltop above; the raw
+    // reference only when it is itself inside a solid cell or has nothing under it.
     internal Vector3 SnapDrop(Vector3 reference, float x, float z)
     {
         for (int i = 0; i < SnapDropSteps.Length; i++)
@@ -126,6 +130,28 @@ public sealed partial class WorldSessionRuntime
                 && MathF.Abs(standable.Y - reference.Y) <= DropSnapMaxRise)
             {
                 return standable;
+            }
+        }
+
+        return FloorUnder(reference);
+    }
+
+    private Vector3 FloorUnder(Vector3 reference)
+    {
+        var map = Map;
+        int cellX = (int)MathF.Floor(reference.X);
+        int cellZ = (int)MathF.Floor(reference.Z);
+        int top = Math.Min((int)MathF.Floor(reference.Y), map.Height - 1);
+        if (!float.IsFinite(reference.Y) || top < 0 || IsSolidCell(map, cellX, top, cellZ))
+        {
+            return reference;
+        }
+
+        for (int y = top - 1; y >= 0; y--)
+        {
+            if (IsSolidCell(map, cellX, y, cellZ))
+            {
+                return new Vector3(reference.X, y + 1f, reference.Z);
             }
         }
 

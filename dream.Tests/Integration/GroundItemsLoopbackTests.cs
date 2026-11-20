@@ -333,7 +333,11 @@ public sealed class GroundItemsLoopbackTests
                     Assert.Equal(Band, item.ItemKind);
                     Assert.Equal(targetA.ActorId, item.ClaimantActorId);
                     Assert.True(item.ClaimExpiresTick >= dropTick + (ulong)PlayerInventoryService.GroundClaimTicks);
-                    Assert.True(Vector3.Distance(item.Position, targetA.Position) < 1f);
+                    // On the kill ring (0.7 m or stepped in), snapped onto standable ground within the rise bound: the
+                    // startup map has one-block steps round the spot.
+                    Vector2 flat = item.Position.Xz - targetA.Position.Xz;
+                    Assert.True(flat.Length < 1f, $"{item.Position} vs {targetA.Position}");
+                    Assert.True(MathF.Abs(item.Position.Y - targetA.Position.Y) <= WorldSessionRuntime.DropSnapMaxRise, $"{item.Position} vs {targetA.Position}");
                 });
             }
 

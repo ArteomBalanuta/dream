@@ -28,7 +28,9 @@ public sealed partial class WorldSessionRuntime
 
     internal int GroundItemCount => _inventory.GroundItemCount;
 
-    // Called by the persistence bridge's world restore, before the first tick.
+    // Startup only: called by the persistence bridge's world restore, before the first tick and before any client
+    // joins. Restored items queue no upsert (joiners get them in their Reset), so a mid-session restore would never
+    // reach clients that already hold a ground list.
     internal void RestoreGroundItems(IReadOnlyList<PersistedItemInstance> items)
         => _inventory.RestoreGroundItems(items, CurrentServerTick);
 

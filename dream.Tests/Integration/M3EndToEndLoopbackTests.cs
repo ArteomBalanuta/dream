@@ -51,14 +51,15 @@ public sealed class M3EndToEndLoopbackTests
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
     private static readonly Vector3 Pen = new(45f, 1f, 45f);
-    // The standable surface of the flat startup arena, where a kill's drop snaps: the top of the highest solid cell
-    // in the enemy's column, read from the map.
+    // The surface a drop at `at` rests on: the top of the first solid cell at or below it, read from the map. Not
+    // the column's highest cell -- the startup map has hills and overhangs, and a drop snaps to the surface nearest
+    // the death height, not to the top of the column.
     private static float ArenaSurfaceY(WireLoopbackServer server, Vector3 at)
     {
         Map map = server.Runtime.Map;
         int x = (int)MathF.Floor(at.X);
         int z = (int)MathF.Floor(at.Z);
-        for (int y = map.Height - 1; y >= 0; y--)
+        for (int y = (int)MathF.Floor(at.Y); y >= 0; y--)
         {
             if (map.TryGetCubeAtCell(x, y, z)?.IsSolid == true)
             {

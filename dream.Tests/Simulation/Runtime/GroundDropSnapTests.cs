@@ -9,7 +9,8 @@ using Dream.Tests.Support;
 namespace Dream.Tests.Simulation.Runtime;
 
 // Kill drops and /dev drops share one snap (WorldSessionRuntime.SnapDrop): onto standable ground within
-// DropSnapMaxRise of the reference height, else the same ring point stepped in toward the reference, else the reference itself. And a drop's claim
+// DropSnapMaxRise of the reference height, else the same ring point stepped in toward the reference (the last step
+// is the reference x/z), else straight down onto the first solid cell under the reference. And a drop's claim
 // follows its character across a leave: a reused actor id must never make it look like the next joiner's own.
 public sealed class GroundDropSnapTests
 {
@@ -159,6 +160,20 @@ public sealed class GroundDropSnapTests
         Vector3 snapped = runtime.SnapDrop(death, cx + 2f, cz + 0.5f);
 
         Assert.Equal(death, snapped);
+        AssertStandableInsideMap(runtime, snapped);
+    }
+
+    [Fact]
+    public void AReferenceHighInTheAir_LandsOnTheFloorUnderIt_NeverFloating()
+    {
+        using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        // A /dev drop from a flyer or a kill over a fresh crater: 5 m above flat floor, beyond every bounded step.
+        Vector3 reference = new(cx + 0.5f, floor + 5f, cz + 0.5f);
+
+        Vector3 snapped = runtime.SnapDrop(reference, cx + 1.2f, cz + 0.5f);
+
+        Assert.Equal(new Vector3(reference.X, floor, reference.Z), snapped);
         AssertStandableInsideMap(runtime, snapped);
     }
 
