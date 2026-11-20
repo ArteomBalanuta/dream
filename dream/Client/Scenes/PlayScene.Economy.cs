@@ -54,6 +54,7 @@ public partial class PlayScene
     // through PressEscape (TryCloseNpcWindows), before the pause menu.
     private void HandleInteractKey(KeyboardState keyboardState)
     {
+        _pickupSentThisFrame = 0;
         UpdateEconomyState();
         bool pressed = keyboardState.IsKeyDown(Keys.E);
         bool edge = pressed && !_wasInteractKeyPressed;
@@ -140,25 +141,18 @@ public partial class PlayScene
     }
 
     // E and a label click on the same item in one frame would send two pickups, and the second one comes back
-    // "gone". A pickup of the id just sent is dropped for this long, or until the cache no longer holds the
-    // item (a refused pickup leaves it there, so it can be tried again after the window).
-    private const long PickupDedupeMilliseconds = 500;
-
-    private long _lastPickupId;
-    private long _lastPickupTimestamp;
+    // "gone". Only that is suppressed: the id sent this frame is remembered and forgotten at the next frame
+    // (HandleInteractKey runs once a frame), so a retry after a refusal goes out at once.
+    private long _pickupSentThisFrame;
 
     private void SendGroundPickup(long itemInstanceId)
     {
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (_lastPickupId == itemInstanceId
-            && _groundItems.TryGet(itemInstanceId, out _)
-            && System.Diagnostics.Stopwatch.GetElapsedTime(_lastPickupTimestamp, now).TotalMilliseconds < PickupDedupeMilliseconds)
+        if (_pickupSentThisFrame == itemInstanceId)
         {
             return;
         }
 
-        _lastPickupId = itemInstanceId;
-        _lastPickupTimestamp = now;
+        _pickupSentThisFrame = itemInstanceId;
         SendEconomyIntent(new GroundPickupIntent(itemInstanceId));
     }
 

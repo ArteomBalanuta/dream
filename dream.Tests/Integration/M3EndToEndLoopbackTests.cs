@@ -51,6 +51,8 @@ public sealed class M3EndToEndLoopbackTests
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
     private static readonly Vector3 Pen = new(45f, 1f, 45f);
+    // The standable surface of the flat startup arena, where a kill's drop snaps.
+    private const float ArenaSurfaceY = 2f;
     private static readonly Vector3 SpotA = new(20f, 1.5f, 20f);
     private static readonly Vector3 SpotB = new(22f, 1.5f, 20f);
     private static readonly Vector3 NearTheVendor = new(5f, 1.5f, 5f);
@@ -110,9 +112,6 @@ public sealed class M3EndToEndLoopbackTests
 
     // One frame with E held, one with nothing: the edge PlayScene.HandleInteractKey fires on. The sequence
     // of the intent it sent, or null when E did nothing.
-    // Longer than the scene's pickup-intent de-dup window (0.5 s).
-    private const int PickupDedupeWait = 600;
-
     private static ulong? PressE(HeadlessPlayScene client)
     {
         MethodInfo handle = typeof(PlayScene).GetMethod("HandleInteractKey", Fields)!;
@@ -344,7 +343,7 @@ public sealed class M3EndToEndLoopbackTests
             Assert.Equal(Band, onGround.ItemKind);
             // The ring's first point, snapped to standable ground: x and z are the ring's, y the surface within 1.5 m.
             Assert.True(Vector3.Distance(onGround.Position * new Vector3(1f, 0f, 1f), (kill.Enemy.Position + new Vector3(0.7f, 0f, 0f)) * new Vector3(1f, 0f, 1f)) < 0.05f, $"{onGround.Position} vs death at {kill.Enemy.Position}");
-            Assert.True(MathF.Abs(onGround.Position.Y - kill.Enemy.Position.Y) <= 1.5f, $"{onGround.Position} vs death at {kill.Enemy.Position}");
+            Assert.Equal(ArenaSurfaceY, onGround.Position.Y);
             Assert.True(Vector3.Distance(onGround.Position, kill.Placed) < 1.5f, $"{onGround.Position} vs placed at {kill.Placed}");
             Assert.Equal(targetA.ActorId, onGround.ClaimantActorId);
             Assert.True(onGround.ClaimExpiresTick > runtime.CurrentServerTick);
@@ -375,25 +374,25 @@ public sealed class M3EndToEndLoopbackTests
                 AssertRejected(await ResultAsync(server, both, b, strangerKey), "reserved for another player");
             }
 
-            // A repeat intent for the same item inside the scene's 0.5 s window is dropped (E and a label click in
-            // one frame), so wait the window out before the forced one.
-            await Task.Delay(PickupDedupeWait);
+            // PressE ends on a release frame, so the forced intent is a frame later and is not de-duplicated.
             ulong? forced = Request(b, HudInteractionRequest.None with { GroundPickupId = groundId });
             AssertRejected(await ResultAsync(server, both, b, forced), "reserved for another player");
             Assert.Equal(1, runtime.GroundItemCount);
             Assert.DoesNotContain(InventoryOf(server, SessionB).AllItems(), item => item.ItemInstanceId == groundId);
 
             // ---- the winner presses E with a full bag: the server says so; with room, E picks it up ----
-            ulong? full = PressE(a);
-            Assert.NotNull(full);
+            ulong full0 = NextActionSequence(a);
+            typeof(PlayScene).GetMethod("HandleInteractKey", Fields)!.Invoke(a.Scene, [Keyboard(Keys.E)]);
+            Assert.True(NextActionSequence(a) > full0);
+            ulong? full = full0;
             // E and a label click on the same item in one frame send one intent, not two.
             Assert.Null(Request(a, HudInteractionRequest.None with { GroundPickupId = groundId }));
+            ReleaseE(a);
             AssertRejected(await ResultAsync(server, both, a, full), "backpack is full");
             Assert.Equal(1, runtime.GroundItemCount);
 
             InventorySlotSnapshot band = InventoryOf(server, SessionA).BagItems().First(slot => slot.Item!.Value.ItemKind == Band);
             Assert.Equal(InventoryEquipOutcome.Equipped, runtime.InventoryService.TryDestroy(keyA, band.SlotIndex, band.Item!.Value.ItemInstanceId));
-            await Task.Delay(PickupDedupeWait);
             ulong? pickup = PressE(a);
             Assert.NotNull(pickup);
             ServerActionMessage picked = await ResultAsync(server, both, a, pickup);
@@ -535,7 +534,7 @@ public sealed class M3EndToEndLoopbackTests
         Kill kill = await KillAsync(server, [a], a);
         GroundItemSnapshot onGround = Assert.Single(ServerGround(server));
         Assert.True(Vector3.Distance(onGround.Position * new Vector3(1f, 0f, 1f), (kill.Enemy.Position + new Vector3(0.7f, 0f, 0f)) * new Vector3(1f, 0f, 1f)) < 0.05f);
-        Assert.True(MathF.Abs(onGround.Position.Y - kill.Enemy.Position.Y) <= 1.5f);
+        Assert.Equal(ArenaSurfaceY, onGround.Position.Y);
         await GroundSettledAsync(a, 1);
 
         // A second client joins now: the item reaches it through a Reset, with the killer's claim.
