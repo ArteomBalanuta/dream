@@ -107,17 +107,11 @@ public sealed class LootFeedbackSystem
 
         if (notice.Lost && notice.Gone)
         {
-            // The overflow found no room on the ground either: it is really gone.
-            return string.Concat("Backpack full: ", name, " was lost");
+            // The drop found no room on the ground either: it is really gone.
+            return string.Concat(name, " was lost");
         }
 
-        if (notice.Lost)
-        {
-            // Overflow now lands on the ground (M3), where it can still be picked up.
-            return string.Concat("Backpack full: ", name, " dropped on the ground");
-        }
-
-        if (name.EndsWith(" gold", StringComparison.Ordinal))
+        if (!notice.Lost && name.EndsWith(" gold", StringComparison.Ordinal))
         {
             // The server's gold credit ("12 gold"): coin has no rarity.
             return string.Concat("Looted: ", name);
@@ -131,9 +125,11 @@ public sealed class LootFeedbackSystem
             _ => null,
         };
 
+        // Lost: a kill's drop went to the ground (pick it up with E). Otherwise a pickup.
+        string prefix = notice.Lost ? "Dropped: " : "Looted: ";
         return rarity is null
-            ? string.Concat("Looted: ", name)
-            : string.Concat("Looted: ", name, " (", rarity, ")");
+            ? string.Concat(prefix, name)
+            : string.Concat(prefix, name, " (", rarity, ")");
     }
 
     private void AddLine(string line, ItemRarity rarity)

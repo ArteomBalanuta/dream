@@ -10,6 +10,7 @@ public enum DevCommandKind : byte
     Spawn,
     Teleport,
     Give,
+    Drop,
     Clear,
     Heal,
     SetHealth,
@@ -22,6 +23,7 @@ public enum DevCommandKind : byte
 //   Spawn:     Key = enemy key, Count, Distance (metres).
 //   Teleport:  Key = "xz" (X, Z), "camp" or "npc" (Key2 = the camp or npc key), or "spawn".
 //   Give:      Key = item key, Rarity (null = common), Count.
+//   Drop:      Key = item key or "all", Rarity (null = common, or cycling for all), Count.
 //   Clear:     Distance = radius in metres, 0 for every enemy.
 //   SetHealth, SetMana: Count = the value (the runtime clamps it).
 //   TimeOfDay: X = the hours in [0, 24).
@@ -69,7 +71,7 @@ public static class DevCommands
     // line length stay inside what the chat panel shows of one message (ChatHudState.MaxLinesPerMessage and
     // MaxTextChars; a test pins both).
     public static IReadOnlyList<string> Verbs { get; } =
-        ["help", "spawn", "tp", "give", "clear", "heal", "hp", "mana", "boost", "tod"];
+        ["help", "spawn", "tp", "give", "drop", "clear", "heal", "hp", "mana", "boost", "tod"];
 
     // One line on purpose: the closed chat shows only the last few lines, and a chained line of bad
     // subcommands must not flood the stored history with a help list per mistake.
@@ -84,6 +86,7 @@ public static class DevCommands
         "tp camp|npc <key> - teleport to a camp or an npc",
         "tp spawn - teleport to the world spawn",
         $"give <item> [common|uncommon|rare] [1-{MaxGiveCount}] - get items",
+        $"drop <item|all> [common|uncommon|rare] [1-{MaxGiveCount}] - put items on the ground",
         "clear [radius m] - remove enemies",
         "heal - refill health and mana",
         "hp <n> - set your health",
@@ -104,6 +107,8 @@ public static class DevCommands
     private const string TeleportUsage = "Usage: tp <x> <z> | tp camp <key> | tp npc <key> | tp spawn";
 
     private static readonly string GiveUsage = $"Usage: give <item> [common|uncommon|rare] [count 1-{MaxGiveCount}]";
+
+    private static readonly string DropUsage = $"Usage: drop <item|all> [common|uncommon|rare] [count 1-{MaxGiveCount}]";
 
     public static bool TryParse(string? subcommand, out DevCommand command, out string error)
     {
@@ -198,6 +203,18 @@ public static class DevCommands
         if (Is(verb, "give"))
         {
             return TryParseGive(tokens, out command, out error);
+        }
+
+        if (Is(verb, "drop"))
+        {
+            if (!TryParseGive(tokens, out command, out error))
+            {
+                error = DropUsage;
+                return false;
+            }
+
+            command = command with { Kind = DevCommandKind.Drop };
+            return true;
         }
 
         error = UnknownText(verb);

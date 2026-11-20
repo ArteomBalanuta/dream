@@ -13,7 +13,8 @@ namespace Dream.Tests.Integration;
 
 // Wave I2 (I-D18 to I-D20): a kill's loot reaches the killer as an InventoryPushMessage over a real
 // connection, before that tick's snapshot, to the killer only, and never as an action result (kills happen
-// inside the tick golden, which hashes every result). A full backpack sends a notice and no snapshot.
+// inside the tick golden, which hashes every result). The drop lies on the ground, so the push is a notice and no snapshot, full backpack or not; the pickup
+// that follows pushes a "Looted" notice.
 public sealed class LootPushLoopbackTests
 {
     private static async Task<WireLoopbackServer> StartAsync(MigrationTestDatabase db)
@@ -68,17 +69,18 @@ public sealed class LootPushLoopbackTests
         WireLoopbackClient killer = await server.ConnectAndJoinAsync("looter");
         WireLoopbackClient other = await server.ConnectAndJoinAsync("bystander");
         await SettleFacingAsync(server, killer);
-        int itemsBefore = JoinedItemCount(killer);
 
         ulong pushTick = await KillUntilPushAsync(server, killer);
         await other.WaitForSnapshotTickAsync(pushTick);
 
         InventoryPushMessage push = Assert.Single(Pushes(killer));
         LootNotice notice = Assert.Single(push.Notices);
-        Assert.False(notice.Lost);
-        Assert.NotNull(push.Inventory);
-        Assert.Equal(itemsBefore + 1, push.Inventory!.Value.Slots.Count(slot => slot.Item != null));
-        Assert.Contains(push.Inventory.Value.Slots, slot => slot.Item is { IsRolled: true });
+        // The item went to the ground, claimed by the killer: a notice, no snapshot, nothing in the bag.
+        Assert.True(notice.Lost);
+        Assert.False(notice.Gone);
+        Assert.Null(push.Inventory);
+        GroundItemSnapshot dropped = Assert.Single(GroundPickupKit.Ground(server.Runtime));
+        Assert.NotEqual(0, dropped.ClaimantActorId);
         Assert.Empty(Pushes(other));
 
         // Before that tick's snapshot, after the previous one.
@@ -93,10 +95,38 @@ public sealed class LootPushLoopbackTests
         List<ServerActionMessage> results = [.. frames.Select(frame => frame.Decoded.Message).OfType<ServerActionMessage>()];
         Assert.Contains(results, result => result.Result.Payload is CombatResolutionResult { TargetDied: true });
         Assert.All(results, result => Assert.IsNotType<InventoryChangedResult>(result.Result.Payload));
+
+        // An explicit pickup (the killer stands within range of the ring) puts it in the bag and pushes "Looted".
+        // The attack commands used the session's action sequences, so the pickup is sent well above them.
+        const ulong pickupSequence = 1_000_000;
+        await killer.SendAsync(new PlayerActionMessage(new Dream.Multiplayer.Sessions.PlayerSessionId(killer.SessionId), pickupSequence, new GroundPickupIntent(dropped.ItemInstanceId)));
+        await server.TickAsync();
+        Assert.True(await server.FlushAllAsync());
+        for (int i = 0; i < 8 && !killer.Frames.Select(frame => frame.Decoded.Message).OfType<ServerActionMessage>().Any(result => result.Result.ActionSequence == pickupSequence); i++)
+        {
+            await server.TickAsync();
+            Assert.True(await server.FlushAllAsync());
+            await killer.WaitForSnapshotTickAsync(server.Runtime.CurrentServerTick);
+        }
+
+        ServerActionMessage pickup = killer.Frames.Select(frame => frame.Decoded.Message).OfType<ServerActionMessage>()
+            .Single(result => result.Result.ActionSequence == pickupSequence);
+        Assert.True(pickup.Result.Accepted, pickup.Result.Rejection?.Reason);
+        Assert.Equal(0, server.Runtime.GroundItemCount);
+        for (int i = 0; i < 8 && !Pushes(killer).Any(p => p.Notices.Any(n => !n.Lost)); i++)
+        {
+            await server.TickAsync();
+            Assert.True(await server.FlushAllAsync());
+            await killer.WaitForSnapshotTickAsync(server.Runtime.CurrentServerTick);
+        }
+
+        LootNotice looted = Assert.Single(Pushes(killer).Single(p => p.Notices.Any(n => !n.Lost)).Notices);
+        Assert.False(looted.Lost);
+        Assert.Equal(dropped.Rarity, looted.Rarity);
     }
 
     [Fact]
-    public async Task AFullBackpack_SendsALostNoticeWithNoSnapshot_InAFewHundredBytes()
+    public async Task AFullBackpack_SendsAGroundNoticeWithNoSnapshot_InAFewHundredBytes()
     {
         using MigrationTestDatabase db = new();
         await using WireLoopbackServer server = await StartAsync(db);
@@ -120,9 +150,8 @@ public sealed class LootPushLoopbackTests
         InventoryPushMessage push = Assert.IsType<InventoryPushMessage>(frame.Decoded.Message);
         Assert.Null(push.Inventory);
         Assert.True(Assert.Single(push.Notices).Lost);
+        // Full or not, a kill's drop lies on the ground; the full pack only refuses the pickup.
+        Assert.Equal(1, server.Runtime.GroundItemCount);
         Assert.True(frame.Payload.Length <= 256, $"a lost-only push is {frame.Payload.Length} B");
     }
-
-    private static int JoinedItemCount(WireLoopbackClient client) =>
-        client.Frames.Select(frame => frame.Decoded.Message).OfType<JoinAcceptedMessage>().Last().Inventory!.Value.Slots.Count(slot => slot.Item != null);
 }

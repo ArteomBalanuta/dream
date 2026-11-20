@@ -1,4 +1,5 @@
 using System.Reflection;
+using OpenTK.Mathematics;
 using Xunit;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
@@ -334,6 +335,84 @@ public sealed class DevCommandHostTests
             Assert.Equal(ItemRarity.Rare, item.Rarity);
             Assert.True(item.IsRolled);
         });
+    }
+
+    [Fact]
+    public void Drop_RolledItem_LiesOnTheGroundAtTheRequestedRarity_ClaimedByTheCaller_AndLeavesTheBagAlone()
+    {
+        using Fixture f = new(allowed: true, Loopback);
+        int bag = f.Runtime.InventoryService.BuildSnapshot(f.CharacterKey).Slots.Count(slot => slot.Item != null);
+
+        string reply = Assert.Single(f.Dev("drop GEAR.IRON-DAGGER rare 3"));
+
+        Assert.StartsWith("[dev] dropped 3 gear.iron-dagger", reply, StringComparison.Ordinal);
+        List<GroundItemSnapshot> ground = [];
+        f.Runtime.CaptureGroundItems(ground);
+        Assert.Equal(3, ground.Count);
+        Assert.All(ground, item =>
+        {
+            Assert.Equal("gear.iron-dagger", item.ItemKind);
+            Assert.Equal(ItemRarity.Rare, item.Rarity);
+            Assert.Equal(f.Target.ActorId, item.ClaimantActorId);
+            Assert.True(Vector3.Distance(item.Position, f.Target.Position) < 3f);
+        });
+        Assert.Equal(3, ground.Select(item => item.Position).Distinct().Count());
+        Assert.Equal(bag, f.Runtime.InventoryService.BuildSnapshot(f.CharacterKey).Slots.Count(slot => slot.Item != null));
+    }
+
+    [Fact]
+    public void Drop_FixedItem_LiesOnTheGround_WithoutRolls()
+    {
+        using Fixture f = new(allowed: true, Loopback);
+
+        string reply = Assert.Single(f.Dev("drop tool.torch"));
+
+        Assert.StartsWith("[dev] dropped 1 tool.torch", reply, StringComparison.Ordinal);
+        List<GroundItemSnapshot> ground = [];
+        f.Runtime.CaptureGroundItems(ground);
+        GroundItemSnapshot torch = Assert.Single(ground);
+        Assert.Equal("tool.torch", torch.ItemKind);
+        Assert.Equal(f.Target.ActorId, torch.ClaimantActorId);
+    }
+
+    [Fact]
+    public void Drop_All_PutsEveryShippedItemOnTheGround_CyclingRarities_AndAGivenRarityWins()
+    {
+        using Fixture f = new(allowed: true, Loopback);
+        string[] shipped = [.. Dream.Simulation.Content.ContentCatalog.Shipped.Items.Select(item => item.Key)];
+
+        string reply = Assert.Single(f.Dev("drop all"));
+
+        Assert.StartsWith($"[dev] dropped {shipped.Length} every item", reply, StringComparison.Ordinal);
+        List<GroundItemSnapshot> ground = [];
+        f.Runtime.CaptureGroundItems(ground);
+        Assert.Equal(shipped.Length, ground.Count);
+        Assert.Equal(shipped.Order(StringComparer.Ordinal), ground.Select(item => item.ItemKind).Order(StringComparer.Ordinal));
+        Assert.Contains(ground, item => item.Rarity == ItemRarity.Uncommon);
+        Assert.Contains(ground, item => item.Rarity == ItemRarity.Rare);
+        Assert.All(ground, item => Assert.Equal(f.Target.ActorId, item.ClaimantActorId));
+
+        Assert.StartsWith("[dev] dropped", Assert.Single(f.Dev("drop all rare")), StringComparison.Ordinal);
+        List<GroundItemSnapshot> second = [];
+        f.Runtime.CaptureGroundItems(second);
+        Assert.Equal(shipped.Length * 2, second.Count);
+        HashSet<long> firstIds = [.. ground.Select(item => item.ItemInstanceId)];
+        foreach (GroundItemSnapshot item in second.Where(item => !firstIds.Contains(item.ItemInstanceId)))
+        {
+            Assert.True(Dream.Simulation.Content.ContentCatalog.Shipped.TryGetItem(item.ItemKind, out Dream.Simulation.Content.ItemDefinition? definition));
+            // A rolled item takes the rarity given; an item without rolls lies at Common.
+            Assert.Equal(definition!.Rolls != null ? ItemRarity.Rare : ItemRarity.Common, item.Rarity);
+        }
+    }
+
+    [Fact]
+    public void Drop_UnknownItemAndBadRarity_AreRefused_AndDropNothing()
+    {
+        using Fixture f = new(allowed: true, Loopback);
+
+        Assert.StartsWith(DevCommandText.ErrorPrefix, Assert.Single(f.Dev("drop no.such.item")), StringComparison.Ordinal);
+        Assert.StartsWith(DevCommandText.ErrorPrefix, Assert.Single(f.Dev("drop tool.torch legendary")), StringComparison.Ordinal);
+        Assert.Equal(0, f.Runtime.GroundItemCount);
     }
 
     [Fact]

@@ -119,6 +119,46 @@ public sealed class DevCommandsTests
     }
 
     [Theory]
+    [InlineData("drop tool.torch", null, 1)]
+    [InlineData("drop all", null, 1)]
+    [InlineData("DROP gear.long-sword rare 3", "rare", 3)]
+    [InlineData("drop gear.long-sword 20 uncommon", "uncommon", 20)]
+    [InlineData("drop all common", "common", 1)]
+    public void Drop_Forms(string sub, string? rarity, int count)
+    {
+        DevCommand command = Parse(sub);
+
+        Assert.Equal(DevCommandKind.Drop, command.Kind);
+        Assert.Equal(rarity, command.Rarity);
+        Assert.Equal(count, command.Count);
+    }
+
+    [Theory]
+    [InlineData("drop")]
+    [InlineData("drop x 0")]
+    [InlineData("drop x 21")]
+    [InlineData("drop x legendary")]
+    [InlineData("drop x rare rare")]
+    public void Drop_Malformed_IsRefused(string sub)
+    {
+        Assert.Contains("drop", Refused(sub), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Drop_IsInTheHelp_AndTheCaptureStepsColonFormParses()
+    {
+        Assert.Contains(DevCommands.HelpLines, line => line.StartsWith("drop ", StringComparison.Ordinal));
+        // The capture step's colons become spaces: dev:drop:gear.long-sword:rare:3 is "/dev drop gear.long-sword rare 3".
+        Assert.True(Dream.Client.Scenes.HudCaptureDevStep.TryBuildChatLine("dev:drop:gear.long-sword:rare:3", out string line, out int replies));
+        Assert.Equal("/dev drop gear.long-sword rare 3", line);
+        Assert.Equal(1, replies);
+        Assert.True(Dream.Client.Scenes.HudCaptureDevStep.TryBuildChatLine("dev:drop:all", out string all, out _));
+        Assert.Equal("/dev drop all", all);
+        DevCommand command = Parse("drop gear.long-sword rare 3");
+        Assert.Equal("gear.long-sword", command.Key);
+    }
+
+    [Theory]
     [InlineData("clear", 0f)]
     [InlineData("CLEAR 6.5", 6.5f)]
     [InlineData("clear 1000", 1000f)]

@@ -2,8 +2,9 @@ using Dream.Simulation.Inventory;
 
 namespace Dream.Multiplayer.Protocol;
 
-// One loot outcome for the display: the item's name and rarity, and whether it was lost (backpack full).
-// Gone (only with Lost) means the overflow could not even land on the ground, so it is truly lost.
+// One loot outcome for the display: the item's name and rarity, and whether it went to the ground
+// (Lost: a kill's drop; a pickup sends Lost = false). Gone (only with Lost) means the drop could not even land
+// on the ground, so it is truly lost.
 public readonly record struct LootNotice(string ItemDisplayName, ItemRarity Rarity, bool Lost, bool Gone = false);
 
 // Wave I (protocol v11). An unprompted, server-only message to one session after loot lands: a fresh

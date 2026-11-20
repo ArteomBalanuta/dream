@@ -534,6 +534,7 @@ Allowed only when **both** hold, checked when the command runs: dev commands are
 | `tp <x> <z>` | go to world metres x,z (spawns.json / `status` units), onto the top standable surface; outside the map or no surface is an error |
 | `tp camp <key>` / `tp npc <key>` / `tp spawn` | go to a spawns.json camp, an NPC, or the world spawn |
 | `give <item> [common\|uncommon\|rare] [count 1-20]` | rarity applies to items that roll; a full bag stops the grant and the reply says how many landed |
+| `drop <item\|all> [common\|uncommon\|rare] [count 1-20]` | puts items on the ground, claimed by you for 30 s, to be picked up with E or a label click; the bag is untouched. One item: `count` of it on a ring round you. `all`: every shipped item in a 9-wide grid, 0.9 m apart, starting 2 m ahead of you (+X), each snapped to standable ground within 1.5 m of your height, cycling Common, Uncommon, Rare unless a rarity is given. Items without rolls (tools, `potion.health`, `potion.mana`) lie at Common. Capture steps: `dev:drop:all`, `dev:drop:gear.long-sword:rare:3` |
 | `clear [radius m]` | despawn live enemies (all, or within radius); no loot, no XP; camps refill on their timers |
 | `heal` | full health and mana |
 | `hp <n>` / `mana <n>` | set current health (clamped 1..max) or mana (0..max) |
