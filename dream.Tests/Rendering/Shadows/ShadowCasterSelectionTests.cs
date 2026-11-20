@@ -119,7 +119,7 @@ public class ShadowCasterSelectionTests
             ("Rendering/World/WorldRenderer.cs", "public int DrawCasters(", "view.Accepts(block.Center - half, block.Center + half)", "DrawGeometryBlockBatches("),
             ("Rendering/Props/PropRenderer.cs", "public int DrawCasters(", "view.Accepts(min, max, reach)", "BeginDepthRender("),
             ("Rendering/Ground/GroundScatterRenderer.cs", "public int DrawCasters(", "view.Accepts(min, max, reach)", "BeginDepthRender("),
-            ("Rendering/Core/Render.GroundItems.cs", "internal int DrawShadowGroundItems(", "view.Accepts(box.Center - half, box.Center + half)", "DrawBatched("),
+            ("Rendering/Drops/GroundDropRenderer.cs", "public int DrawCasters(", "view.Accepts(min, max)", "BeginDepthRender("),
         ];
         foreach ((string file, string anchor, string cull, string draw) in entries)
         {

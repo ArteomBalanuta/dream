@@ -5,9 +5,6 @@ using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Actors;
 
-// A flat-coloured axis-aligned box, the placeholder body of a world entity.
-public readonly record struct WorldBox(Vector3 Center, Vector3 Size, Vector3 Color);
-
 // A label over a ground item or an NPC. Click is what a click on it does.
 public readonly record struct WorldEntityLabel(
     Vector3 WorldAnchor,
@@ -17,12 +14,11 @@ public readonly record struct WorldEntityLabel(
     ItemTier Tier,
     bool Dim);
 
-// What the ground items and NPCs look like for one frame (M3), GL-free so it can be tested: the
-// placeholder boxes to draw and the labels to project. The art is a stand-in (dark, flat tints) until
-// real models exist. Reads the caches; keeps nothing.
+// What the ground items and NPCs say for one frame (M3), GL-free so it can be tested: the labels to
+// project. The bodies are models (GroundDropRenderer, NpcModelRenderer). Reads the caches; keeps nothing.
 public static class WorldEntityRenderer
 {
-    // Boxes beyond this horizontal distance from the camera are not drawn.
+    // NpcModelRenderer's draw distance: villagers beyond this horizontal distance from the camera are not drawn.
     public const float DrawDistance = 80f;
 
     // Ground labels: only items this close to the player are listed, nearest first, at most MaxItemLabels.
@@ -36,41 +32,10 @@ public static class WorldEntityRenderer
     public const string TalkHint = "[E] Talk";
     public const string ClaimedHint = "Claimed";
 
-    private static readonly Vector3 ItemSize = new(0.3f, 0.3f, 0.3f);
-
-    // The villager's body no longer draws as boxes (NpcModelRenderer draws the model), but the
+    // The villager is a model (NpcModelRenderer), but the
     // label still hangs above where its head is.
     private static readonly Vector3 RobeSize = new(0.7f, 1.3f, 0.5f);
     private static readonly Vector3 HeadSize = new(0.34f, 0.34f, 0.34f);
-
-    // Bone, dim rose and dim mint: the tier colours of the item names, darkened for the grim palette.
-    public static Vector3 ItemColor(ItemRarity rarity) => rarity switch
-    {
-        ItemRarity.Uncommon => new Vector3(0.62f, 0.30f, 0.38f),
-        ItemRarity.Rare => new Vector3(0.24f, 0.62f, 0.48f),
-        _ => new Vector3(0.56f, 0.53f, 0.47f)
-    };
-
-    // Ground items only (M5): villagers are forged models now, drawn by NpcModelRenderer. The NPC
-    // cache stays in the signature because the box pass and the label pass share the call site, and
-    // the label pass anchors an NPC's label above where its head is.
-    public static void CollectBoxes(ClientGroundItemCache ground, ClientNpcCache npcs, Vector3 eye, List<WorldBox> destination)
-    {
-        ArgumentNullException.ThrowIfNull(ground);
-        ArgumentNullException.ThrowIfNull(npcs);
-        ArgumentNullException.ThrowIfNull(destination);
-        float limit = DrawDistance * DrawDistance;
-        for (int n = 0; n < ground.Count; n++)
-        {
-            ClientGroundItem item = ground[n];
-            if (ClientGroundItemCache.HorizontalDistanceSquared(eye, item.Position) > limit)
-            {
-                continue;
-            }
-
-            destination.Add(new WorldBox(item.Position + new Vector3(0f, ItemSize.Y * 0.5f, 0f), ItemSize, ItemColor(item.Rarity)));
-        }
-    }
 
     // NPC labels first (few), then the nearest ground items inside ItemLabelRange. An item another
     // player holds a claim on is greyed and says so.

@@ -16,11 +16,10 @@ public sealed class NpcModelRendererWiringTests
 
         Assert.Contains("Npcs.Draw(camera, npcs, deltaTime);", source, StringComparison.Ordinal);
         Assert.Contains("float deltaTime)", source, StringComparison.Ordinal);
-        // Before the boxes, so a villager draws even in a frame with no ground items (the box pass
-        // returns early when its list is empty).
+        // Before the ground drops, so a villager draws even in a frame with no ground items.
         Assert.True(
             source.IndexOf("Npcs.Draw(", StringComparison.Ordinal) <
-            source.IndexOf("WorldEntityRenderer.CollectBoxes", StringComparison.Ordinal));
+            source.IndexOf("Drops.Draw(", StringComparison.Ordinal));
     }
 
     [Fact]
