@@ -132,11 +132,34 @@ public partial class PlayScene
 
         if (_groundItems.TryGetNearest(position, ClientGroundItemCache.PickupRange, LocalActorId, EstimatedServerTick, out ClientGroundItem item))
         {
-            SendEconomyIntent(new GroundPickupIntent(item.ItemInstanceId));
+            SendGroundPickup(item.ItemInstanceId);
             return true;
         }
 
         return false;
+    }
+
+    // E and a label click on the same item in one frame would send two pickups, and the second one comes back
+    // "gone". A pickup of the id just sent is dropped for this long, or until the cache no longer holds the
+    // item (a refused pickup leaves it there, so it can be tried again after the window).
+    private const long PickupDedupeMilliseconds = 500;
+
+    private long _lastPickupId;
+    private long _lastPickupTimestamp;
+
+    private void SendGroundPickup(long itemInstanceId)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_lastPickupId == itemInstanceId
+            && _groundItems.TryGet(itemInstanceId, out _)
+            && System.Diagnostics.Stopwatch.GetElapsedTime(_lastPickupTimestamp, now).TotalMilliseconds < PickupDedupeMilliseconds)
+        {
+            return;
+        }
+
+        _lastPickupId = itemInstanceId;
+        _lastPickupTimestamp = now;
+        SendEconomyIntent(new GroundPickupIntent(itemInstanceId));
     }
 
     // The HUD's economy picks of one frame, one intent each. The vendor picks need the window to be
@@ -150,7 +173,7 @@ public partial class PlayScene
 
         if (request.GroundPickupId is long groundId && groundId > 0)
         {
-            SendEconomyIntent(new GroundPickupIntent(groundId));
+            SendGroundPickup(groundId);
         }
 
         if (request.InteractActorId is int npcId)

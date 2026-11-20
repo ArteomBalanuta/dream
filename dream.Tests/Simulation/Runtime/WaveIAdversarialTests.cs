@@ -78,7 +78,7 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
     // ---- kill and disconnect in the same tick ----
 
     [Fact]
-    public void AKillAndALeaveInTheSameTick_KeepTheItem_QueueNoPush_AndLeaveNoPendingState()
+    public void AKillAndALeaveInTheSameTick_LeaveTheDropsOnTheGround_QueueNoPush_AndLeaveNoPendingState()
     {
         using MigrationTestDatabase db = new();
         db.Schema.EnsureSchema();
@@ -110,15 +110,17 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
 
             Assert.True(run.Runtime.PersistenceWrites!.Flush(TimeSpan.FromSeconds(30)));
             Assert.Equal(0, run.Runtime.PersistenceWrites.FailedWrites);
-            Assert.Equal(2, ItemRows(db).Length);
-            kept = [.. ItemRows(db).Select(row => row.Owner + ":" + row.Kind)];
-            Assert.All(ItemRows(db), row => Assert.Equal("adv-kill-leave", row.Owner));
+            // The loot was dropped before the leave: it lies on the ground (unowned rows), nothing is in the pack.
+            Assert.Empty(ItemRows(db));
+            Assert.Equal(2, run.Runtime.GroundItemCount);
+            Assert.Equal(2L, Convert.ToInt64(db.Scalar("SELECT COUNT(*) FROM item_instances WHERE world_id = 1 AND state = 'Ground';"), System.Globalization.CultureInfo.InvariantCulture));
+            kept = [];
         }
 
-        // The loot was granted before the leave, so a restart finds both items in the pack.
+        // A restart finds no rolled item in the pack: the drops wait on the ground for whoever claims them.
         using WaveIRuntimeKit.RealRun restarted = new(db);
         Join(restarted, A, "adv-kill-leave", "Kl");
-        Assert.Equal(2, Backpack(restarted.Runtime, A).Count(text => text.Contains(":True:", StringComparison.Ordinal)));
+        Assert.Equal(0, Backpack(restarted.Runtime, A).Count(text => text.Contains(":True:", StringComparison.Ordinal)));
         Assert.Equal(kept, ItemRows(db).Select(row => row.Owner + ":" + row.Kind));
     }
 
@@ -205,7 +207,7 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
     // ---- loot into a backpack that fills in the same tick ----
 
     [Fact]
-    public void TwoKillsInOneTick_IntoAPackWithOneFreeSlot_GiveOneItemAndOneLostNotice_InOrder()
+    public void TwoKillsInOneTick_IntoAPackWithOneFreeSlot_DropBothOnTheGround_AndThePackAcceptsOnlyTheFirstPickup()
     {
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
         // Every drop is a 1x1 ring, so "one free slot" is one free cell.
@@ -224,16 +226,26 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
         List<SessionInventoryPush> pushes = [];
         runtime.DrainInventoryPushesInto(pushes);
         InventoryPushMessage push = Assert.Single(pushes).Message;
-        Assert.Equal([false, true], push.Notices.Select(notice => notice.Lost).ToArray());
-        Assert.NotNull(push.Inventory);
-        Assert.Equal(0, push.Inventory!.Value.FreeCells());
-        Assert.Equal(beforeKills.Length + 1, push.Inventory.Value.Slots.Count(slot => slot.Item != null));
+        // Both kills drop to the ground, in order; the pack is untouched.
+        Assert.Equal([true, true], push.Notices.Select(notice => notice.Lost).ToArray());
+        Assert.Null(push.Inventory);
+        Assert.Equal(beforeKills, Backpack(runtime, A));
+        Assert.Equal(2, runtime.GroundItemCount);
+
+        // One free cell: the first pickup fits, the second is refused and its ring stays on the ground.
+        List<GroundItemSnapshot> ground = GroundPickupKit.Ground(runtime);
+        Assert.True(GroundPickupKit.PickUp(runtime, A, ground[0]).Accepted);
+        Assert.False(GroundPickupKit.PickUp(runtime, A, ground[1]).Accepted);
+        Assert.Equal(0, runtime.InventoryService.BuildSnapshot(key).FreeCells());
+        Assert.Equal(1, runtime.GroundItemCount);
         // The new ring took the last free cell; nothing that was there moved.
-        Assert.Equal(beforeKills, Backpack(runtime, A).Take(beforeKills.Length).ToArray());
+        string[] after = Backpack(runtime, A);
+        Assert.Equal(beforeKills.Length + 1, after.Length);
+        Assert.Equal(beforeKills, after.Take(beforeKills.Length).ToArray());
     }
 
     [Fact]
-    public void AFourDropTableIntoThreeFreeSlots_GainsThree_LosesOne_AndTheLossesOfOtherPlayersAreTheirOwn()
+    public void AFourDropTableIntoThreeFreeSlots_DropsFour_PicksUpThree_AndEachPlayersDropsAreTheirOwn()
     {
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
         // Every drop is a 1x1 ring, so "free slots" are free cells.
@@ -255,12 +267,22 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
         Assert.Equal(2, pushes.Count);
         InventoryPushMessage a = pushes.Single(push => push.SessionId == A).Message;
         InventoryPushMessage b = pushes.Single(push => push.SessionId == B).Message;
-        Assert.Equal(3, a.Notices.Count(notice => !notice.Lost));
-        Assert.Equal(1, a.Notices.Count(notice => notice.Lost));
-        Assert.Equal(4, b.Notices.Count(notice => !notice.Lost));
-        Assert.DoesNotContain(b.Notices, notice => notice.Lost);
-        Assert.Equal(0, a.Inventory!.Value.FreeCells());
-        Assert.Equal(0, b.Inventory!.Value.FreeCells());
+        Assert.Equal(4, a.Notices.Count(notice => notice.Lost));
+        Assert.Equal(4, b.Notices.Count(notice => notice.Lost));
+        Assert.Null(a.Inventory);
+        Assert.Null(b.Inventory);
+        Assert.Equal(8, runtime.GroundItemCount);
+
+        // Each pickup is claimed by its killer: A takes three of its four (the fourth has no room), B takes all four.
+        int aActor = WaveIRuntimeKit.Target(runtime, A.Value).ActorId;
+        int bActor = WaveIRuntimeKit.Target(runtime, B.Value).ActorId;
+        List<GroundItemSnapshot> ground = GroundPickupKit.Ground(runtime);
+        Assert.Equal(4, ground.Count(item => item.ClaimantActorId == aActor));
+        Assert.Equal(4, ground.Count(item => item.ClaimantActorId == bActor));
+        Assert.Equal(3, ground.Where(item => item.ClaimantActorId == aActor).Count(item => GroundPickupKit.PickUp(runtime, A, item).Accepted));
+        Assert.Equal(4, ground.Where(item => item.ClaimantActorId == bActor).Count(item => GroundPickupKit.PickUp(runtime, B, item).Accepted));
+        Assert.Equal(0, runtime.InventoryService.BuildSnapshot(runtime.Sessions.TryGet(A, out ConnectedPlayer? pa) ? pa!.CharacterKey.Value : string.Empty).FreeCells());
+        Assert.Equal(1, runtime.GroundItemCount);
     }
 
     // ---- equip and unequip around death and respawn ----
@@ -363,6 +385,10 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
             run.Advance(3);
             WaveIRuntimeKit.EnterCombat(run.Runtime, A);
             Assert.True(Assert.IsType<CombatResolutionResult>(WaveIRuntimeKit.HitWolf(run.Runtime, A, 1).Payload).TargetDied);
+            // The kill's drop lies on the ground, claimed by the killer's key; the killer picks it up (standing
+            // on it) before dying, then dies and waits.
+            GroundItemSnapshot dropped = Assert.Single(GroundPickupKit.Ground(run.Runtime));
+            Assert.True(GroundPickupKit.PickUp(run.Runtime, A, dropped).Accepted);
             WaveIRuntimeKit.Kill(run.Runtime, A.Value);
             run.Advance(100);
             pack = Backpack(run.Runtime, A);
@@ -410,9 +436,12 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
         List<SessionInventoryPush> pushes = [];
         run.Runtime.DrainInventoryPushesInto(pushes);
         InventoryPushMessage push = Assert.Single(pushes).Message;
-        Assert.NotNull(push.Inventory);
-        Assert.False(Assert.Single(push.Notices).Lost);
+        // The drop is on the ground: a "went to the ground" notice and no snapshot.
+        Assert.Null(push.Inventory);
+        Assert.True(Assert.Single(push.Notices).Lost);
 
+        // The released character's claim still picks it up under the same key.
+        Assert.True(GroundPickupKit.PickUp(run.Runtime, A, Assert.Single(GroundPickupKit.Ground(run.Runtime))).Accepted);
         run.Runtime.DetachRemoteSession(A);
         Assert.True(run.Runtime.PersistenceWrites!.Flush(TimeSpan.FromSeconds(30)));
         Assert.Equal(0, run.Runtime.PersistenceWrites.FailedWrites);

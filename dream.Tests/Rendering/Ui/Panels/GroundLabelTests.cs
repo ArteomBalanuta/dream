@@ -239,10 +239,10 @@ public sealed class GroundLabelTests : IDisposable
     }
 
     [Fact]
-    public void LootLinesNameTheGroundAndLeaveCoinWithoutARarity()
+    public void LootLinesSayDroppedAndLeaveCoinWithoutARarity()
     {
         Assert.Equal(
-            "Backpack full: Torch dropped on the ground",
+            "Dropped: Torch (Common)",
             LootFeedbackSystem.Format(new LootNotice("Torch", ItemRarity.Common, Lost: true)));
         Assert.Equal("Looted: 12 gold", LootFeedbackSystem.Format(new LootNotice("12 gold", ItemRarity.Common, Lost: false)));
         Assert.Equal("Looted: Torch (Rare)", LootFeedbackSystem.Format(new LootNotice("Torch", ItemRarity.Rare, Lost: false)));

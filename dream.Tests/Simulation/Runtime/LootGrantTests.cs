@@ -15,8 +15,8 @@ using Dream.Tests.Support;
 
 namespace Dream.Tests.Simulation.Runtime;
 
-// Wave I2 (I-D15..I-D20): a killed enemy rolls its loot table and the item goes into the killer's
-// backpack, or is lost with a notice. The grant tests that matter run on the production repository
+// Wave I2 (I-D15..I-D20), changed by ground drops: a killed enemy rolls its loot table and each item lies on
+// the ground, claimed by the killer, until an explicit pickup puts it into the backpack (or it is lost with a notice). The grant tests that matter run on the production repository
 // (wave H1's mistake was testing only a stand-in): the owner column holds the character key, a rolled
 // item survives a restart byte for byte, and a full backpack writes nothing.
 public sealed class LootGrantTests
@@ -57,7 +57,7 @@ public sealed class LootGrantTests
     }
 
     [Fact]
-    public void AKill_OnTheProductionRepository_GrantsARolledItemToTheCharacterKey_ThatSurvivesARestartByteForByte()
+    public void AKill_OnTheProductionRepository_DropsARolledItem_ThatTheKillerPicksUpUnderTheCharacterKey_AndSurvivesARestartByteForByte()
     {
         using MigrationTestDatabase db = new();
         db.Schema.EnsureSchema();
@@ -78,21 +78,35 @@ public sealed class LootGrantTests
             Assert.True(hit.Accepted, hit.Rejection?.Reason);
             Assert.True(Assert.IsType<CombatResolutionResult>(hit.Payload).TargetDied);
             afterKill = Backpack(run.Runtime, Killer);
-            Assert.Equal(before.Length + 1, afterKill.Length);
-            string gained = afterKill.Except(before).Single();
-            Assert.Contains(":True:", gained, StringComparison.Ordinal);
+            // The kill puts nothing in the backpack: the item lies on the ground, claimed by the killer.
+            Assert.Equal(before, afterKill);
+            GroundItemSnapshot ground = Assert.Single(GroundPickupKit.Ground(run.Runtime));
+            Assert.NotEqual(0, ground.ClaimantActorId);
 
-            // The push carries the new snapshot and one gained notice, and nothing is left pending.
+            // The push carries one "went to the ground" notice and no snapshot, and nothing is left pending.
             Assert.True(run.Runtime.HasPendingInventoryPushes);
             List<SessionInventoryPush> pushes = [];
             run.Runtime.DrainInventoryPushesInto(pushes);
             SessionInventoryPush push = Assert.Single(pushes);
             Assert.Equal(Killer, push.SessionId);
             LootNotice notice = Assert.Single(push.Message.Notices);
-            Assert.False(notice.Lost);
-            Assert.NotNull(push.Message.Inventory);
-            Assert.Equal(afterKill.Length, push.Message.Inventory!.Value.Slots.Count(slot => slot.Item != null));
+            Assert.True(notice.Lost);
+            Assert.False(notice.Gone);
+            Assert.Null(push.Message.Inventory);
             Assert.False(run.Runtime.HasPendingInventoryPushes);
+
+            // An explicit pickup moves it into the pack and pushes a "Looted" notice.
+            Assert.True(GroundPickupKit.PickUp(run.Runtime, Killer, ground).Accepted);
+            afterKill = Backpack(run.Runtime, Killer);
+            Assert.Equal(before.Length + 1, afterKill.Length);
+            string gained = afterKill.Except(before).Single();
+            Assert.Contains(":True:", gained, StringComparison.Ordinal);
+            Assert.Equal(0, run.Runtime.GroundItemCount);
+            pushes.Clear();
+            run.Runtime.DrainInventoryPushesInto(pushes);
+            LootNotice looted = Assert.Single(Assert.Single(pushes).Message.Notices);
+            Assert.False(looted.Lost);
+            Assert.Equal(ground.Rarity, looted.Rarity);
 
             run.Runtime.DetachRemoteSession(Killer);
             Assert.True(run.Runtime.PersistenceWrites!.Flush(TimeSpan.FromSeconds(30)));
@@ -116,7 +130,7 @@ public sealed class LootGrantTests
     }
 
     [Fact]
-    public void AFullBackpack_AddsNoRow_SendsALostNoticeWithNoInventory_AndLosesNoExistingItem_OnTheProductionRepository()
+    public void AFullBackpack_AddsNoRow_DropsTheItemLikeAnyOtherKill_AndLosesNoExistingItem_OnTheProductionRepository()
     {
         using MigrationTestDatabase db = new();
         db.Schema.EnsureSchema();
@@ -140,7 +154,7 @@ public sealed class LootGrantTests
 
         Assert.True(Assert.IsType<CombatResolutionResult>(hit.Payload).TargetDied);
         Assert.Equal(full, Backpack(run.Runtime, Killer));
-        // M3: the overflow takes one item id and lies on the ground (an unowned row), not in any bag.
+        // The drop takes one item id and lies on the ground (an unowned row), not in any bag, full pack or not.
         Assert.Equal(itemsBefore + 1, run.Runtime.NextItemInstanceId);
         Assert.Equal(1, run.Runtime.GroundItemCount);
         List<SessionInventoryPush> pushes = [];
@@ -152,6 +166,13 @@ public sealed class LootGrantTests
         Assert.True(run.Runtime.PersistenceWrites.Flush(TimeSpan.FromSeconds(30)));
         Assert.Equal(rowsBefore, ItemRows(db).Length);
         Assert.Equal(0, run.Runtime.PersistenceWrites.FailedWrites);
+
+        // Picking it up is refused while the pack is full, and the item stays on the ground.
+        GroundItemSnapshot ground = Assert.Single(GroundPickupKit.Ground(run.Runtime));
+        AuthoritativeActionResult refused = GroundPickupKit.PickUp(run.Runtime, Killer, ground);
+        Assert.False(refused.Accepted);
+        Assert.Equal(1, run.Runtime.GroundItemCount);
+        Assert.Equal(full, Backpack(run.Runtime, Killer));
     }
 
     // ---- in-memory runtimes: who gets what, and what is bounded ----
@@ -174,7 +195,7 @@ public sealed class LootGrantTests
     }
 
     [Fact]
-    public void ASecondHitter_GetsNoItemAndNoExperience()
+    public void ASecondHitter_GetsNoDropAndNoExperience()
     {
         using WorldSessionRuntime runtime = TwoHitters(out _);
         int bystanderItems = Backpack(runtime, Bystander).Length;
@@ -191,6 +212,9 @@ public sealed class LootGrantTests
         Assert.True(Assert.IsType<CombatResolutionResult>(first.Payload).TargetDied);
         Assert.Null(Assert.IsType<CombatResolutionResult>(second.Payload).TargetActorId);
         Assert.Equal(bystanderItems, Backpack(runtime, Bystander).Length);
+        // The only drop is the killer's: claimed by the killer's actor, never the bystander's.
+        GroundItemSnapshot dropped = Assert.Single(GroundPickupKit.Ground(runtime));
+        Assert.Equal(WaveIRuntimeKit.Target(runtime, Killer.Value).ActorId, dropped.ClaimantActorId);
         Assert.Equal(bystanderExperience, WaveIRuntimeKit.Target(runtime, Bystander.Value).Combatant.Experience);
         Assert.True(WaveIRuntimeKit.Target(runtime, Killer.Value).Combatant.Experience > killerExperience);
 
@@ -200,7 +224,7 @@ public sealed class LootGrantTests
     }
 
     [Fact]
-    public void TwoKillsInOneTick_GiveOnePushWithTwoNotices_AndTheSnapshotIsBuiltOnce()
+    public void TwoKillsInOneTick_GiveOnePushWithTwoDroppedNotices_AndNoSnapshot()
     {
         using WorldSessionRuntime runtime = TwoHitters(out ulong tick);
         int before = Backpack(runtime, Killer).Length;
@@ -212,9 +236,11 @@ public sealed class LootGrantTests
         runtime.DrainInventoryPushesInto(pushes);
         InventoryPushMessage push = Assert.Single(pushes).Message;
         Assert.Equal(2, push.Notices.Count);
-        Assert.NotNull(push.Inventory);
-        // Built once, when the push is drained (after both grants): that one snapshot already holds both items.
-        Assert.Equal(before + 2, push.Inventory!.Value.Slots.Count(slot => slot.Item != null));
+        Assert.All(push.Notices, notice => Assert.True(notice.Lost));
+        // Nothing entered the bag, so there is nothing to snapshot; the two items lie on the ground.
+        Assert.Null(push.Inventory);
+        Assert.Equal(before, Backpack(runtime, Killer).Length);
+        Assert.Equal(2, runtime.GroundItemCount);
         Assert.False(runtime.HasPendingInventoryPushes);
     }
 
@@ -235,7 +261,6 @@ public sealed class LootGrantTests
         SessionInventoryPush held = Assert.Single(pushes);
         Assert.Equal(Bystander, held.SessionId);
         Assert.Single(held.Message.Notices);
-        Assert.NotNull(held.Message.Inventory);
         Assert.False(runtime.HasPendingInventoryPushes);
     }
 
@@ -245,7 +270,7 @@ public sealed class LootGrantTests
         using WorldSessionRuntime runtime = TwoHitters(out ulong tick);
         runtime.LootContent = WaveIRuntimeKit.AlwaysDropCatalog(drops: 4);
 
-        // 40 kills that nobody drains: 160 rolls, the backpack fills after 16 and the rest are lost.
+        // 40 kills that nobody drains: 160 rolls, all of them dropped notices, capped at MaxNotices.
         for (int i = 0; i < 40; i++)
         {
             runtime.GrantLoot(Killer, "Wolf", enemyActorId: 6000 + i, tick, default);

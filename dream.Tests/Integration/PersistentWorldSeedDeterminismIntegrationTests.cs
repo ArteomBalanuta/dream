@@ -347,8 +347,10 @@ public class PersistentWorldSeedDeterminismIntegrationTests(ITestOutputHelper ou
             Assert.Equal(1, AdvanceOneTick());
             List<PendingConnectionReply> joinReplies = [];
             _host.DrainPendingJoinRepliesInto(joinReplies);
-            Assert.Equal(Sessions.Length, joinReplies.Count);
-            Assert.All(joinReplies, reply => Assert.IsType<JoinAcceptedMessage>(reply.Message));
+            // A kill's loot now lies on the ground and persists, so a later phase restores it and each join also
+            // gets the ground list: the replies are one JoinAccepted per session, plus ground lists.
+            Assert.Equal(Sessions.Length, joinReplies.Count(reply => reply.Message is JoinAcceptedMessage));
+            Assert.All(joinReplies, reply => Assert.True(reply.Message is JoinAcceptedMessage or ServerGroundItems, reply.Message.GetType().Name));
             _host.DrainPendingActionResults();
             _ = _host.CreateSnapshotMessage();
             Assert.Equal(PrimarySession, Runtime.PrimaryRemoteSessionId?.Value);

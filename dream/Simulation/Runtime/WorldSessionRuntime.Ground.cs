@@ -43,10 +43,17 @@ public sealed partial class WorldSessionRuntime
             return CreateRejectedActionResult(message, "Ground pickup rejected because the player has no position.");
         }
 
+        // Read before the pickup removes the item, for the "Looted" notice.
+        bool known = _inventory.TryGetGroundItem(intent.ItemInstanceId, out string pickedKind, out ItemRarity pickedRarity);
         InventoryEquipOutcome outcome = RunInventoryAction(
             player,
             static (service, key, request) => service.TryPickUpGround(key, request.ItemInstanceId, request.Position, request.Tick),
             (intent.ItemInstanceId, Position: (Vector3)target.Position, Tick: CurrentServerTick));
+        if (outcome == InventoryEquipOutcome.Equipped && known)
+        {
+            AddLootNotice(player.SessionId, new LootDrop(pickedKind, pickedRarity), lost: false, inventoryChanged: false);
+        }
+
         return CompleteInventoryAction(message, player, outcome, "pickup");
     }
 

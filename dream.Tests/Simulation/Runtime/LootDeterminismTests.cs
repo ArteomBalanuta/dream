@@ -4,6 +4,7 @@ using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Content;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Runtime;
+using Dream.Tests.Support;
 
 namespace Dream.Tests.Simulation.Runtime;
 
@@ -36,6 +37,8 @@ public sealed class LootDeterminismTests
             Assert.True(hit.Accepted, hit.Rejection?.Reason);
         }
 
+        // The drops lie on the ground; the killer collects them with the real pickup, then the pack is read.
+        Assert.Equal(6, GroundPickupKit.PickUpAll(runtime, Killer));
         return
         [
             .. runtime.TryCaptureInventorySnapshot(Killer)!.Value.Slots

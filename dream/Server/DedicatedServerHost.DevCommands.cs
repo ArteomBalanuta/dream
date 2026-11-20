@@ -86,6 +86,7 @@ public sealed partial class DedicatedServerHost
                 DevCommandKind.Spawn => runtime.DevSpawn(session, command.Key, command.Count, command.Distance),
                 DevCommandKind.Teleport => runtime.DevTeleport(session, command.Key, command.Key2, command.X, command.Z),
                 DevCommandKind.Give => runtime.DevGive(session, command.Key, command.Rarity, command.Count),
+                DevCommandKind.Drop => runtime.DevDrop(session, command.Key, command.Rarity, command.Count),
                 DevCommandKind.Clear => runtime.DevClear(session, command.Distance),
                 DevCommandKind.Heal => runtime.DevHeal(session),
                 DevCommandKind.SetHealth => runtime.DevSetHealth(session, command.Count),

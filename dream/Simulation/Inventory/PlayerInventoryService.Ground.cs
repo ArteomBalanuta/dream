@@ -86,10 +86,67 @@ internal sealed partial class PlayerInventoryService
             return false;
         }
 
+        return PlaceOnGround(definition, ItemRoller.Roll(definition, rarity, in seed), position, claimantKey, claimantActorId, tick);
+    }
+
+    // Puts an item that has no rolls (a tool, a potion) on the ground, as TryDropRolled does for a rolled one. It
+    // lies at Common rarity. False for an unknown kind, a rollable kind (use TryDropRolled) or a non-finite position.
+    internal bool TryDropFixed(string kind, Vector3 position, string? claimantKey, int claimantActorId, ulong tick)
+    {
+        if (!ContentCatalog.Shipped.TryGetItem(kind, out ItemDefinition? definition)
+            || definition.Rolls != null
+            || !IsFinite(position))
+        {
+            return false;
+        }
+
+        return PlaceOnGround(definition, null, position, claimantKey, claimantActorId, tick);
+    }
+
+    // The ground item's kind and rarity, for the pickup notice (read before the pickup removes it).
+    internal bool TryGetGroundItem(long itemInstanceId, out string kind, out ItemRarity rarity)
+    {
+        if (_groundItems.TryGetValue(itemInstanceId, out GroundItem? ground))
+        {
+            kind = ground.Item.ItemKind;
+            rarity = ground.Item.Roll?.Rarity ?? ItemRarity.Common;
+            return true;
+        }
+
+        kind = string.Empty;
+        rarity = ItemRarity.Common;
+        return false;
+    }
+
+    // Moves the claims a character holds to a new actor id (a rejoin gives the character a new actor, and the
+    // client judges a claim by actor id) and queues an upsert for each, so the client sees it.
+    internal void RebindGroundClaims(string characterKey, int actorId)
+    {
+        foreach (GroundItem ground in _groundItems.Values)
+        {
+            if (ground.ClaimantKey != null
+                && ground.ClaimantActorId != actorId
+                && string.Equals(ground.ClaimantKey, characterKey, StringComparison.Ordinal))
+            {
+                ground.ClaimantActorId = actorId;
+                _groundUpserted.Add(ground.Item.ItemInstanceId);
+            }
+        }
+    }
+
+    private bool PlaceOnGround(
+        ItemDefinition definition,
+        ItemRoll? roll,
+        Vector3 position,
+        string? claimantKey,
+        int claimantActorId,
+        ulong tick)
+    {
         if (_groundItems.Count >= MaxGroundItems)
         {
             // Loot is never refused, but prefers an item nobody holds a claim on; only when every item is
-            // claimed does it destroy the globally oldest, so the room is always made.
+            // claimed does it destroy the globally oldest, so the room is always made. Kill loot is ground
+            // loot now, so at the cap a kill evicts the oldest unclaimed item, then the oldest.
             GroundItem? victim = FindOldestEvictableGroundItem(null, tick) ?? FindOldestGroundItem();
             if (victim != null)
             {
@@ -110,7 +167,7 @@ internal sealed partial class PlayerInventoryService
             StackCount: 1,
             CreatedUtc: DateTime.UtcNow,
             UpdatedUtc: DateTime.UtcNow,
-            Roll: ItemRoller.Roll(definition, rarity, in seed));
+            Roll: roll);
         bool claimed = claimantKey != null;
         AddGroundItem(new GroundItem(
             item,

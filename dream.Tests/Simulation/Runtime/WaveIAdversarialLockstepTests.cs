@@ -8,6 +8,7 @@ using Dream.Simulation.Enemies;
 using Dream.Simulation.Runtime;
 using Dream.Simulation.World;
 using Dream.Tests.Integration;
+using Dream.Tests.Support;
 
 namespace Dream.Tests.Simulation.Runtime;
 
@@ -118,7 +119,7 @@ public sealed class WaveIAdversarialLockstepTests(ITestOutputHelper output)
 
     // ---- lockstep across two servers with kills and respawns ----
 
-    private sealed record ScriptResult(List<string> Log, int Kills, int Respawns, int Pushes, int Deaths, string[] FinalPacks);
+    private sealed record ScriptResult(List<string> Log, int Kills, int Respawns, int Pushes, int Deaths, string[] FinalPacks, string[] Ground);
 
     private static ScriptResult ScriptedRun()
     {
@@ -185,6 +186,25 @@ public sealed class WaveIAdversarialLockstepTests(ITestOutputHelper output)
             StringBuilderLine(runtime, tick, seats, wasAlive, log, ref respawns);
         }
 
+        // Kill loot lies on the ground: the two servers must agree on every item there (id, kind, rarity, spot,
+        // claim), and then on what each seat gets when it picks up what its claim allows.
+        List<GroundItemSnapshot> groundItems = GroundPickupKit.Ground(runtime);
+        string[] ground =
+        [
+            .. groundItems.Select(item =>
+                $"{item.ItemInstanceId}:{item.ItemKind}:{item.Rarity}:{BitConverter.SingleToInt32Bits(item.Position.X)},{BitConverter.SingleToInt32Bits(item.Position.Y)},{BitConverter.SingleToInt32Bits(item.Position.Z)}:{item.ClaimantActorId}:{item.ClaimExpiresTick}")
+        ];
+        foreach (PlayerSessionId seat in seats)
+        {
+            foreach (GroundItemSnapshot item in groundItems)
+            {
+                if (WaveIRuntimeKit.Target(runtime, seat.Value).IsAlive)
+                {
+                    GroundPickupKit.PickUp(runtime, seat, item);
+                }
+            }
+        }
+
         string[] packs =
         [
             .. seats.Select(seat => string.Join(
@@ -193,7 +213,7 @@ public sealed class WaveIAdversarialLockstepTests(ITestOutputHelper output)
                     $"{slot.SlotIndex}:{slot.Item!.Value.ItemKind}:{slot.Item.Value.Rarity}:" +
                     string.Join(',', (slot.Item.Value.Modifiers ?? []).Select(m => $"{m.Stat}/{m.Op}/{BitConverter.SingleToInt32Bits(m.Value)}")))))
         ];
-        return new ScriptResult(log, kills, respawns, pushes, deaths, packs);
+        return new ScriptResult(log, kills, respawns, pushes, deaths, packs, ground);
     }
 
     private static void StringBuilderLine(WorldSessionRuntime runtime, ulong tick, PlayerSessionId[] seats, bool[] wasAlive, List<string> log, ref int respawns)
@@ -228,13 +248,15 @@ public sealed class WaveIAdversarialLockstepTests(ITestOutputHelper output)
             Assert.True(first.Log[i] == second.Log[i], $"line {i}: {first.Log[i]} != {second.Log[i]}");
         }
 
+        Assert.Equal(first.Ground, second.Ground);
+        Assert.NotEmpty(first.Ground);
         Assert.Equal(first.FinalPacks, second.FinalPacks);
         // The script must actually exercise what it claims to compare.
         Assert.True(first.Kills >= 5, $"only {first.Kills} kills");
         Assert.True(first.Deaths >= 4, $"only {first.Deaths} deaths");
         Assert.True(first.Respawns >= 3, $"only {first.Respawns} respawns");
         Assert.True(first.Pushes >= 3, $"only {first.Pushes} pushes");
-        Assert.True(first.FinalPacks.Any(pack => pack.Length > 0), "no loot reached either backpack");
+        Assert.True(first.FinalPacks.Any(pack => pack.Length > 0), "no loot reached either backpack after the pickups");
         output.WriteLine($"final packs: {string.Join(" || ", first.FinalPacks.Select(p => p.Length))}");
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Xunit;
+using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Server;
 using Dream.Server.Persistence;
@@ -119,7 +120,7 @@ public sealed class ClassicHudIteration2RuntimeAdversarialTests
     }
 
     [Fact]
-    public void ASpearDrop_IntoABagWithRoomButNo2x4Hole_IsLostWithANotice_AndChangesNothing()
+    public void ASpearDrop_LandsOnTheGround_AndItsPickupIntoABagWithRoomButNo2x4Hole_IsRefusedBackpackFull()
     {
         PlayerSessionId killer = new("it2-killer");
         using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
@@ -143,7 +144,18 @@ public sealed class ClassicHudIteration2RuntimeAdversarialTests
         runtime.DrainInventoryPushesInto(pushes);
         Dream.Multiplayer.Protocol.InventoryPushMessage push = Assert.Single(pushes).Message;
         Assert.Null(push.Inventory);
-        Assert.True(Assert.Single(push.Notices).Lost);
+        LootNotice dropped = Assert.Single(push.Notices);
+        Assert.True(dropped.Lost);
+        Assert.False(dropped.Gone);
+
+        // The spear lies on the ground; seven free cells hold no 2x4, so picking it up is refused and it stays.
+        GroundItemSnapshot spear = Assert.Single(GroundPickupKit.Ground(runtime));
+        Assert.Equal("gear.hunting-spear", spear.ItemKind);
+        Dream.Multiplayer.Protocol.AuthoritativeActionResult pickup = GroundPickupKit.PickUp(runtime, killer, spear);
+        Assert.False(pickup.Accepted);
+        Assert.Contains("backpack is full", pickup.Rejection?.Reason ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(layout, runtime.InventoryService.BuildSnapshot(key).Layout());
+        Assert.Equal(1, runtime.GroundItemCount);
     }
 
     // One server's run: three kills 120 ticks apart with two drops each of the new kinds, every drop equipped
@@ -169,11 +181,14 @@ public sealed class ClassicHudIteration2RuntimeAdversarialTests
 
         Step(3);
         WaveIRuntimeKit.EnterCombat(runtime, killer);
-        for (ulong sequence = 1; sequence <= 3; sequence++)
+        ulong sequence = 0;
+        for (int kill = 1; kill <= 3; kill++)
         {
             Step(120);
-            Assert.True(WaveIRuntimeKit.HitWolf(runtime, killer, sequence).Accepted);
+            Assert.True(WaveIRuntimeKit.HitWolf(runtime, killer, ++sequence).Accepted);
             Step(1);
+            // The drops lie on the ground; collect them, then equip whatever came, to its first slot.
+            GroundPickupKit.PickUpAll(runtime, killer, ref sequence);
             // Equip whatever dropped, to its first slot.
             PlayerInventorySnapshot s = runtime.InventoryService.BuildSnapshot(key);
             foreach (InventorySlotSnapshot slot in s.BagItems().Where(x => NewKinds.Contains(x.Item!.Value.ItemKind)).ToList())

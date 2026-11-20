@@ -9,7 +9,7 @@ namespace Dream.Tests.Rendering.Hud;
 public sealed class LootFeedbackSystemTests
 {
     [Fact]
-    public void Lines_ReadAsLootedAndLost()
+    public void Lines_ReadAsLootedAndDropped()
     {
         LootFeedbackSystem feed = new();
 
@@ -21,17 +21,42 @@ public sealed class LootFeedbackSystemTests
 
         Assert.Equal(2, feed.Count);
         Assert.Equal("Looted: Leather Cap (Rare)", feed.GetLine(0));
-        Assert.Equal("Backpack full: Leather Cap dropped on the ground", feed.GetLine(1));
+        Assert.Equal("Dropped: Leather Cap (Common)", feed.GetLine(1));
     }
 
     [Fact]
-    public void ATrulyLostNotice_SaysWasLost_NotDroppedOnTheGround()
+    public void AGoldCredit_ReadsLooted_WithNoRarity()
+    {
+        LootFeedbackSystem feed = new();
+
+        feed.AddNotices([new LootNotice("12 gold", ItemRarity.Common, Lost: false)]);
+
+        Assert.Equal("Looted: 12 gold", feed.GetLine(0));
+    }
+
+    [Fact]
+    public void ADroppedRareItem_CarriesItsRarity_AndAPickupReadsLooted()
+    {
+        LootFeedbackSystem feed = new();
+
+        feed.AddNotices(
+        [
+            new LootNotice("Leather Vest", ItemRarity.Rare, Lost: true),
+            new LootNotice("Leather Vest", ItemRarity.Rare, Lost: false)
+        ]);
+
+        Assert.Equal("Dropped: Leather Vest (Rare)", feed.GetLine(0));
+        Assert.Equal("Looted: Leather Vest (Rare)", feed.GetLine(1));
+    }
+
+    [Fact]
+    public void ATrulyLostNotice_SaysWasLost_NotDropped()
     {
         LootFeedbackSystem feed = new();
 
         feed.AddNotices([new LootNotice("Leather Cap", ItemRarity.Common, Lost: true, Gone: true)]);
 
-        Assert.Equal("Backpack full: Leather Cap was lost", feed.GetLine(0));
+        Assert.Equal("Leather Cap was lost", feed.GetLine(0));
     }
 
     [Fact]
@@ -58,7 +83,7 @@ public sealed class LootFeedbackSystemTests
         // newest line is notice 7.
         feed.AddNotices(Enumerable.Range(0, 40).Select(i => new LootNotice($"N{i}", ItemRarity.Common, true)).ToArray());
 
-        Assert.Equal("Backpack full: N7 dropped on the ground", feed.GetLine(feed.Count - 1));
+        Assert.Equal("Dropped: N7 (Common)", feed.GetLine(feed.Count - 1));
     }
 
     [Fact]

@@ -33,13 +33,12 @@ public sealed partial class WorldSessionRuntime
 
     internal bool HasPendingInventoryPushes => _pendingLoot.Count > 0;
 
-    // Rolls the killed enemy's loot table for the killer and grants it into the killer's backpack.
+    // Rolls the killed enemy's loot table for the killer and drops it on the ground, claimed by the killer.
     // Never blocks the tick: an inventory that is not loaded is skipped (Ensure would load it
     // synchronously, which can flush the write queue), and the grant uses the character key, never the
     // display name. A kill by a dead player or after leaving cannot get here: the action is rejected or
-    // the session purged first. A roll happens even when the backpack is full, so nothing downstream
-    // depends on free space. deathPosition is where the enemy died, for the ground items an overflowing
-    // backpack drops (M3).
+    // the session purged first. A full backpack changes nothing: the items lie on the ground like any other
+    // kill's. deathPosition is where the enemy died.
     internal void GrantLoot(PlayerSessionId killer, string enemyKind, int enemyActorId, ulong tick, Vector3 deathPosition)
     {
         if (!_sessions.TryGet(killer, out ConnectedPlayer? player) || player == null || !player.IsSpawned)
@@ -75,35 +74,40 @@ public sealed partial class WorldSessionRuntime
                 continue;
             }
 
-            InventoryEquipOutcome outcome = _inventory.TryGrantRolled(characterKey, drop.ItemKind, drop.Rarity, in seed);
-            switch (outcome)
+            // Every rolled drop lies on the ground, claimed by the killer for GroundClaimTicks, and is picked up
+            // with an explicit intent (E or a label click): nothing goes into the backpack here, whether it has
+            // room or not. At the 256-item ground cap a drop evicts the oldest unclaimed item, then the oldest
+            // (PlayerInventoryService.PlaceOnGround), exactly as the overflow drops did.
+            bool landed = _inventory.TryDropRolled(
+                drop.ItemKind,
+                drop.Rarity,
+                in seed,
+                DropPosition(deathPosition, dropIndex),
+                characterKey,
+                player.ActorId,
+                tick);
+            if (!landed)
             {
-                case InventoryEquipOutcome.Equipped:
-                    AddLootNotice(killer, drop, lost: false, inventoryChanged: true);
-                    break;
-                case InventoryEquipOutcome.BackpackFull:
-                    // M3: the overflow lands on the ground near the kill, claimed by the winner for a
-                    // while. The notice stays a "lost" one either way, so its priority is unchanged.
-                    bool landed = _inventory.TryDropRolled(
-                            drop.ItemKind,
-                            drop.Rarity,
-                            in seed,
-                            RingPosition(deathPosition, dropIndex),
-                            characterKey,
-                            player.ActorId,
-                            tick);
-                    if (!landed)
-                    {
-                        NetworkDiagnosticsLog.Write("server.loot.skipped", $"reason=ground-drop-failed kind={enemyKind}");
-                    }
-
-                    AddLootNotice(killer, drop, lost: true, inventoryChanged: false, gone: !landed);
-                    break;
-                default:
-                    NetworkDiagnosticsLog.Write("server.loot.skipped", $"reason={outcome} kind={enemyKind}");
-                    break;
+                NetworkDiagnosticsLog.Write("server.loot.skipped", $"reason=ground-drop-failed kind={enemyKind}");
             }
+
+            // "Lost" means "went to the ground" now; Gone means it did not even land.
+            AddLootNotice(killer, drop, lost: true, inventoryChanged: false, gone: !landed);
         }
+    }
+
+    // The ring position, snapped to a surface a body can stand on within 1.5 m of the death height; the
+    // death position itself when there is none (a drop never floats inside rock or over a pit).
+    private Vector3 DropPosition(Vector3 deathPosition, int dropIndex)
+    {
+        Vector3 ring = RingPosition(deathPosition, dropIndex);
+        if (TryFindStandable(ring.X, ring.Z, deathPosition.Y, out Vector3 standable)
+            && MathF.Abs(standable.Y - deathPosition.Y) <= 1.5f)
+        {
+            return standable;
+        }
+
+        return deathPosition;
     }
 
     // Drops of one kill spread on a small ring around the death position (golden angle, so any count

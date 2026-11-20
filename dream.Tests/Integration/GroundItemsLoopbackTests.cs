@@ -296,7 +296,7 @@ public sealed class GroundItemsLoopbackTests
     }
 
     [Fact]
-    public async Task OverflowDrops_ClaimBlocksAStranger_ClaimantPicksUp_OneWinnerPerRace_Despawns_AndARestartRestoresWithoutDuplicates()
+    public async Task KillDrops_ClaimBlocksAStranger_ClaimantPicksUp_OneWinnerPerRace_Despawns_AndARestartRestoresWithoutDuplicates()
     {
         using MigrationTestDatabase db = new();
         long idForClaimantPickup;
@@ -314,7 +314,7 @@ public sealed class GroundItemsLoopbackTests
             WorldSessionRuntime runtime = server.Runtime;
             Assert.Equal(0, runtime.GroundItemCount);
 
-            // ---- overflow: A's bag is full, so the three bands land on the ground, claimed by A ----
+            // ---- a kill with a full bag: the three bands land on the ground like any kill's, claimed by A ----
             runtime.InventoryService.FillBagLeaving(KeyOf(SessionA), freeCells: 0);
             string bagBefore = runtime.TryCaptureInventorySnapshot(new PlayerSessionId(SessionA))!.Value.Layout();
             ulong dropTick = runtime.CurrentServerTick;
