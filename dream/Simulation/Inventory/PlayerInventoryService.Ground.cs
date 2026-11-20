@@ -226,6 +226,9 @@ internal sealed partial class PlayerInventoryService
             }
 
             AddGroundItem(new GroundItem(item, _nextGroundDropOrder++, null, 0, 0UL, tick + GroundDespawnTicks));
+            // No client has seen a restored item: every joiner gets it in its full ground list (a Reset), so a queued
+            // upsert would only send each of them a second, identical list on the next tick.
+            _groundUpserted.Remove(item.ItemInstanceId);
         }
     }
 

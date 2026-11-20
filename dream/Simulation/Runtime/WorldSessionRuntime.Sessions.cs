@@ -66,7 +66,12 @@ public sealed partial class WorldSessionRuntime
 
         // A rejoin gives the character a new actor id, and the client judges a ground claim by actor id: the
         // claims the character left behind (DetachRemoteSession) point at its new actor.
-        _inventory.RebindGroundClaims(attached.CharacterKey.Value, attached.ActorId);
+        // Two seats can share one key (a despawned seat passes the duplicate check, then reconnects): the claims
+        // stay with the seat that already holds them, the later one never takes them over.
+        if (FindOtherSpawnedSeat(attached) == null)
+        {
+            _inventory.RebindGroundClaims(attached.CharacterKey.Value, attached.ActorId);
+        }
 
         // An attached player's cached profile is never evicted (MarkProfileDeparted).
         MarkProfileActive(attached.CharacterKey.Value);
@@ -261,6 +266,24 @@ public sealed partial class WorldSessionRuntime
         RebuildOrderedSecondaryRemotePlayers();
     }
 
+    // Another spawned seat bound to the same character key as seat, or null.
+    private ConnectedPlayer? FindOtherSpawnedSeat(ConnectedPlayer seat)
+    {
+        PlayerSessionRegistry.ConnectedPlayerView players = _sessions.Players;
+        for (int i = 0; i < players.Count; i++)
+        {
+            ConnectedPlayer other = players[i];
+            if (!ReferenceEquals(other, seat)
+                && other.IsSpawned
+                && string.Equals(other.CharacterKey.Value, seat.CharacterKey.Value, StringComparison.Ordinal))
+            {
+                return other;
+            }
+        }
+
+        return null;
+    }
+
     private void RebuildOrderedSecondaryRemotePlayers()
     {
         RemoteSessionPlayerState[] ordered = new RemoteSessionPlayerState[_secondaryRemotePlayers.Count];
@@ -311,7 +334,16 @@ public sealed partial class WorldSessionRuntime
         _pendingLoot.Remove(sessionId);
         // The actor id is released for the next join: the claims this character left must not read as that
         // joiner's own. They keep their key, so the character gets them back on its return.
-        _inventory.DetachGroundClaims(player.CharacterKey.Value);
+        // If another spawned seat still holds the same key, the claims go to its actor instead.
+        ConnectedPlayer? sharedSeat = FindOtherSpawnedSeat(player);
+        if (sharedSeat != null)
+        {
+            _inventory.RebindGroundClaims(player.CharacterKey.Value, sharedSeat.ActorId);
+        }
+        else
+        {
+            _inventory.DetachGroundClaims(player.CharacterKey.Value);
+        }
         // A swing in flight dies with the occupant: the primary seat's combatant is reused, so a rejoin would
         // otherwise pass the same-combatant check of the swing's re-validation and finish it.
         CancelMeleeSwings(sessionId);

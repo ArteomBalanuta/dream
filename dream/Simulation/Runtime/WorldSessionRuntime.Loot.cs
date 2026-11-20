@@ -100,24 +100,36 @@ public sealed partial class WorldSessionRuntime
     // /dev drops share it: a ring point on a pillar falls back, one on a one-block step snaps onto the step.
     internal const float DropSnapMaxRise = 1.5f;
 
-    // The ring position, snapped to a surface a body can stand on within DropSnapMaxRise of the death height;
-    // else the ring point itself at the death height (a drop never floats inside rock or over a pit, and a
-    // kill's drops stay spread out).
+    // The ring position, snapped to a surface a body can stand on within DropSnapMaxRise of the death height. When
+    // that point is refused (rock, a void, a cliff, outside the map), the same ring angle at smaller radii is tried
+    // (SnapDropSteps), and last the death position itself, which is known to be standable. A drop is never
+    // returned at a point that was not checked, and a kill's drops stay spread out wherever the floor allows it.
     private Vector3 DropPosition(Vector3 deathPosition, int dropIndex)
     {
         Vector3 ring = RingPosition(deathPosition, dropIndex);
-        return SnapDrop(ring.X, ring.Z, deathPosition.Y);
+        return SnapDrop(deathPosition, ring.X, ring.Z);
     }
 
-    internal Vector3 SnapDrop(float x, float z, float referenceY)
+    // The ring-radius fractions tried after the full ring point (0.7 m, then 0.5 m and 0.3 m on the kill ring).
+    private static readonly float[] SnapDropSteps = [1f, 0.7f, 0.4f];
+
+    // Snaps (x, z) to standable ground within DropSnapMaxRise of reference.Y; else steps that point toward the
+    // reference x/z; else the reference position. The reference is a place a body stands (a death, a caller).
+    internal Vector3 SnapDrop(Vector3 reference, float x, float z)
     {
-        if (TryFindStandable(x, z, referenceY, out Vector3 standable)
-            && MathF.Abs(standable.Y - referenceY) <= DropSnapMaxRise)
+        for (int i = 0; i < SnapDropSteps.Length; i++)
         {
-            return standable;
+            float t = SnapDropSteps[i];
+            float px = reference.X + ((x - reference.X) * t);
+            float pz = reference.Z + ((z - reference.Z) * t);
+            if (TryFindStandable(px, pz, reference.Y, out Vector3 standable)
+                && MathF.Abs(standable.Y - reference.Y) <= DropSnapMaxRise)
+            {
+                return standable;
+            }
         }
 
-        return new Vector3(x, referenceY, z);
+        return reference;
     }
 
     // Drops of one kill spread on a small ring around the death position (golden angle, so any count

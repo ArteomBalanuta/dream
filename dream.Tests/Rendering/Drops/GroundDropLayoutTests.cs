@@ -110,6 +110,29 @@ public sealed class GroundDropLayoutTests
     }
 
     [Fact]
+    public void CollectingSeveralDrops_AllocatesNothingOnceWarm()
+    {
+        List<GroundDropInstance> drops = new();
+        ViewFrustum frustum = IsoFrustum();
+        ClientGroundItemCache ground = CacheWith(
+            Item(1, "potion.mana", 1f, 1f), Item(2, "gear.long-sword", 2f, 1f), Item(3, "potion.health", 1f, 2f),
+            Item(4, "gear.iron-dagger", 2f, 2f), Item(5, "gear.short-sword", 3f, 1f), Item(6, "potion.mana", 3f, 2f));
+        for (int i = 0; i < 5; i++)
+        {
+            GroundDropLayout.Collect(ground, Focus, in frustum, drops);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++)
+        {
+            GroundDropLayout.Collect(ground, Focus, in frustum, drops);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(6, drops.Count);
+    }
+
+    [Fact]
     public void TheRingLift_IsZeroToThreeMillimetres_AndAdjacentIdsDiffer()
     {
         for (long id = -20; id < 400; id++)

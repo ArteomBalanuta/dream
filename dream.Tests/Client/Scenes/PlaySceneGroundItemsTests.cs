@@ -253,19 +253,8 @@ public sealed class PlaySceneGroundItemsTests
         System.Reflection.FieldInfo next = tracker.GetType().GetField("_nextActionSequence", Any)!;
         ulong Sent() => (ulong)next.GetValue(tracker)!;
         System.Reflection.MethodInfo frame = typeof(Dream.Client.Scenes.PlayScene).GetMethod("HandleInteractKey", Any)!;
-        OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState Keys(bool e)
-        {
-            OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState state = (OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState)Activator.CreateInstance(typeof(OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState), nonPublic: true)!;
-            if (e)
-            {
-                System.Reflection.MethodInfo set = typeof(OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState).GetMethods(Any).Single(m => m.Name == "SetKeyState");
-                set.Invoke(state, set.GetParameters().Length == 3
-                    ? [OpenTK.Windowing.GraphicsLibraryFramework.Keys.E, 0, true]
-                    : [OpenTK.Windowing.GraphicsLibraryFramework.Keys.E, true]);
-            }
-
-            return state;
-        }
+        OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState Keys(bool e) =>
+            e ? Dream.Tests.Support.TestKeyboard.Down(OpenTK.Windowing.GraphicsLibraryFramework.Keys.E) : Dream.Tests.Support.TestKeyboard.Down();
 
         ulong start = Sent();
 

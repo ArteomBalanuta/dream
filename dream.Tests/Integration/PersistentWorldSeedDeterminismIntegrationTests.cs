@@ -301,7 +301,7 @@ public class PersistentWorldSeedDeterminismIntegrationTests(ITestOutputHelper ou
         // standing. Whether that cube broke depends on the world's random seed (see the restart
         // test above), so a later phase cannot assume the cell is empty.
         public PersistentScriptedServer(ServerPersistenceBundle bundle, bool allowOccupiedBuildCell = false)
-            : this(CreateHostOnBaseline(bundle), allowOccupiedBuildCell)
+            : this(CreateHostOnBaseline(bundle), allowOccupiedBuildCell, HasStoredGroundItems(bundle))
         {
             Assert.Equal(bundle.SimulationSeed, Seed);
         }
@@ -323,12 +323,18 @@ public class PersistentWorldSeedDeterminismIntegrationTests(ITestOutputHelper ou
             return ServerBootstrap.CreateAuthoritativeHost(bundle);
         }
 
+        // Whether the database holds ground items from an earlier phase (a kill's loot is random per seed, so a restart
+        // may or may not have any): read from the stored rows, not from the runtime that restores them. The joins of
+        // such a restart get exactly one Reset list each; a world with none gets no ground list at all.
+        internal static bool HasStoredGroundItems(ServerPersistenceBundle bundle) =>
+            bundle.World.LoadGroundItems().Any(item => item.WorldPosition != null);
+
         // For a test that builds the host itself and hands it to the DedicatedServerHost constructor,
         // which cannot seed: call this on the bundle before CreateAuthoritativeHost.
         internal static void SeedBaseline(ServerPersistenceBundle bundle) =>
             TestStatBaseline.SeedMissingProfiles(bundle.Schema, Sessions.Select(session => $"Name {session}").ToArray());
 
-        public PersistentScriptedServer(DedicatedServerHost host, bool allowOccupiedBuildCell = false)
+        public PersistentScriptedServer(DedicatedServerHost host, bool allowOccupiedBuildCell = false, bool groundListsExpected = false)
         {
             _host = host;
             Runtime = _host.Runtime!;
@@ -350,8 +356,9 @@ public class PersistentWorldSeedDeterminismIntegrationTests(ITestOutputHelper ou
             // A kill's loot now lies on the ground and persists, so a later phase restores it and each join also
             // gets the ground list: the replies are one JoinAccepted per session, plus ground lists.
             Assert.Equal(Sessions.Length, joinReplies.Count(reply => reply.Message is JoinAcceptedMessage));
-            // One ground list per join, and none at all while nothing lies on the ground (the first phase).
-            Assert.Equal(Runtime.GroundItemCount > 0 ? Sessions.Length : 0, joinReplies.Count(reply => reply.Message is ServerGroundItems));
+            // Pinned per phase: a world with no stored ground items gets no ground list at all; one that stored a kill's loot
+            // (groundListsExpected) gets exactly one Reset list per join and no delta.
+            Assert.Equal(groundListsExpected ? Sessions.Length : 0, joinReplies.Count(reply => reply.Message is ServerGroundItems));
             Assert.All(joinReplies, reply => Assert.True(reply.Message is JoinAcceptedMessage or ServerGroundItems, reply.Message.GetType().Name));
             _host.DrainPendingActionResults();
             _ = _host.CreateSnapshotMessage();

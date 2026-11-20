@@ -180,10 +180,12 @@ public sealed class StoredWorldEditsRestartTests(ITestOutputHelper output)
         // The host overload of PersistentScriptedServer cannot seed, so this states the baseline for both
         // servers. A new character joins at Strength 10 anyway (first swing 5 + 10 * 2 = 25, several hits on
         // the 100 hp cube), so it is a no-op now, kept to state the premise.
+        bool leftGround = PersistentScriptedServer.HasStoredGroundItems(leftBundle);
+        bool rightGround = PersistentScriptedServer.HasStoredGroundItems(rightBundle);
         PersistentScriptedServer.SeedBaseline(leftBundle);
         PersistentScriptedServer.SeedBaseline(rightBundle);
-        using PersistentScriptedServer first = new(StoredWorldDb.CreateHost(leftBundle, leftTerrain));
-        using PersistentScriptedServer second = new(StoredWorldDb.CreateHost(rightBundle, rightTerrain));
+        using PersistentScriptedServer first = new(StoredWorldDb.CreateHost(leftBundle, leftTerrain), groundListsExpected: leftGround);
+        using PersistentScriptedServer second = new(StoredWorldDb.CreateHost(rightBundle, rightTerrain), groundListsExpected: rightGround);
         Assert.IsType<StoredMapSource>(first.Runtime.Map.Source);
         Assert.IsType<StoredMapSource>(second.Runtime.Map.Source);
         Assert.Equal(first.Seed, second.Seed);

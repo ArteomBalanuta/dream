@@ -22,12 +22,13 @@ public static class GroundDropLayout
 {
     // By model (one BeginRender each), then by instance id: List.Sort is unstable, so without the id the order of
     // two drops of one model could change frame to frame.
-    private static readonly IComparer<GroundDropInstance> ByModel = Comparer<GroundDropInstance>.Create(
+    // A static Comparison: List.Sort(IComparer) wraps the comparer in a new delegate on every call.
+    private static readonly Comparison<GroundDropInstance> ByModelThenId =
         static (a, b) =>
         {
             int byModel = ((int)a.Model).CompareTo((int)b.Model);
             return byModel != 0 ? byModel : a.ItemInstanceId.CompareTo(b.ItemInstanceId);
-        });
+        };
 
     // A ring's lift above its drop's position, 0 to 3 mm in 0.5 mm steps by instance id: neighbouring rings that
     // overlap are never coplanar (no z-fight) and the ring still reads as flat. Adjacent ids always differ.
@@ -93,7 +94,7 @@ public static class GroundDropLayout
 
         if (destination.Count > 1)
         {
-            destination.Sort(ByModel);
+            destination.Sort(ByModelThenId);
         }
     }
 }
