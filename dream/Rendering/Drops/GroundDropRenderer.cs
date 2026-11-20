@@ -62,14 +62,19 @@ public sealed class GroundDropRenderer
                 if (TryGetModel(model, out AnimatedModel? mesh))
                 {
                     mesh.BeginRender(shader, view, projection, enableCulling: false);
-                    for (int i = cursor; i < end; i++)
+                    try
                     {
-                        GroundDropInstance d = _drops[i];
-                        mesh.RenderPrepared(shader, ItemMatrix(in d));
-                        LastDrawnCount++;
+                        for (int i = cursor; i < end; i++)
+                        {
+                            GroundDropInstance d = _drops[i];
+                            mesh.RenderPrepared(shader, ItemMatrix(in d));
+                            LastDrawnCount++;
+                        }
                     }
-
-                    mesh.EndRender();
+                    finally
+                    {
+                        mesh.EndRender();
+                    }
                 }
 
                 cursor = end;
@@ -156,22 +161,28 @@ public sealed class GroundDropRenderer
         }
 
         ring.BeginRender(shader, view, projection, enableCulling: false);
-        ItemRarity current = ItemRarity.Common;
-        shader.SetVector3(TintUniformName, GroundDropCatalog.RingTintOffset(current));
-        for (int i = 0; i < _drops.Count; i++)
+        try
         {
-            GroundDropInstance d = _drops[i];
-            if (d.Rarity != current)
+            ItemRarity current = ItemRarity.Common;
+            shader.SetVector3(TintUniformName, GroundDropCatalog.RingTintOffset(current));
+            for (int i = 0; i < _drops.Count; i++)
             {
-                current = d.Rarity;
-                shader.SetVector3(TintUniformName, GroundDropCatalog.RingTintOffset(current));
+                GroundDropInstance d = _drops[i];
+                if (d.Rarity != current)
+                {
+                    current = d.Rarity;
+                    shader.SetVector3(TintUniformName, GroundDropCatalog.RingTintOffset(current));
+                }
+
+                float scale = GroundDropCatalog.RingScale(new GroundDropVisual(d.Model, d.Scale));
+                Vector3 at = d.Position + new Vector3(0f, GroundDropLayout.RingLift(d.ItemInstanceId), 0f);
+                ring.RenderPrepared(shader, Matrix4.CreateScale(scale) * Matrix4.CreateTranslation(at));
             }
-
-            float scale = GroundDropCatalog.RingScale(new GroundDropVisual(d.Model, d.Scale));
-            ring.RenderPrepared(shader, Matrix4.CreateScale(scale) * Matrix4.CreateTranslation(d.Position));
         }
-
-        ring.EndRender();
+        finally
+        {
+            ring.EndRender();
+        }
     }
 
     // Scale, then yaw, then translation: the same matrix in the visible and the shadow pass.

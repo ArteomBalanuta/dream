@@ -109,21 +109,29 @@ public static class GroundDropCatalog
             return visual;
         }
 
+        // Item kinds are bounded by content, but a hostile wire value must not grow the table or the log: past the
+        // cap an unmapped key resolves each time without being remembered or logged.
+        if (Fallbacks.Count >= MaxFallbacks)
+        {
+            return new GroundDropVisual(ModelOf(key), 1f);
+        }
+
         return Fallbacks.GetOrAdd(key, ResolveFallback);
     }
+
+    private const int MaxFallbacks = 64;
+
+    private static GroundDropModel ModelOf(string key) =>
+        ContentCatalog.Shipped.TryGetItem(key, out ItemDefinition definition)
+            ? ModelForVisualId(definition.VisualId)
+            : GroundDropModel.Sack;
 
     public static bool IsMapped(string itemKind) => itemKind is not null && Explicit.ContainsKey(itemKind);
 
     private static GroundDropVisual ResolveFallback(string key)
     {
-        GroundDropModel model = GroundDropModel.Sack;
-        if (ContentCatalog.Shipped.TryGetItem(key, out ItemDefinition definition))
-        {
-            model = ModelForVisualId(definition.VisualId);
-        }
-
         Console.WriteLine($"[render-fault] drops unmapped {key}");
-        return new GroundDropVisual(model, 1f);
+        return new GroundDropVisual(ModelOf(key), 1f);
     }
 
     public static GroundDropModel ModelForVisualId(string visualId)

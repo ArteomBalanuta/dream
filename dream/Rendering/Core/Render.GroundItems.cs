@@ -35,7 +35,7 @@ public partial class Render
     // cannot see `this`, and Render's constructor does not need one more renderer).
     public NpcModelRenderer Npcs => _npcModelRenderer ??= new NpcModelRenderer(this);
 
-    // Draws the villagers' models, the ground items' models' models, and remembers what the HUD
+    // Draws the villagers' models, the ground items' models, and remembers what the HUD
     // labels need. deltaTime is this frame's dt: each villager's clip advances by it exactly once.
     public void DrawWorldEntities(
         Camera camera,

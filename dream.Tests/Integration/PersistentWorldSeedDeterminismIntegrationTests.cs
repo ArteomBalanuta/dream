@@ -350,6 +350,8 @@ public class PersistentWorldSeedDeterminismIntegrationTests(ITestOutputHelper ou
             // A kill's loot now lies on the ground and persists, so a later phase restores it and each join also
             // gets the ground list: the replies are one JoinAccepted per session, plus ground lists.
             Assert.Equal(Sessions.Length, joinReplies.Count(reply => reply.Message is JoinAcceptedMessage));
+            // One ground list per join, and none at all while nothing lies on the ground (the first phase).
+            Assert.Equal(Runtime.GroundItemCount > 0 ? Sessions.Length : 0, joinReplies.Count(reply => reply.Message is ServerGroundItems));
             Assert.All(joinReplies, reply => Assert.True(reply.Message is JoinAcceptedMessage or ServerGroundItems, reply.Message.GetType().Name));
             _host.DrainPendingActionResults();
             _ = _host.CreateSnapshotMessage();

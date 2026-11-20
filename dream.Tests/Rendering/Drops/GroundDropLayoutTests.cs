@@ -96,6 +96,32 @@ public sealed class GroundDropLayoutTests
     }
 
     [Fact]
+    public void WithinOneModel_TheOrderIsByInstanceId_WhateverTheCacheOrder()
+    {
+        List<GroundDropInstance> drops = new();
+        ViewFrustum frustum = IsoFrustum();
+        long[] ids = [40, 7, 23, 3, 91, 12, 55, 18, 2, 77, 31, 64, 9, 26, 48, 5, 70, 15, 36, 84];
+        GroundItemSnapshot[] items = ids.Select((id, n) => Item(id, "potion.mana", 1f + (n % 5), 1f + (n / 5))).ToArray();
+
+        GroundDropLayout.Collect(CacheWith(items), Focus, in frustum, drops);
+
+        Assert.Equal(ids.Length, drops.Count);
+        Assert.Equal(ids.Order().ToArray(), drops.Select(d => d.ItemInstanceId).ToArray());
+    }
+
+    [Fact]
+    public void TheRingLift_IsZeroToThreeMillimetres_AndAdjacentIdsDiffer()
+    {
+        for (long id = -20; id < 400; id++)
+        {
+            float lift = GroundDropLayout.RingLift(id);
+            Assert.InRange(lift, 0f, 0.0030001f);
+            Assert.Equal(lift, GroundDropLayout.RingLift(id));
+            Assert.NotEqual(lift, GroundDropLayout.RingLift(id + 1));
+        }
+    }
+
+    [Fact]
     public void CollectingAgain_ClearsTheDestination()
     {
         List<GroundDropInstance> drops = new();

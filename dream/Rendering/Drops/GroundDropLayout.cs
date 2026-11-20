@@ -12,15 +12,38 @@ public readonly record struct GroundDropInstance(
     Vector3 Position,
     float YawDegrees,
     float Scale,
-    ItemRarity Rarity);
+    ItemRarity Rarity,
+    long ItemInstanceId = 0);
 
 // What the ground items look like for one frame, GL-free so it can be tested: which are within reach of the camera,
 // their model, a heading that never changes for an item, sorted by model so each model is one BeginRender.
 // Reads the cache; keeps nothing, allocates nothing per frame once the destination list has grown.
 public static class GroundDropLayout
 {
+    // By model (one BeginRender each), then by instance id: List.Sort is unstable, so without the id the order of
+    // two drops of one model could change frame to frame.
     private static readonly IComparer<GroundDropInstance> ByModel = Comparer<GroundDropInstance>.Create(
-        static (a, b) => ((int)a.Model).CompareTo((int)b.Model));
+        static (a, b) =>
+        {
+            int byModel = ((int)a.Model).CompareTo((int)b.Model);
+            return byModel != 0 ? byModel : a.ItemInstanceId.CompareTo(b.ItemInstanceId);
+        });
+
+    // A ring's lift above its drop's position, 0 to 3 mm in 0.5 mm steps by instance id: neighbouring rings that
+    // overlap are never coplanar (no z-fight) and the ring still reads as flat. Adjacent ids always differ.
+    public const int RingLiftSteps = 7;
+    public const float RingLiftStep = 0.0005f;
+
+    public static float RingLift(long itemInstanceId)
+    {
+        long step = itemInstanceId % RingLiftSteps;
+        if (step < 0)
+        {
+            step += RingLiftSteps;
+        }
+
+        return step * RingLiftStep;
+    }
 
     // A fixed heading per item instance: an integer hash into [0, 360), so a drop never turns while it lies there.
     public static float YawDegrees(long itemInstanceId)
@@ -65,7 +88,7 @@ public static class GroundDropLayout
 
             GroundDropVisual visual = GroundDropCatalog.Resolve(item.ItemKind);
             destination.Add(new GroundDropInstance(
-                visual.Model, item.Position, YawDegrees(item.ItemInstanceId), visual.Scale, item.Rarity));
+                visual.Model, item.Position, YawDegrees(item.ItemInstanceId), visual.Scale, item.Rarity, item.ItemInstanceId));
         }
 
         if (destination.Count > 1)
