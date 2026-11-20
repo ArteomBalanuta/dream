@@ -96,18 +96,28 @@ public sealed partial class WorldSessionRuntime
         }
     }
 
-    // The ring position, snapped to a surface a body can stand on within 1.5 m of the death height; the
-    // death position itself when there is none (a drop never floats inside rock or over a pit).
+    // The highest a drop may stand above (or below) the reference height it is snapped from. Kill drops and
+    // /dev drops share it: a ring point on a pillar falls back, one on a one-block step snaps onto the step.
+    internal const float DropSnapMaxRise = 1.5f;
+
+    // The ring position, snapped to a surface a body can stand on within DropSnapMaxRise of the death height;
+    // else the ring point itself at the death height (a drop never floats inside rock or over a pit, and a
+    // kill's drops stay spread out).
     private Vector3 DropPosition(Vector3 deathPosition, int dropIndex)
     {
         Vector3 ring = RingPosition(deathPosition, dropIndex);
-        if (TryFindStandable(ring.X, ring.Z, deathPosition.Y, out Vector3 standable)
-            && MathF.Abs(standable.Y - deathPosition.Y) <= 1.5f)
+        return SnapDrop(ring.X, ring.Z, deathPosition.Y);
+    }
+
+    internal Vector3 SnapDrop(float x, float z, float referenceY)
+    {
+        if (TryFindStandable(x, z, referenceY, out Vector3 standable)
+            && MathF.Abs(standable.Y - referenceY) <= DropSnapMaxRise)
         {
             return standable;
         }
 
-        return deathPosition;
+        return new Vector3(x, referenceY, z);
     }
 
     // Drops of one kill spread on a small ring around the death position (golden angle, so any count
@@ -151,7 +161,7 @@ public sealed partial class WorldSessionRuntime
             return;
         }
 
-        // Full: a lost notice (the player must learn the backpack overflowed) replaces the LAST ordinary
+        // Full: a lost notice (the player must learn a drop was lost or left on the ground) replaces the LAST ordinary
         // one, because the client shows only the tail of a push (LootFeedbackSystem.MaxLines); anything
         // else is dropped. Either way the drop is logged. Only reached past the cap.
         string? replaced = null;

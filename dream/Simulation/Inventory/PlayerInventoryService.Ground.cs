@@ -118,6 +118,14 @@ internal sealed partial class PlayerInventoryService
         return false;
     }
 
+    // The claimant actor id of a claim whose character has left. No player can hold it (it is below the enemy
+    // range and above the player range) and the client reads any non-zero id that is not its own as "claimed
+    // by someone else", so a reused player actor id never makes the claim look like the new occupant's own.
+    internal const int DetachedClaimantActorId = ReplicatedActorIdRanges.FirstWorldObjectId;
+
+    // A character left: its claims keep their key (the server authorises by key) but point at an actor nobody has.
+    internal void DetachGroundClaims(string characterKey) => RebindGroundClaims(characterKey, DetachedClaimantActorId);
+
     // Moves the claims a character holds to a new actor id (a rejoin gives the character a new actor, and the
     // client judges a claim by actor id) and queues an upsert for each, so the client sees it.
     internal void RebindGroundClaims(string characterKey, int actorId)

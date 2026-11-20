@@ -120,6 +120,7 @@ public sealed class WaveIAdversarialTests(ITestOutputHelper output)
         // A restart finds no rolled item in the pack: the drops wait on the ground for whoever claims them.
         using WaveIRuntimeKit.RealRun restarted = new(db);
         Join(restarted, A, "adv-kill-leave", "Kl");
+        Assert.Equal(2, restarted.Runtime.GroundItemCount);
         Assert.Equal(0, Backpack(restarted.Runtime, A).Count(text => text.Contains(":True:", StringComparison.Ordinal)));
         Assert.Equal(kept, ItemRows(db).Select(row => row.Owner + ":" + row.Kind));
     }

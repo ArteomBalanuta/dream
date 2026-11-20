@@ -261,9 +261,7 @@ public sealed partial class WorldSessionRuntime
                 // Rows of 9 starting 2 m ahead (+X) of the caller, centred on the caller's Z.
                 float x = origin.X + 2f + ((i / 9) * 0.9f);
                 float z = origin.Z + (((i % 9) - 4) * 0.9f);
-                spot = TryFindStandable(x, z, origin.Y, out Vector3 standable) && MathF.Abs(standable.Y - origin.Y) <= 1.5f
-                    ? standable
-                    : origin;
+                spot = SnapDrop(x, z, origin.Y);
             }
             else
             {

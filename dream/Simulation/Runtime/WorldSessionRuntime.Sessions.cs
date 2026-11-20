@@ -64,6 +64,10 @@ public sealed partial class WorldSessionRuntime
             attached.LastSentMaxMana = -1;
         }
 
+        // A rejoin gives the character a new actor id, and the client judges a ground claim by actor id: the
+        // claims the character left behind (DetachRemoteSession) point at its new actor.
+        _inventory.RebindGroundClaims(attached.CharacterKey.Value, attached.ActorId);
+
         // An attached player's cached profile is never evicted (MarkProfileDeparted).
         MarkProfileActive(attached.CharacterKey.Value);
         return attached;
@@ -305,6 +309,9 @@ public sealed partial class WorldSessionRuntime
         player.ProtectedThroughTick = 0;
         player.ProtectionHeldSinceTick = 0;
         _pendingLoot.Remove(sessionId);
+        // The actor id is released for the next join: the claims this character left must not read as that
+        // joiner's own. They keep their key, so the character gets them back on its return.
+        _inventory.DetachGroundClaims(player.CharacterKey.Value);
         // A swing in flight dies with the occupant: the primary seat's combatant is reused, so a rejoin would
         // otherwise pass the same-combatant check of the swing's re-validation and finish it.
         CancelMeleeSwings(sessionId);

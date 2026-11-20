@@ -261,6 +261,7 @@ public sealed class LootGrantTests
         SessionInventoryPush held = Assert.Single(pushes);
         Assert.Equal(Bystander, held.SessionId);
         Assert.Single(held.Message.Notices);
+        Assert.Null(held.Message.Inventory);
         Assert.False(runtime.HasPendingInventoryPushes);
     }
 

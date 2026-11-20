@@ -12,7 +12,7 @@ internal static class GroundPickupKit
 {
     // Action sequences must rise per session, so a test that also sends its own actions passes its counter (ref);
     // the overloads without one start far above any test's own sequences and are for pickups at the end.
-    private static ulong _sequence = 1UL << 48;
+    private static long _sequenceSigned = 1L << 48;
 
     public static List<GroundItemSnapshot> Ground(WorldSessionRuntime runtime)
     {
@@ -24,7 +24,7 @@ internal static class GroundPickupKit
     // Stands the session on the item and sends the pickup intent. The actor stays where it was put.
     public static AuthoritativeActionResult PickUp(WorldSessionRuntime runtime, PlayerSessionId session, GroundItemSnapshot item)
     {
-        ulong sequence = ++_sequence;
+        ulong sequence = unchecked((ulong)Interlocked.Increment(ref _sequenceSigned));
         return PickUp(runtime, session, item, ref sequence);
     }
 
@@ -38,7 +38,7 @@ internal static class GroundPickupKit
     // Picks up every item now on the ground, in id order; returns how many were accepted.
     public static int PickUpAll(WorldSessionRuntime runtime, PlayerSessionId session)
     {
-        ulong sequence = ++_sequence;
+        ulong sequence = unchecked((ulong)Interlocked.Increment(ref _sequenceSigned));
         return PickUpAll(runtime, session, ref sequence);
     }
 
