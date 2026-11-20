@@ -324,3 +324,35 @@ manifest writing and validation); each generator exposes `main(out_root, only)` 
   ground, not overlapping) follow a 12-cell noise field so they clump.
 - Draw: decals and cover use the `cube` program, accents and landmarks the `enemy` program; one instanced draw per
   asset in view, culled per 8x8-cell block, at 24 / 24 / 34 / 42 units. `DREAM_GROUND_SCATTER=0` turns it off.
+
+## Ground drops: one model per item category and a rarity ring (in build_all)
+
+`gen_drops.py` writes 27 rigid GLBs to `dream/animations/drops/<stem>.glb` plus `drops.json` (schema `dream.drops/1`, not
+`dream.ground/1`: it lives outside `animations/ground/` so `GroundAssetSet` never loads it as scenery). The 26 stems are
+`blade dagger axe mace hammer spear bow staff lantern torch buckler kite_shield helm crown chest gloves boots legs cloak
+wings amulet ring wisp_jar potion_heal potion_mana sack` (the order of the C# `GroundDropModel` enum and
+`GroundDropCatalog.FileStems`), and `rarity_ring` is the shared annulus drawn under every drop.
+
+```bash
+.venv/Scripts/python tools/ui-assets/gen_drops.py [out_root] [--only a,b] [--preview]
+.venv/Scripts/python tools/ui-assets/tests/check_drops.py [--fast] [--measure] [stem ...]
+```
+
+- Built through `groundkit.build_ground_asset` with `GroundSpec(cls="item", layer="cover", atlas=128)`: the ground albedo
+  encoding (gain 1.5), one node named after the stem, material `ground.baked`, no emissive, no contact disc. Every mesh lies
+  flat on the ground (z up, authored in u) so it reads from the iso camera: a strong silhouette first, then detail.
+- Size bands in world units: long weapons ~0.70, one-hand weapons / lantern / torch 0.45-0.55, shields / chest / legs ~0.40,
+  gloves / boots ~0.32, ring and amulet ~0.22 on a dark scrap, cloak ~0.40, wings ~0.45, jar ~0.25, sack ~0.30. Height at
+  most 0.22 (0.30 for the upright stems: lantern, potions, jar, helm, crown, boots); a lying item is flat (height <= 0.6 x radius).
+  Budget per mesh: 900 triangles, 40 000 bytes, 128 px; family 1 200 000 bytes.
+- `drops.json` lists the stems in that order, the ring last, each with `radius` (max horizontal vertex distance), `height`
+  (max y), `tris`, `bytes` and `albedo_max` (per-channel max of encoded texel x baseColorFactor). The C# `GroundDropCatalog`
+  pins its radii to the manifest and `CullRadius` / `CullHeight` to the radius and height times the largest item scale.
+- Every albedo channel is at most 0.40 (the world pass has no tonemap and gains up to 2.17x). The ring is a bone-grey annulus,
+  outer 0.45 wu, inner 0.36, lifted 0.004 wu, opaque, albedo at most 0.22, so the renderer can tint it per rarity.
+- `check_drops.py` gates the manifest schema and stem order, the shipped bytes and determinism, the container, the budgets, the
+  size bands, flatness, albedo, the ring geometry and the `check_props` palette / no-key gates. Where a thin or flat drop trips
+  the azimuth or seam statistic, `OVERRIDES` holds the measured value with the reason; `blind_errors` keeps each ceiling under
+  what a synthetic key reads. One piece of a model per `Part` (not one merged iron mesh): a merged mesh puts unlike pieces in
+  one atlas rectangle and trips the quadrant gate. Lathes go through `gen_drops.lathe`, which turns them half a segment so no
+  vertex sits on the unwrap's angle cut.

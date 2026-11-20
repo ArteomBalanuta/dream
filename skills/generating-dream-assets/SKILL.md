@@ -25,6 +25,7 @@ with its output and gated against it. Follow the steps in order. Long tables liv
 | scattered ground dressing (tree, bush, grass, flower, mushroom) | `gen_ground_flora.py` | `dream/animations/ground/flora/` + `flora.json` | `check_ground_flora.py` |
 | rocks, pebbles, stumps, logs, roots, twigs, leaves, bones, dropped gear | `gen_ground_stone.py` | `.../ground/stone/` + `stone.json` | `check_ground_stone.py` |
 | flat floor decal (dirt, moss, puddle, crack, path, litter, scorch, stain) | `gen_ground_decals.py` | `.../ground/decals/` + `decals.json` | `check_ground_decals.py` |
+| item models lying on the ground (one per item category) + the rarity ring | `gen_drops.py` | `dream/animations/drops/<stem>.glb` + `drops.json` (`dream.drops/1`) | `check_drops.py` |
 | placed scenery / buildings (hamlet) | `gen_props.py` | `dream/animations/props/<name>.glb` | `check_props.py` |
 | player, villagers, hound, risen skeleton | `gen_char_player.py`, `gen_char_npc.py`, `gen_char_beast.py`, `gen_char_skeleton.py` | `dream/animations/players|npcs|enemies/` | `check_char.py`, `check_actors.py` |
 | voxel surface tile | `gen_terrain.py` | `tools/ui-assets/terrain/`, copied by hand to `dream/animations/library/forge/<n>/<n>.albedo.png` | `check_terrain.py` |
