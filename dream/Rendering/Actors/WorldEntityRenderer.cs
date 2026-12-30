@@ -45,6 +45,7 @@ public static class WorldEntityRenderer
         Vector3 player,
         int localActorId,
         ulong serverTick,
+        HoverTargetId interactTarget,
         List<WorldEntityLabel> destination)
     {
         ArgumentNullException.ThrowIfNull(ground);

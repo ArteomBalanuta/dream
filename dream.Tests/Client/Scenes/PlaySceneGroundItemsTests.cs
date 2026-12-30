@@ -4,6 +4,7 @@ using Dream.Client.Hover;
 using Dream.Client.Replication;
 using Dream.Client.Scenes;
 using Dream.Multiplayer.Protocol;
+using Dream.Rendering.Actors;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Ui;
 using Dream.Server;
@@ -246,7 +247,7 @@ public sealed class PlaySceneGroundItemsTests
 
     // From the origin: NPC (FirstNpcId) 2 m, FarNpc 2.5 m; free items 31 (1 m), 32 (3 m), 33 (10 m), and 34 (2 m)
     // claimed by actor 9.
-    private static HoverTargetId Choose(HoverKind kind, long id, bool npcsPresent)
+    private static (HoverTargetId Chosen, ClientGroundItemCache Ground, ClientNpcCache Npcs) Choose(HoverKind kind, long id, bool npcsPresent)
     {
         ClientNpcCache npcs = new();
         if (npcsPresent)
@@ -267,7 +268,8 @@ public sealed class PlaySceneGroundItemsTests
             Item(34, at: new Vector3(2f, 0f, 0f), claimant: 9, expires: 1000)
         ]));
 
-        return PlayScene.ChooseInteractTarget(new HoverTargetId(kind, id), npcs, ground, Vector3.Zero, localActorId: 1, serverTick: 10);
+        HoverTargetId chosen = PlayScene.ChooseInteractTarget(new HoverTargetId(kind, id), npcs, ground, Vector3.Zero, localActorId: 1, serverTick: 10);
+        return (chosen, ground, npcs);
     }
 
     [Theory]
@@ -286,8 +288,84 @@ public sealed class PlaySceneGroundItemsTests
     [InlineData(HoverKind.None, 0L, true, HoverKind.Npc, ReplicatedActorIdRanges.FirstNpcId)]
     public void EActsOnTheHoveredThingItsHintOffers_ElseOnTheNearest(HoverKind hovered, long id, bool npcsPresent, HoverKind kind, long chosen)
     {
-        Assert.Equal(new HoverTargetId(kind, chosen), Choose(hovered, id, npcsPresent));
+        Assert.Equal(new HoverTargetId(kind, chosen), Choose(hovered, id, npcsPresent).Chosen);
     }
+
+    [Theory]
+    // One case for each way E chooses: the hovered NPC, the hovered item, the nearest NPC, the nearest item.
+    [InlineData(HoverKind.Npc, FarNpc, true)]
+    [InlineData(HoverKind.GroundItem, 32L, false)]
+    [InlineData(HoverKind.GroundItem, 32L, true)]
+    [InlineData(HoverKind.None, 0L, true)]
+    [InlineData(HoverKind.None, 0L, false)]
+    [InlineData(HoverKind.GroundItem, 33L, false)]
+    [InlineData(HoverKind.GroundItem, 34L, false)]
+    public void OnlyTheItemEWouldTakeHasThePickUpHint(HoverKind hovered, long id, bool npcsPresent)
+    {
+        (HoverTargetId chosen, ClientGroundItemCache ground, ClientNpcCache npcs) = Choose(hovered, id, npcsPresent);
+
+        long[] expected = chosen.Kind == HoverKind.GroundItem ? [chosen.Id] : [];
+        Assert.Equal(expected, HintedItems(ground, npcs, Vector3.Zero, localActorId: 1, chosen));
+    }
+
+    private static long[] HintedItems(ClientGroundItemCache ground, ClientNpcCache npcs, Vector3 position, int localActorId, HoverTargetId target)
+    {
+        List<WorldEntityLabel> labels = [];
+        WorldEntityRenderer.CollectLabels(ground, npcs, position, localActorId, serverTick: 10, target, labels);
+        return labels.Where(l => l.Sub == WorldEntityRenderer.PickUpHint).Select(l => l.Click.Id).ToArray();
+    }
+
+    [Fact]
+    public async Task TheHintTargetIsWhatEActsOn_AndNoneWhileEWouldDoNothing()
+    {
+        using MigrationTestDatabase db = new();
+        await using WireLoopbackServer server = await StartAsync(db);
+        await using HeadlessPlayScene client = await HeadlessPlayScene.JoinAsync(server, Session);
+        Vector3 here = client.World.Player.GetWorldPosition();
+        HoverTargetId near = new(HoverKind.GroundItem, 51);
+
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveInteractTarget());
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveHintTarget());
+
+        client.GroundItems.Apply(Message(true,
+        [
+            Item(51, at: here + new Vector3(1f, 0f, 0f)),
+            Item(52, at: here + new Vector3(3f, 0f, 0f))
+        ]));
+        Assert.Equal(near, client.Scene.ResolveInteractTarget());
+        Assert.Equal(near, client.Scene.ResolveHintTarget());
+
+        Set(client, "_hover", default(HoverFrame) with { Current = new HoverTargetId(HoverKind.GroundItem, 52) });
+        Assert.Equal(new HoverTargetId(HoverKind.GroundItem, 52), client.Scene.ResolveHintTarget());
+        Set(client, "_hover", default(HoverFrame));
+
+        var chat = Field<Dream.Client.Input.ChatInput>(client, "_chatInput").State;
+        chat.Typing = true;
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveHintTarget());
+        chat.Typing = false;
+
+        Settings(client).ToggleSettings();
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveHintTarget());
+        Settings(client).ToggleSettings();
+        Assert.Equal(near, client.Scene.ResolveHintTarget());
+
+        client.Death.Observe(isAlive: false, serverTick: ulong.MaxValue - 1);
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveInteractTarget());
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveHintTarget());
+        client.Death.Reset();
+        Assert.Equal(near, client.Scene.ResolveHintTarget());
+
+        client.Session.EndSessionWithReason("lost", "test.session.lost");
+        Assert.False(client.Session.IsConnected);
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveInteractTarget());
+        Assert.Equal(HoverTargetId.None, client.Scene.ResolveHintTarget());
+    }
+
+    private static T Field<T>(HeadlessPlayScene client, string name) =>
+        (T)typeof(PlayScene).GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(client.Scene)!;
+
+    private static void Set(HeadlessPlayScene client, string name, object value) =>
+        typeof(PlayScene).GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(client.Scene, value);
 
     [Fact]
     public async Task TheEKeyPicksUpTheHoveredItem_EvenWithACloserOneAndAnNpcInTalkRange()

@@ -42,6 +42,7 @@ public partial class PlayScene
             _runtime.Player.GetWorldPosition(),
             LocalActorId,
             EstimatedServerTick,
+            ResolveHintTarget(),
             deltaTime);
 
     private void SendEconomyIntent(IPlayerActionPayload payload) =>
@@ -115,6 +116,10 @@ public partial class PlayScene
             _vendorHud.Close();
         }
     }
+
+    internal HoverTargetId ResolveInteractTarget() => HoverTargetId.None;
+
+    internal HoverTargetId ResolveHintTarget() => HoverTargetId.None;
 
     // E: do what the hover hint offers (talk to the hovered NPC, pick up the hovered item); with nothing
     // usable hovered, talk to the nearest NPC in range, else pick up the nearest free ground item in range.
