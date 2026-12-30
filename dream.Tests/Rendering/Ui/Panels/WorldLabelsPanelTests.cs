@@ -439,6 +439,78 @@ public class WorldLabelsPanelTests
         Assert.Equal(3L, Assert.Single(picks.Pickups));
     }
 
+    // A hovered enemy's plate comes or grows under a loot label. The label must not be moved by it, or it
+    // drops from under a pointer on its way to it once the pointer leaves the enemy.
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(60, false)]
+    [InlineData(100, true)]
+    public void ALootLabelAcrossAHoveredEnemysPlate_StaysPut_AndTakesTheFirstClick(int health, bool targeted)
+    {
+        UiLayout l = Layout();
+        Vector2 anchor = new(900f, 500f);
+        // The enemy's body starts this far under the plate's anchor.
+        const float BodyGap = 12f;
+        UiInputRouter input = new();
+        StatusBarPickActions picks = new();
+        HudView v = new();
+        HealthTrailTracker trails = new();
+        WorldActorLabelState wolf = new(Vector3.Zero, "Wolf", "", 7, 3, health, 100, HoverDisposition.Hostile);
+        Vector2 pointer = anchor + new Vector2(0f, BodyGap + 20f);
+        float onEnemyY = 0f;
+        for (int f = 0; f < 40; f++)
+        {
+            bool onLabel = v.HoveredLabel.Kind == HudLabelClickKind.PickUpGround;
+            bool onBody = !onLabel && MathF.Abs(pointer.X - anchor.X) < 40f && pointer.Y > anchor.Y + BodyGap;
+            trails.BeginFrame(1f / 60f);
+            PlateFocus focus = new(onBody ? 7 : null, targeted ? 7 : null, 1);
+            ActorPlate plate = ActorPlateLabels.Prepare(wolf, focus, trails, out float trail);
+            trails.EndFrame();
+            List<HudWorldLabel> labels = [];
+            if (!plate.IsEmpty)
+            {
+                labels.Add(ActorPlateLabels.Create(wolf, plate, trail, anchor));
+            }
+
+            labels.Add(new HudWorldLabel(anchor + new Vector2(0f, -15f), "Torch", onLabel ? WorldEntityRenderer.PickUpHint : "",
+                new HudLabelClick(HudLabelClickKind.PickUpGround, 3)));
+            v.Labels = labels.ToArray();
+            input.BeginFrame(new UiPointer(pointer, f is >= 20 and < 26, false, true));
+            StatusBarRecordingCanvas c = new(StatusBarTestData.Table) { TextScale = l.TextScale };
+            WorldLabelsPanel.Build(c, input, v, l, picks);
+            input.EndFrame();
+
+            float y = c.Texts.Last(t => t.Text == "Torch").TextPos.Y;
+            if (f == 9)
+            {
+                // The pointer leaves the enemy for the label, where it is now drawn.
+                onEnemyY = y;
+                pointer = new Vector2(anchor.X, y + 5f);
+            }
+            else if (f > 9)
+            {
+                Assert.True(y == onEnemyY, $"frame {f}: the label moved from y={onEnemyY} to y={y}");
+            }
+
+            // The label's own box, and everything else drawn: the enemy's plate.
+            UiRect loot = c.Calls.First(x => x.Kind == StatusBarCallKind.Solid && x.Color.A == 190).Rect;
+            List<UiRect> enemy = c.Calls.Where(x => x.Kind == StatusBarCallKind.Solid && x.Color.A == 255).Select(x => x.Rect).ToList();
+            if (c.Texts.Any(t => t.Text == "Wolf Lv 3"))
+            {
+                enemy.Add(TextRect(c, "Wolf Lv 3"));
+            }
+
+            Assert.True(f >= 10 || enemy.Count > 0, $"frame {f}: the hovered enemy has no plate");
+            Assert.All(enemy, r =>
+            {
+                Assert.True(r.Bottom <= anchor.Y, $"frame {f}: the plate {r} sits below its anchor");
+                Assert.False(r.X < loot.Right && loot.X < r.Right && r.Y < loot.Bottom && loot.Y < r.Bottom, $"frame {f}: the plate {r} overlaps the label {loot}");
+            });
+        }
+
+        Assert.Equal(3L, Assert.Single(picks.Pickups));
+    }
+
     // The room kept for the hint is not drawn: the plate is as wide as the text on it.
     [Fact]
     public void ALootLabelWithoutTheHint_HasAPlateNoWiderThanItsName()
