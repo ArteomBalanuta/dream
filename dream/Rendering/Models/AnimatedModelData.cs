@@ -7,6 +7,7 @@ using Vector3 = OpenTK.Mathematics.Vector3;
 using Vector4 = OpenTK.Mathematics.Vector4;
 
 namespace Dream.Rendering.Models;
+using Animation = SharpGLTF.Schema2.Animation;
 
 // Everything AnimatedModel computes on the CPU: the parsed glTF, vertex and index arrays,
 // decoded textures, material factors, skin joints, animations, the shared skeleton and the rest
