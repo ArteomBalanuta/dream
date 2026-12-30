@@ -21,7 +21,7 @@ killer's backpack (`TryGrantRolled`), so only overflow ever reached the ground.
 - Server: kill loot always goes to the ground, claimed for 30 s by the killer's character key. Pickup only with E in
   4 m or a label click; a full bag says so and leaves the item. Drops spread on a 0.7 m golden-angle ring, snapped to
   standable ground within 1.5 m of the death height, stepping in toward the death point, then straight down onto the
-  first solid cell under it. Claims detach on leave and rebind on rejoin. A 0.5 s client pickup de-dup stops E plus a
+  first solid cell under it. Claims detach on leave and rebind on rejoin. A per-frame client pickup de-dup stops E plus a
   label click sending two intents. `/dev drop <item|all> [rarity] [count]`. No protocol bump (still v23).
 - HUD: "Dropped: X (Rare)", "Looted: X (Rare)" on pickup, "X was lost" when a drop could not land.
 

@@ -158,10 +158,16 @@ public sealed class GroundItemsLoopbackTests
 
         GroundItemSnapshot seen = Assert.Single(Ground(a.Frames).Values);
         Assert.Equal(id, seen.ItemInstanceId);
-        // The invariant: the item sits where the SERVER holds the dropper, whatever that is by now.
-        // `standing` below only guards against the default positions, so a later gravity or terrain
-        // snap at that spot cannot turn this into a false failure.
-        Assert.Equal((Vector3)targetA.Position, seen.Position);
+        // The invariant: the item lies on the ground under where the SERVER holds the dropper, whatever that is by
+        // now. `standing` below only guards against the default positions.
+        Vector3 held = targetA.Position;
+        int ground = runtime.Map.Height - 1;
+        while (ground >= 0 && runtime.Map.TryGetCubeAtCell((int)held.X, ground, (int)held.Z)?.IsSolid != true)
+        {
+            ground--;
+        }
+
+        Assert.Equal(new Vector3(held.X, ground + 1f, held.Z), seen.Position);
         Assert.NotEqual(Vector3.Zero, seen.Position);
         Assert.NotEqual(Spot, seen.Position);
     }

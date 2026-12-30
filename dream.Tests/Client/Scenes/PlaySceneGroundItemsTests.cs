@@ -1,8 +1,11 @@
 using OpenTK.Mathematics;
 using Xunit;
+using Dream.Client.Hover;
 using Dream.Client.Replication;
+using Dream.Client.Scenes;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Hud;
+using Dream.Rendering.Ui;
 using Dream.Server;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Inventory;
@@ -235,6 +238,78 @@ public sealed class PlaySceneGroundItemsTests
         Assert.True(client.Scene.TryInteractWithNearest());
         IPlayerActionPayload talk = await ReadActionAsync(server, client, p => p is NpcInteractIntent);
         Assert.Equal(ReplicatedActorIdRanges.FirstNpcId, ((NpcInteractIntent)talk).NpcActorId);
+    }
+
+    // ---- what E acts on ----
+
+    private const int FarNpc = ReplicatedActorIdRanges.FirstNpcId + 1;
+
+    // From the origin: NPC (FirstNpcId) 2 m, FarNpc 2.5 m; free items 31 (1 m), 32 (3 m), 33 (10 m), and 34 (2 m)
+    // claimed by actor 9.
+    private static HoverTargetId Choose(HoverKind kind, long id, bool npcsPresent)
+    {
+        ClientNpcCache npcs = new();
+        if (npcsPresent)
+        {
+            npcs.ApplyActors(
+            [
+                Actor(ReplicatedActorIdRanges.FirstNpcId, CreatureKind.Npc, "Mara", new Vector3(0f, 0f, 2f)),
+                Actor(FarNpc, CreatureKind.Npc, "Odo", new Vector3(0f, 0f, -2.5f))
+            ]);
+        }
+
+        ClientGroundItemCache ground = new();
+        ground.Apply(Message(true,
+        [
+            Item(31, at: new Vector3(1f, 0f, 0f)),
+            Item(32, at: new Vector3(3f, 0f, 0f)),
+            Item(33, at: new Vector3(10f, 0f, 0f)),
+            Item(34, at: new Vector3(2f, 0f, 0f), claimant: 9, expires: 1000)
+        ]));
+
+        return PlayScene.ChooseInteractTarget(new HoverTargetId(kind, id), npcs, ground, Vector3.Zero, localActorId: 1, serverTick: 10);
+    }
+
+    [Theory]
+    // The hovered thing wins: the farther item, an item with an NPC in talk range, the farther NPC.
+    [InlineData(HoverKind.GroundItem, 32L, false, HoverKind.GroundItem, 32L)]
+    [InlineData(HoverKind.GroundItem, 32L, true, HoverKind.GroundItem, 32L)]
+    [InlineData(HoverKind.Npc, FarNpc, true, HoverKind.Npc, FarNpc)]
+    // Out of range, claimed by another, gone, an enemy or nothing hovered: the nearest NPC, else the nearest item.
+    [InlineData(HoverKind.GroundItem, 33L, false, HoverKind.GroundItem, 31L)]
+    [InlineData(HoverKind.GroundItem, 34L, false, HoverKind.GroundItem, 31L)]
+    [InlineData(HoverKind.GroundItem, 99L, false, HoverKind.GroundItem, 31L)]
+    [InlineData(HoverKind.GroundItem, 33L, true, HoverKind.Npc, ReplicatedActorIdRanges.FirstNpcId)]
+    [InlineData(HoverKind.Npc, 12345L, true, HoverKind.Npc, ReplicatedActorIdRanges.FirstNpcId)]
+    [InlineData(HoverKind.Enemy, 32L, false, HoverKind.GroundItem, 31L)]
+    [InlineData(HoverKind.None, 0L, false, HoverKind.GroundItem, 31L)]
+    [InlineData(HoverKind.None, 0L, true, HoverKind.Npc, ReplicatedActorIdRanges.FirstNpcId)]
+    public void EActsOnTheHoveredThingItsHintOffers_ElseOnTheNearest(HoverKind hovered, long id, bool npcsPresent, HoverKind kind, long chosen)
+    {
+        Assert.Equal(new HoverTargetId(kind, chosen), Choose(hovered, id, npcsPresent));
+    }
+
+    [Fact]
+    public async Task TheEKeyPicksUpTheHoveredItem_EvenWithACloserOneAndAnNpcInTalkRange()
+    {
+        using MigrationTestDatabase db = new();
+        await using WireLoopbackServer server = await StartAsync(db);
+        await using HeadlessPlayScene client = await HeadlessPlayScene.JoinAsync(server, Session);
+        Vector3 here = client.World.Player.GetWorldPosition();
+        client.GroundItems.Apply(Message(true,
+        [
+            Item(41, at: here + new Vector3(1f, 0f, 0f)),
+            Item(42, at: here + new Vector3(3f, 0f, 0f))
+        ]));
+        client.Npcs.ApplyActors([Actor(ReplicatedActorIdRanges.FirstNpcId, CreatureKind.Npc, "Mara", here + new Vector3(0f, 0f, 2f))]);
+
+        typeof(PlayScene)
+            .GetField("_hover", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(client.Scene, default(HoverFrame) with { Current = new HoverTargetId(HoverKind.GroundItem, 42) });
+        Assert.True(client.Scene.TryInteractWithNearest());
+
+        IPlayerActionPayload sent = await ReadActionAsync(server, client, p => p is GroundPickupIntent or NpcInteractIntent);
+        Assert.Equal(new GroundPickupIntent(42), sent);
     }
 
     // E and a label click in one frame are one intent; a retry on the next frame (after a refusal) is not

@@ -3,6 +3,7 @@ using Dream.Client.Replication;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Rendering.Hud;
+using Dream.Rendering.Ui;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
 using Dream.Simulation.World;
@@ -115,8 +116,9 @@ public partial class PlayScene
         }
     }
 
-    // E: talk to the nearest NPC in range, else pick up the nearest free ground item in range. One
-    // intent; the server decides. False when there was nothing to act on.
+    // E: do what the hover hint offers (talk to the hovered NPC, pick up the hovered item); with nothing
+    // usable hovered, talk to the nearest NPC in range, else pick up the nearest free ground item in range.
+    // One intent; the server decides. False when there was nothing to act on.
     internal bool TryInteractWithNearest()
     {
         if (!_remoteClient.IsConnected || _deathTracker.IsDead)
@@ -124,20 +126,63 @@ public partial class PlayScene
             return false;
         }
 
-        Vector3 position = _runtime.Player.GetWorldPosition();
-        if (_npcs.TryGetNearest(position, ClientNpcCache.InteractRange, out ClientNpc npc))
+        HoverTargetId target = ChooseInteractTarget(
+            _hover.Current,
+            _npcs,
+            _groundItems,
+            _runtime.Player.GetWorldPosition(),
+            LocalActorId,
+            EstimatedServerTick);
+        switch (target.Kind)
         {
-            SendEconomyIntent(new NpcInteractIntent(npc.ActorId));
-            return true;
+            case HoverKind.Npc:
+                SendEconomyIntent(new NpcInteractIntent((int)target.Id));
+                return true;
+            case HoverKind.GroundItem:
+                SendGroundPickup(target.Id);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The NPC or ground item E acts on, or None. The hovered one counts under the hint providers' own
+    // conditions (still cached, in horizontal range, not claimed by another), so hint and key agree.
+    internal static HoverTargetId ChooseInteractTarget(
+        HoverTargetId hovered,
+        ClientNpcCache npcs,
+        ClientGroundItemCache ground,
+        Vector3 position,
+        int localActorId,
+        ulong serverTick)
+    {
+        const float talk = ClientNpcCache.InteractRange;
+        const float reach = ClientGroundItemCache.PickupRange;
+
+        if (hovered.Kind == HoverKind.Npc
+            && hovered.Id is >= int.MinValue and <= int.MaxValue
+            && npcs.TryGet((int)hovered.Id, out ClientNpc aimed)
+            && ClientGroundItemCache.HorizontalDistanceSquared(position, aimed.Position) <= talk * talk)
+        {
+            return hovered;
         }
 
-        if (_groundItems.TryGetNearest(position, ClientGroundItemCache.PickupRange, LocalActorId, EstimatedServerTick, out ClientGroundItem item))
+        if (hovered.Kind == HoverKind.GroundItem
+            && ground.TryGet(hovered.Id, out ClientGroundItem pointed)
+            && !ClientGroundItemCache.IsHeldBack(in pointed, localActorId, serverTick)
+            && ClientGroundItemCache.HorizontalDistanceSquared(position, pointed.Position) <= reach * reach)
         {
-            SendGroundPickup(item.ItemInstanceId);
-            return true;
+            return hovered;
         }
 
-        return false;
+        if (npcs.TryGetNearest(position, talk, out ClientNpc npc))
+        {
+            return new HoverTargetId(HoverKind.Npc, npc.ActorId);
+        }
+
+        return ground.TryGetNearest(position, reach, localActorId, serverTick, out ClientGroundItem item)
+            ? new HoverTargetId(HoverKind.GroundItem, item.ItemInstanceId)
+            : HoverTargetId.None;
     }
 
     // E and a label click on the same item in one frame would send two pickups, and the second one comes back

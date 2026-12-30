@@ -215,6 +215,73 @@ public sealed class GroundDropSnapTests
         Assert.Equal(Z, snapped.Z);
     }
 
+    // A real bag drop: a band granted into the bag, the player's body centre put at centre, the drop intent. Then the
+    // dropper picks it up again from where they stand.
+    private static void AssertBagDropLands(WorldSessionRuntime runtime, Vector3 centre, Vector3 expected)
+    {
+        PlayerSessionId session = new("bag-drop");
+        ConnectedPlayer player = runtime.AttachRemoteSession(session, "Anna");
+        Assert.True(runtime.InventoryService.Ensure(player.CharacterKey.Value));
+        Assert.Equal(
+            InventoryEquipOutcome.Equipped,
+            runtime.InventoryService.TryGrantRolled(player.CharacterKey.Value, "gear.iron-band", ItemRarity.Common, new ItemRollSeed(7, 7, 7, 7, 0)));
+        InventorySlotSnapshot band = runtime.TryCaptureInventorySnapshot(session)!.Value.Slots.First(slot => slot.Item?.ItemKind == "gear.iron-band");
+        long id = band.Item!.Value.ItemInstanceId;
+        Assert.True(runtime.TryGetSessionPlayerTarget(session, out IAuthoritativePlayerTarget? target));
+        target!.SetWorldPosition(centre);
+
+        // A refused drop (the wrong item id) changes nothing.
+        Assert.False(runtime.ProcessAuthoritativeAction(new PlayerActionMessage(session, 1, new InventoryDropIntent(band.SlotIndex, id + 1))).Accepted);
+        Assert.Equal(0, runtime.GroundItemCount);
+
+        Assert.True(runtime.ProcessAuthoritativeAction(new PlayerActionMessage(session, 2, new InventoryDropIntent(band.SlotIndex, id))).Accepted);
+        GroundItemSnapshot item = GroundPickupKit.Ground(runtime).Single();
+        Assert.Equal(expected, item.Position);
+        AssertStandableInsideMap(runtime, item.Position);
+
+        Assert.True(runtime.ProcessAuthoritativeAction(new PlayerActionMessage(session, 3, new GroundPickupIntent(id))).Accepted);
+        Assert.Equal(0, runtime.GroundItemCount);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(1.2f)]
+    [InlineData(2f)]
+    public void ABagDrop_LiesOnTheFloorUnderThePlayer_StandingOrMidJump(float height)
+    {
+        using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        Vector3 feet = new(cx + 0.5f, floor, cz + 0.5f);
+
+        AssertBagDropLands(runtime, feet + new Vector3(0f, 0.5f + height, 0f), feet);
+    }
+
+    [Fact]
+    public void ABagDrop_OnARaisedBlock_LiesOnTheBlock()
+    {
+        using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        AddColumn(runtime, cx, cz, floor, 1);
+        Vector3 feet = new(cx + 0.5f, floor + 1f, cz + 0.5f);
+
+        AssertBagDropLands(runtime, feet + new Vector3(0f, 0.5f, 0f), feet);
+    }
+
+    // The body rests on the block by its side while its centre is past the edge: the item goes down to the floor there.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ABagDrop_PastALedge_LiesOnTheFloorBelow_StillInReach(int ledge)
+    {
+        using WorldSessionRuntime runtime = WaveIRuntimeKit.CreateRuntime();
+        (int cx, int cz, int floor) = FlatPatch(runtime, 4, runtime.Map.Width - 5);
+        AddColumn(runtime, cx, cz, floor, ledge);
+        float x = cx + 1.3f;
+        float z = cz + 0.5f;
+
+        AssertBagDropLands(runtime, new Vector3(x, floor + ledge + 0.5f, z), new Vector3(x, floor, z));
+    }
+
     [Fact]
     public void AClaimFollowsItsCharacter_NotTheActorId_AcrossALeaveAndAReusedActorId()
     {

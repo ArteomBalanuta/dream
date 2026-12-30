@@ -1,5 +1,6 @@
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
+using Dream.Simulation.Enemies;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Persistence;
 using OpenTK.Mathematics;
@@ -70,6 +71,9 @@ public sealed partial class WorldSessionRuntime
             return CreateRejectedActionResult(message, "Inventory drop rejected because the player has no position.");
         }
 
+        // The position is the body centre: the item goes on the ground under the dropper's feet, snapped like
+        // kill and /dev drops, so it never floats.
+        Vector3 feet = (Vector3)target.Position - new Vector3(0f, EnemyActor.PlayerHalfHeight, 0f);
         InventoryEquipOutcome outcome = RunInventoryAction(
             player,
             static (service, key, request) => service.TryDropToGround(
@@ -79,7 +83,7 @@ public sealed partial class WorldSessionRuntime
                 request.Position,
                 request.ActorId,
                 request.Tick),
-            (Intent: intent, Position: (Vector3)target.Position, target.ActorId, Tick: CurrentServerTick));
+            (Intent: intent, Position: SnapDrop(feet, feet.X, feet.Z), target.ActorId, Tick: CurrentServerTick));
         return CompleteInventoryAction(message, player, outcome, "drop");
     }
 }
