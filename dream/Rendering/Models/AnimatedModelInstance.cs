@@ -2,6 +2,7 @@ using OpenTK.Mathematics;
 using SharpGLTF.Schema2;
 
 namespace Dream.Rendering.Models;
+using Animation = SharpGLTF.Schema2.Animation;
 
 // One actor's animation state over a shared AnimatedModelSkeleton: the playing clip, its time, the
 // idle clip a one-shot returns to, the pose, and the actor's own joint-matrix array. It owns no GL
