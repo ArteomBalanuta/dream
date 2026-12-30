@@ -1,3 +1,4 @@
+using Dream.Client.Replication;
 using OpenTK.Mathematics;
 
 namespace Dream.Client.CameraControl;
@@ -13,6 +14,8 @@ public sealed class TacticalCameraRig
     private const float GestureHoldSeconds = 0.3f;
     private const float GestureSettleLog = 1e-3f;
     private const float AnchorYawToleranceDegrees = 0.5f;
+    // A horizontal step in one frame beyond this is a teleport (login, respawn, tp), well clear of a correction snap.
+    private const float TeleportDistance = 2f * ClientPredictionReconciler.DefaultSnapDistance;
 
     private TacticalCameraSettings _settings;
     private float _goalYaw;
@@ -107,7 +110,18 @@ public sealed class TacticalCameraRig
         }
         else if (_mode == CameraAnchorMode.Free)
         {
-            _offset = _worldTarget - focusXz;
+            if (focusStep.Xz.LengthSquared > TeleportDistance * TeleportDistance)
+            {
+                // The held spot is nowhere near the player now: centre on them. Any zoom anchor is stale too.
+                _offset = Vector2.Zero;
+                _panVelocity = Vector2.Zero;
+                _recentring = false;
+                _zoomAnchor = null;
+            }
+            else
+            {
+                _offset = _worldTarget - focusXz;
+            }
         }
 
         _lastFocus = playerFocus;
