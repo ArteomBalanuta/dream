@@ -61,6 +61,10 @@ READ_ALLOW = {
     ("enginelook.py", '(_shader_dir() / "clouds.glsl").read_text(encoding="utf-8")'):
         "reads the engine's cloud shader, to hold its own copy of its constants to it",
 }
+# Loading a module from a path, which only a family's _family.py may do.
+PATH_LOADERS = frozenset({"spec_from_file_location", "SourceFileLoader", "SourcelessFileLoader", "ExtensionFileLoader"})
+# numpy's file readers. In a folder they count as reads, like open().
+NUMPY_READERS = frozenset({"load", "fromfile", "loadtxt", "genfromtxt", "memmap"})
 
 
 def segment(src: str, node: ast.AST) -> str:
@@ -120,6 +124,10 @@ def scan(rel: str, src: str, files: set[str]) -> tuple[list[str], set, set]:
         if isinstance(n, ast.ImportFrom) and n.module == "importlib":
             importers |= {a.asname for a in n.names if a.name == "import_module" and a.asname}
     called: set[int] = set()
+    numpy_names = {"np", "numpy"} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import)
+                                     for a in n.names if a.name == "numpy" and a.asname}
+    # the old top-level generators keep the rule they had
+    numpy_reads_refused = bool(folder) and not may_read
 
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
@@ -137,8 +145,11 @@ def scan(rel: str, src: str, files: set[str]) -> tuple[list[str], set, set]:
                 fail(n, f"import {'.' * n.level}{module}")
             if not any_stdlib and any(a.name == "ImageFont" for a in n.names):
                 fail(n, "ImageFont import")
-            if not may_load_path and any(a.name == "spec_from_file_location" for a in n.names):
-                fail(n, "spec_from_file_location: only a family's _family.py loads a module by path")
+            for a in n.names:
+                if not may_load_path and a.name in PATH_LOADERS:
+                    fail(n, f"{a.name}: only a family's _family.py loads a module by path")
+                if numpy_reads_refused and module == "numpy" and a.name in NUMPY_READERS:
+                    fail(n, f"reads files with numpy.{a.name}")
 
         if isinstance(n, ast.Call):
             func = n.func
@@ -172,8 +183,11 @@ def scan(rel: str, src: str, files: set[str]) -> tuple[list[str], set, set]:
         word = n.attr if isinstance(n, ast.Attribute) else n.id if isinstance(n, ast.Name) else None
         if word in importers and id(n) not in called and rel not in ANY_NAME_FILES:
             fail(n, "import_module handed on: its name cannot be checked")
-        if word == "spec_from_file_location" and not may_load_path:
-            fail(n, "spec_from_file_location: only a family's _family.py loads a module by path")
+        if word in PATH_LOADERS and not may_load_path:
+            fail(n, f"{word}: only a family's _family.py loads a module by path")
+        if (numpy_reads_refused and isinstance(n, ast.Attribute) and n.attr in NUMPY_READERS
+                and isinstance(n.value, ast.Name) and n.value.id in numpy_names):
+            fail(n, f"reads files with numpy.{n.attr}")
         if any_stdlib:
             continue
         if isinstance(n, ast.Attribute) and n.attr in ("ImageFont", "truetype", "load_default"):
