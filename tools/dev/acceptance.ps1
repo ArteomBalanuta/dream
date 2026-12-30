@@ -53,7 +53,10 @@ function Find-CSharpTest($folder, [string[]]$wanted, $problems) {
             if ($mine.Count -eq 0) { continue }
 
             $before = $text.Substring(0, $found.Index)
-            $type = [regex]::Matches($before, '(?m)^[ \t]*(?<mods>(?:(?:public|internal|sealed|abstract|static|partial|file)\s+)*)(?:record\s+)?class\s+(?<name>\w+)') |
+            # The class around the test is indented less than its attribute; a nested one above it is not.
+            $indent = [regex]::Match($found.Value, '^[ \t]*').Length
+            $type = [regex]::Matches($before, '(?m)^(?<indent>[ \t]*)(?<mods>(?:(?:public|internal|sealed|abstract|static|partial|file)\s+)*)(?:record\s+)?class\s+(?<name>\w+)') |
+                Where-Object { $_.Groups['indent'].Length -lt $indent } |
                 Select-Object -Last 1
             $method = [regex]::Match($text.Substring($found.Index), '\bpublic\s+(?:(?:static|async|unsafe|new|override|virtual)\s+)*[\w.<>\[\],?]+\s+(?<name>\w+)\s*(?:<[^>\r\n]*>)?\(')
             if (-not $type -or -not $method.Success) {
