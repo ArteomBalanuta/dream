@@ -38,7 +38,8 @@ public static class WorldEntityRenderer
     private static readonly Vector3 HeadSize = new(0.34f, 0.34f, 0.34f);
 
     // NPC labels first (few), then the nearest ground items inside ItemLabelRange. An item another
-    // player holds a claim on is greyed and says so.
+    // player holds a claim on is greyed and says so. Only the item interactTarget names (what E would
+    // take now) carries the pick-up hint.
     public static void CollectLabels(
         ClientGroundItemCache ground,
         ClientNpcCache npcs,
@@ -107,12 +108,12 @@ public static class WorldEntityRenderer
             found = Math.Min(found + 1, MaxItemLabels);
         }
 
-        float pickUpRange = ClientGroundItemCache.PickupRange * ClientGroundItemCache.PickupRange;
         for (int k = 0; k < found; k++)
         {
             ClientGroundItem item = ground[bestIndex[k]];
             bool heldBack = ClientGroundItemCache.IsHeldBack(in item, localActorId, serverTick);
-            string sub = heldBack ? ClaimedHint : bestDistance[k] <= pickUpRange ? PickUpHint : string.Empty;
+            bool isTarget = interactTarget.Kind == HoverKind.GroundItem && interactTarget.Id == item.ItemInstanceId;
+            string sub = heldBack ? ClaimedHint : isTarget ? PickUpHint : string.Empty;
             destination.Add(new WorldEntityLabel(
                 item.Position + new Vector3(0f, 0.6f, 0f),
                 item.DisplayName,
