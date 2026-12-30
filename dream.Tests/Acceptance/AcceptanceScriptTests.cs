@@ -214,6 +214,31 @@ public sealed class AcceptanceScriptTests : IDisposable
     }
 
     [ScriptFact]
+    public void ListNamesTheClassAroundTheTestNotANestedOneAboveIt()
+    {
+        Write("FigureTests.cs", CSharpClass("FigureTests",
+            "    public sealed class Fixture { }\n\n" + CSharpTest("R012", "    ")));
+
+        var run = Run("-List", "-Python", Python!, "R012");
+
+        Assert.True(run.Code == 0, run.Output);
+        Assert.Contains("Sample.FigureTests.Holds", run.Output);
+        Assert.DoesNotContain("Fixture", run.Output);
+    }
+
+    [ScriptFact]
+    public void ListNamesTheNestedClassThatHoldsTheTest()
+    {
+        Write("OuterTests.cs", CSharpClass("OuterTests",
+            "    public sealed class Inner\n    {\n" + CSharpTest("R012", "        ") + "    }\n"));
+
+        var run = Run("-List", "-Python", Python!, "R012");
+
+        Assert.True(run.Code == 0, run.Output);
+        Assert.Contains("Sample.Inner.Holds", run.Output);
+    }
+
+    [ScriptFact]
     public void BesideARunningSuiteCSharpTestsAreThree()
     {
         // This test host is the running suite, so the script has to give up at once and start nothing.
@@ -255,8 +280,13 @@ public sealed class AcceptanceScriptTests : IDisposable
         + "def works():\n    pass\n\n\nrun(works)\n";
 
     // Built from pieces on one line each: the runner reads this very file, and must not take it for a test.
-    private static string CSharp(string id) =>
-        "namespace Sample;\n\npublic sealed class SomeTests\n{\n    [" + "AcceptanceFact(\"" + id + "\")]\n    public void Holds() { }\n}\n";
+    private static string CSharp(string id) => CSharpClass("SomeTests", CSharpTest(id, "    "));
+
+    private static string CSharpClass(string name, string body) =>
+        "namespace Sample;\n\npublic sealed class " + name + "\n{\n" + body + "}\n";
+
+    private static string CSharpTest(string id, string indent) =>
+        indent + "[" + "AcceptanceFact(\"" + id + "\")]\n" + indent + "public void Holds() { }\n";
 
     private (int Code, string Output) Run(params string[] arguments)
     {
