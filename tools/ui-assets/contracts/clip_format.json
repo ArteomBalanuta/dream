@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "extrasKey": "dreamClip",
+  "ticksPerSecond": 64,
+  "namePattern": "^[a-z0-9-]+$",
+  "limits": {"keys": 160, "seconds": 4, "bytes": 96000, "totalBytes": 4000000},
+  "kinds": ["loop", "once", "hold", "additive"],
+  "layers": ["body", "upper", "right-arm", "left-arm"],
+  "fields": {
+    "version": {"type": "integer", "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"], "required": true},
+    "kind": {
+      "type": "enum",
+      "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
+      "required": true,
+      "values": ["loop", "once", "hold", "additive"]
+    },
+    "layer": {
+      "type": "enum",
+      "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
+      "required": true,
+      "values": ["body", "upper", "right-arm", "left-arm"]
+    },
+    "speed": {"type": "number", "for": ["gait"], "required": true, "unit": "world units/s"},
+    "direction": {"type": "number", "for": ["gait"], "required": true, "unit": "degrees from facing, positive to the left"},
+    "contacts": {
+      "type": "feet",
+      "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
+      "required": false,
+      "requiredFor": ["gait", "turn", "landing", "air", "step"],
+      "value": "per foot a list of [start, end] as fractions of the clip; end may pass 1"
+    },
+    "strike": {"type": "number", "for": ["swing"], "required": true, "unit": "seconds"},
+    "marks": {"type": "numbers", "for": ["skill"], "required": false, "unit": "seconds, ascending"},
+    "grip": {
+      "type": "enum",
+      "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
+      "required": false,
+      "values": ["both", "main"],
+      "default": "both"
+    },
+    "legs": {"type": "enum", "for": ["skill"], "required": false, "values": ["gait", "clip"], "default": "gait"},
+    "chainAt": {"type": "number", "for": ["swing"], "required": false, "unit": "seconds", "requiredFor": ["chained swing"]},
+    "chest": {"type": "enum", "for": ["swing", "skill", "hold"], "required": false, "values": ["rig"]},
+    "fallback": {
+      "type": "string",
+      "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
+      "required": false,
+      "endsAt": "idle"
+    },
+    "mirror": {"type": "string", "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"], "required": false}
+  },
+  "tracks": {
+    "interpolation": "LINEAR",
+    "uniformTimeGrid": true,
+    "loopRepeatsFirstKey": true,
+    "unitQuaternions": true,
+    "neighbourDotNotNegative": true,
+    "translation": ["pelvis", "root"],
+    "neverKeyed": ["shoulder-half", "elbow-half", "hip-half", "knee-half", "wrist-half", "cloak", "skirt", "wing"],
+    "rootKeyedBy": ["skill"]
+  },
+  "root": {"side": 1.5, "up": 4, "min": 0, "turnPerKey": 90, "startsAndEnds": "rest or whole turns"},
+  "jointRangeMeasure": "swing-twist",
+  "jointRangeRule": "Degrees for the left side; the right side negates side and twist. A local rotation is swing after twist: flex and side are the X and Z parts of the swing rotation vector, twist is the turn about the joint's own Y. bend is the flex and side of the joints taken together.",
+  "jointRange": {
+    "pelvis": {"flex": [-20, 20], "side": [-10, 10], "twist": [-65, 65]},
+    "spine1": {"flex": [-30, 30], "side": [-30, 30], "twist": [-36, 36]},
+    "spine2": {"flex": [-30, 30], "side": [-30, 30], "twist": [-36, 36]},
+    "neck": {"flex": [-25, 25], "side": [-10, 10], "twist": [-40, 40]},
+    "head": {"flex": [-25, 25], "side": [-10, 10], "twist": [-40, 40]},
+    "clavicle": {"flex": [-40, 40], "side": [-40, 40], "twist": [-40, 40]},
+    "upperarm": {"flex": [-150, 60], "side": [-90, 90], "twist": [-105, 105]},
+    "forearm": {"flex": [-135, 0], "side": [0, 0], "twist": [-70, 70]},
+    "hand": {"flex": [-90, 90], "side": [-90, 90], "twist": [-70, 70]},
+    "fingers": {"flex": [0, 0], "side": [0, 60], "twist": [0, 0]},
+    "thigh": {"flex": [-100, 35], "side": [-45, 45], "twist": [-60, 60]},
+    "shin": {"flex": [0, 138], "side": [0, 0], "twist": [0, 0]},
+    "foot": {"flex": [-70, 70], "side": [-30, 30], "twist": [-35, 35]},
+    "toe": {"flex": [-65, 65], "side": [0, 0], "twist": [0, 0]}
+  },
+  "jointRangeSums": [{"joints": ["spine1", "spine2"], "twist": 72, "bend": 60}],
+  "blends": {
+    "gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": true, "startPhase": 0},
+    "idle-to-gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0.17},
+    "gait-to-idle": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "takeoff": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "fall": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "landing": {"seconds": 0.08, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "landing-out": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "action-in": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "action-out": {"seconds": 0.14, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "chain": {"seconds": 0.06, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "action-to-action": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "enemy-gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": true, "startPhase": 0},
+    "enemy-idle": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "enemy-bite-in": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "enemy-bite-out": {"seconds": 0.14, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "enemy-hit": {"seconds": 0.08, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "enemy-death": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "death-in": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "death-out": {"seconds": 0, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "inertial": {"seconds": 0.25, "easing": "inertial", "matchPhase": false, "startPhase": 0}
+  },
+  "crossFade": {"rotation": "shortest-arc", "maxClips": 3, "dropBelow": 0.05},
+  "enemies": {
+    "wolf": {
+      "file": "enemies/wolf.glb",
+      "size": 0.6,
+      "gaits": {"walk": {"clip": "AnimalArmature|Walk", "speed": 0.52}, "gallop": {"clip": "AnimalArmature|Gallop", "speed": 1.52}},
+      "playback": [0.6, 1.7],
+      "widen": {
+        "max": 1.35,
+        "joints": [
+          "FrontShoulder.L",
+          "FrontUpperLeg.L",
+          "FrontLowerLeg.L",
+          "IKFrontLeg.L",
+          "BackShoulder.L",
+          "BackLeg.L",
+          "BackUpperLeg.L",
+          "BackLowerLeg.L",
+          "IKBackLeg.L",
+          "FrontShoulder.R",
+          "FrontUpperLeg.R",
+          "FrontLowerLeg.R",
+          "IKFrontLeg.R",
+          "BackShoulder.R",
+          "BackLeg.R",
+          "BackUpperLeg.R",
+          "BackLowerLeg.R",
+          "IKBackLeg.R"
+        ]
+      },
+      "strike": 0.36
+    },
+    "hound": {
+      "file": "enemies/hound.glb",
+      "size": 0.6,
+      "gaits": {"walk": {"clip": "walk", "speed": 1.3}, "gallop": {"clip": "gallop", "speed": 3.8}},
+      "playback": [0.6, 1.6],
+      "widen": {"max": 1.0, "joints": []},
+      "strike": 0.26
+    },
+    "skeleton": {
+      "file": "enemies/skeleton.glb",
+      "size": 1.2,
+      "gaits": {"walk": {"clip": "walk", "speed": 1.25}, "run": {"clip": "run", "speed": 3.6}},
+      "playback": [0.6, 1.6],
+      "widen": {"max": 1.0, "joints": []},
+      "strike": 0.38
+    }
+  }
+}
