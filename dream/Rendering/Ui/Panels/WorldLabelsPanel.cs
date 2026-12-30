@@ -1,3 +1,4 @@
+using Dream.Rendering.Actors;
 using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Ui.Panels;
@@ -61,6 +62,8 @@ public static class WorldLabelsPanel
         float barW = MathF.Round(BarWidthUnits * l.Scale);
         float barH = MathF.Round(BarHeightUnits * l.Scale);
         float spaceW = c.MeasureText(" ", UiTextStyle.Body);
+        ReadOnlySpan<char> pickUp = WorldEntityRenderer.PickUpHint;
+        float pickUpW = c.MeasureText(pickUp[..PanelText.FitLength(c, pickUp, UiTextStyle.Body, maxWidth)], UiTextStyle.Body);
         Span<UiRect> placed = stackalloc UiRect[MaxLabels];
         Span<char> levelled = stackalloc char[128];
         int placedCount = 0;
@@ -123,8 +126,20 @@ public static class WorldLabelsPanel
             float padX = kind == HudLabelClickKind.None ? hair : 2f * hair;
             float top = kind == HudLabelClickKind.None ? y - height - (2f * hair) : y - hair;
             UiRect box = new(x - (width * 0.5f) - padX, top, width + (2f * padX), height + (2f * hair));
-            box = MoveClear(box, placed[..placedCount], hair);
-            placed[placedCount++] = box;
+            // The hint follows the hovered item, so a free item's label is placed with room for it, shown or not.
+            // A label that grew on hover could be moved off the pointer, lose the hint and drop back, over and over.
+            // A claimed item never gets the hint.
+            UiRect room = box;
+            if (loot && !label.Dim)
+            {
+                float roomW = nameW + (name.IsEmpty ? 0f : spaceW) + pickUpW;
+                room = box with { X = x - (roomW * 0.5f) - padX, W = roomW + (2f * padX) };
+            }
+
+            room = MoveClear(room, placed[..placedCount], hair);
+            placed[placedCount++] = room;
+            // Only the text shown is drawn and clickable, centred in that room.
+            box = box with { Y = room.Y };
 
             if (loot && box.Right > 0f && box.X < l.ViewportWidth && box.Bottom > 0f && box.Y < l.ViewportHeight)
             {
