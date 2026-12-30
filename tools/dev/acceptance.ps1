@@ -87,13 +87,22 @@ function Find-PythonTest($folder, [string[]]$wanted, $problems) {
     }
 }
 
+# The processes of running test hosts. A build made without OS=Windows_NT in the environment has no testhost.exe,
+# and its suite runs as dotnet.exe testhost.dll, which only the command line shows.
+function Get-TestHostId {
+    @(Get-Process -Name 'testhost*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    @(Get-CimInstance Win32_Process -Filter "Name = 'dotnet.exe'" |
+            Where-Object { $_.CommandLine -match '[\\/]testhost(\.x86)?\.dll' } |
+            ForEach-Object { $_.ProcessId })
+}
+
 # True once no testhost runs. It only ever waits: the other suite is someone else's.
 function Wait-ForTestHost([datetime]$deadline) {
     $told = $false
     while ($true) {
-        $running = @(Get-Process -Name 'testhost*' -ErrorAction SilentlyContinue)
+        $running = @(Get-TestHostId)
         if ($running.Count -eq 0) { return $true }
-        $ids = ($running | ForEach-Object { $_.Id }) -join ', '
+        $ids = $running -join ', '
         if ((Get-Date) -ge $deadline) {
             Write-Host "acceptance: another testhost still runs (process $ids); no test was started"
             return $false
