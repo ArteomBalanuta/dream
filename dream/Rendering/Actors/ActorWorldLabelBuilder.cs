@@ -1,6 +1,7 @@
 using System.Globalization;
 using OpenTK.Mathematics;
 using Dream.Client.Presentation;
+using Dream.Rendering.Ui;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.World;
 
@@ -51,7 +52,12 @@ public static class ActorWorldLabelBuilder
             destination.Add(new WorldActorLabelState(
                 remotePlayer.Pose.Position + PlayerLabelOffset,
                 remotePlayer.DisplayName,
-                GetHealthLabel(healthLabels, remotePlayer.Level, remotePlayer.CurrentHealth, remotePlayer.MaxHealth)));
+                GetHealthLabel(healthLabels, remotePlayer.Level, remotePlayer.CurrentHealth, remotePlayer.MaxHealth),
+                remotePlayer.ActorId,
+                ClampLevel(remotePlayer.Level),
+                remotePlayer.CurrentHealth,
+                remotePlayer.MaxHealth,
+                HoverDisposition.Friendly));
         }
     }
 
@@ -83,15 +89,22 @@ public static class ActorWorldLabelBuilder
                     healthLabels,
                     enemy.Level,
                     enemy.Combatant.Health.CurrentHealth,
-                    enemy.Combatant.Health.MaxHealth)));
+                    enemy.Combatant.Health.MaxHealth),
+                enemy.Combatant.Actor.Id,
+                ClampLevel(enemy.Level),
+                enemy.Combatant.Health.CurrentHealth,
+                enemy.Combatant.Health.MaxHealth,
+                HoverDisposition.Hostile));
         }
     }
 
     // "Lv 3  80/100". The level is clamped for display; wire values are hostile.
     public static string FormatHealthLabel(int level, int currentHealth, int maxHealth)
     {
-        return $"Lv {Math.Clamp(level, 1, ClientScenePresenter.MaxDisplayLevel)}  {currentHealth}/{maxHealth}";
+        return $"Lv {ClampLevel(level)}  {currentHealth}/{maxHealth}";
     }
+
+    internal static int ClampLevel(int level) => Math.Clamp(level, 1, ClientScenePresenter.MaxDisplayLevel);
 
     private static string GetHealthLabel(ActorHealthLabelCache? healthLabels, int level, int currentHealth, int maxHealth)
     {
@@ -114,7 +127,7 @@ public sealed class ActorHealthLabelCache
 
     public string Get(int level, int currentHealth, int maxHealth)
     {
-        level = Math.Clamp(level, 1, ClientScenePresenter.MaxDisplayLevel);
+        level = ActorWorldLabelBuilder.ClampLevel(level);
         CultureInfo culture = CultureInfo.CurrentCulture;
         if (!ReferenceEquals(_culture, culture))
         {
