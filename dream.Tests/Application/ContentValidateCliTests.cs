@@ -62,6 +62,15 @@ public sealed class ContentValidateCliTests : IDisposable
     }
 
     [Fact]
+    public void ShippedContent_HasEverySprite_SoStrictExitsZero()
+    {
+        (int exit, string output, _) = Run("--strict");
+
+        Assert.DoesNotContain("warning:", output);
+        Assert.Equal(0, exit);
+    }
+
+    [Fact]
     public void LootReferencingAMissingItem_ExitsEightNamingLootJson()
     {
         string dir = CopyShipped();
