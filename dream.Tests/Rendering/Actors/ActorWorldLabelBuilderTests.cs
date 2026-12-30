@@ -62,21 +62,18 @@ public class ActorWorldLabelBuilderTests
         Assert.Equal("Lv 1  87/100", label.HealthLabel);
     }
 
-    // The actor the hover info panel shows loses its floating label (the panel says the same thing);
-    // only that one, and only when asked.
+    // The hover info panel says more, but the plate stays where the eye is.
     [Fact]
-    public void AppendEnemyLabels_SkipsOnlyTheHoveredEnemy()
+    public void HoveredEnemy_KeepsItsPlate()
     {
         EnemyActor wolf = CreateEnemy("Wolf", new Vector3(2f, 0f, 3f), actorId: 2000, maxHealth: 100);
         EnemyActor bear = CreateEnemy("Bear", new Vector3(6f, 0f, 3f), actorId: 2001, maxHealth: 100);
-        List<WorldActorLabelState> labels = [];
 
-        ActorWorldLabelBuilder.AppendEnemyLabels([wolf, bear], labels, healthLabels: null, skipActorId: 2000);
-        Assert.Equal("Bear", Assert.Single(labels).DisplayName);
+        IReadOnlyList<WorldActorLabelState> labels = ActorWorldLabelBuilder.CreateEnemyLabels([wolf, bear]);
 
-        labels.Clear();
-        ActorWorldLabelBuilder.AppendEnemyLabels([wolf, bear], labels, healthLabels: null);
         Assert.Equal(2, labels.Count);
+        ActorPlate hovered = ActorPlateRule.Resolve(labels[0], new PlateFocus(2000, null, 0));
+        Assert.Equal(new ActorPlate(ShowName: true, ShowBar: true), hovered);
     }
 
     [Fact]

@@ -31,18 +31,11 @@ public static class ActorWorldLabelBuilder
     public static void AppendRemotePlayerLabels(
         IReadOnlyList<RemotePlayerPresentationState> remotePlayers,
         List<WorldActorLabelState> destination,
-        ActorHealthLabelCache? healthLabels,
-        int? skipActorId = null)
+        ActorHealthLabelCache? healthLabels)
     {
         for (int index = 0; index < remotePlayers.Count; index++)
         {
             RemotePlayerPresentationState remotePlayer = remotePlayers[index];
-            if (remotePlayer.ActorId == skipActorId)
-            {
-                // The player the hover info panel shows.
-                continue;
-            }
-
             if (!remotePlayer.IsAlive)
             {
                 // A dead remote player is hidden, model and label, until it respawns.
@@ -69,14 +62,12 @@ public static class ActorWorldLabelBuilder
         List<WorldActorLabelState> destination,
         ActorHealthLabelCache? healthLabels,
         IEnemyRenderPoseSource? poseSource = null,
-        double renderTick = 0d,
-        int? skipActorId = null)
+        double renderTick = 0d)
     {
         for (int index = 0; index < enemies.Count; index++)
         {
             EnemyActor enemy = enemies[index];
-            // skipActorId: the enemy the hover info panel shows, which says the same thing better.
-            if (!enemy.IsActive || enemy.Combatant.Actor.Id == skipActorId)
+            if (!enemy.IsActive)
             {
                 continue;
             }

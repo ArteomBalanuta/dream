@@ -53,6 +53,12 @@ public partial class Render
 
     private bool _classicLabelsBuilt;
 
+    // Which enemy is hovered or attacked and which player is local, set by the scene before every HUD pass:
+    // it decides what each actor plate shows.
+    public PlateFocus PlateFocus { get; set; }
+
+    private readonly HealthTrailTracker _healthTrails = new();
+
     // Set by the scene every update while a camera rotation drag is held: the cursor shows Grab.
     public bool CameraDragging { get; set; }
 
@@ -257,6 +263,7 @@ public partial class Render
     // Projects the combat text and actor labels, hands the frame to the classic surface and reads
     // back what the player picked. False while the atlas is still loading.
     private bool DrawClassicHud(
+        float deltaSeconds,
         bool windowFocused,
         GameSettings settings,
         MouseState mouseState,
@@ -281,7 +288,7 @@ public partial class Render
         }
 
         ProjectClassicCombatText(camera, combatFeedback, settings.FloatingCombatText, settings.CameraViewMode);
-        ProjectClassicLabels(camera, remotePlayers, activeEnemies, enemyPoseSource, enemyRenderTick);
+        ProjectClassicLabels(deltaSeconds, camera, remotePlayers, activeEnemies, enemyPoseSource, enemyRenderTick);
 
         // One coordinate source for the pointer: the same window position ImGui gets, in the same
         // pixels the layout uses (the window's client size and the framebuffer are one size here).
@@ -365,6 +372,7 @@ public partial class Render
     }
 
     private void ProjectClassicLabels(
+        float deltaSeconds,
         Camera camera,
         IReadOnlyList<RemotePlayerPresentationState> remotePlayers,
         IReadOnlyList<EnemyActor> activeEnemies,
@@ -374,21 +382,21 @@ public partial class Render
         _classicLabels.Clear();
         List<WorldActorLabelState> labels = _worldActorLabels;
         labels.Clear();
-        // The actor the hover info panel shows loses its floating label while the panel is up.
-        HoverTargetId panel = HoverInfoPanel.WillDraw(HoverPanel, HoverInfo) ? HoverInfo!.Target : HoverTargetId.None;
-        int? skipPlayer = panel.Kind == HoverKind.RemotePlayer ? (int)panel.Id : null;
-        int? skipEnemy = panel.Kind == HoverKind.Enemy ? (int)panel.Id : null;
-        ActorWorldLabelBuilder.AppendRemotePlayerLabels(remotePlayers, labels, _actorHealthLabels, skipPlayer);
-        ActorWorldLabelBuilder.AppendEnemyLabels(activeEnemies, labels, _actorHealthLabels, enemyPoseSource, enemyRenderTick, skipEnemy);
+        ActorWorldLabelBuilder.AppendRemotePlayerLabels(remotePlayers, labels, _actorHealthLabels);
+        ActorWorldLabelBuilder.AppendEnemyLabels(activeEnemies, labels, _actorHealthLabels, enemyPoseSource, enemyRenderTick);
+        _healthTrails.BeginFrame(deltaSeconds);
+        PlateFocus focus = PlateFocus;
         for (int i = 0; i < labels.Count; i++)
         {
             WorldActorLabelState label = labels[i];
-            if (TryProjectWorldToScreen(camera, label.WorldAnchor, out System.Numerics.Vector2 screen))
+            ActorPlate plate = ActorPlateLabels.Prepare(label, focus, _healthTrails, out float trail);
+            if (!plate.IsEmpty && TryProjectWorldToScreen(camera, label.WorldAnchor, out System.Numerics.Vector2 screen))
             {
-                _classicLabels.Add(new HudWorldLabel(new Vector2(screen.X, screen.Y), label.DisplayName, label.HealthLabel));
+                _classicLabels.Add(ActorPlateLabels.Create(label, plate, trail, new Vector2(screen.X, screen.Y)));
             }
         }
 
+        _healthTrails.EndFrame();
         AppendEconomyLabels(camera);
     }
 
@@ -426,7 +434,7 @@ public partial class Render
             try
             {
                 bool drew = DrawClassicHud(
-                    windowFocused, settings, mouseState, camera, remotePlayers, activeEnemies,
+                    (float)args.Time, windowFocused, settings, mouseState, camera, remotePlayers, activeEnemies,
                     combatFeedback, rejectionMessage, status, inventory, enemyPoseSource, enemyRenderTick,
                     out classicAction, out classicClose);
                 _classicCursorActive = drew && !settings.SettingsVisible;
