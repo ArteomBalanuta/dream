@@ -67,14 +67,22 @@ public static class WorldLabelsPanel
         Span<UiRect> placed = stackalloc UiRect[MaxLabels];
         Span<char> levelled = stackalloc char[128];
         int placedCount = 0;
-        for (int k = 0; k < labels.Count && placedCount < MaxLabels; k++)
+        // Clickable labels are placed first, then the plates, each group in the list's order. A plate comes, goes
+        // and grows with hover, so it moves up past a label and never moves something the player clicks.
+        for (int n = 0; n < 2 * labels.Count && placedCount < MaxLabels; n++)
         {
             if (c.QuadHeadroom < ReserveQuads)
             {
                 break;
             }
 
-            HudWorldLabel label = labels[k];
+            HudWorldLabel label = labels[n % labels.Count];
+            bool clickable = label.Click.Kind != HudLabelClickKind.None;
+            if (clickable != (n < labels.Count))
+            {
+                continue;
+            }
+
             float x = label.Screen.X;
             float y = label.Screen.Y;
             if (!float.IsFinite(x) || !float.IsFinite(y) ||
