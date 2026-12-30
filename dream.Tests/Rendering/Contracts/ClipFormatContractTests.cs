@@ -70,18 +70,40 @@ public class ClipFormatContractTests
         Assert.Equal(
             [
                 "version", "kind", "layer", "speed", "direction", "contacts", "strike", "marks", "grip", "legs", "chainAt",
-                "chest", "fallback", "mirror",
+                "settleAt", "length", "chest", "fallback", "mirror",
             ],
             Names("fields"));
         Assert.Equal(["both", "main"], Strings("fields/grip/values"));
         Assert.Equal("both", At("fields/grip/default").GetString());
-        Assert.Equal(["gait", "clip"], Strings("fields/legs/values"));
+        Assert.Equal(["gait", "clip", "led"], Strings("fields/legs/values"));
         Assert.Equal("gait", At("fields/legs/default").GetString());
         Assert.Equal(["rig"], Strings("fields/chest/values"));
         Assert.Equal(["swing"], Strings("fields/strike/for"));
         Assert.Equal(["skill"], Strings("fields/marks/for"));
         Assert.Equal(["gait"], Strings("fields/speed/for"));
         Assert.Equal(["gait"], Strings("fields/direction/for"));
+    }
+
+    [Theory]
+    [InlineData("settleAt")]
+    [InlineData("length")]
+    public void SwingTimes_AreOptionalSeconds(string field)
+    {
+        Assert.Equal("number", At($"fields/{field}/type").GetString());
+        Assert.Equal(["swing"], Strings($"fields/{field}/for"));
+        Assert.False(At($"fields/{field}/required").GetBoolean());
+        Assert.Equal("seconds", At($"fields/{field}/unit").GetString());
+    }
+
+    [Fact]
+    public void SwingTimesAndLedLegs_SayWhenAndWhatTheyMean()
+    {
+        Assert.Equal(["chained swing"], Strings("fields/settleAt/requiredFor"));
+        Assert.Contains("playback rate", At("fields/length/value").GetString());
+        Assert.Contains("length of the file", At("fields/length/value").GetString());
+        Assert.Contains("planted foot stays in the world", At("fields/legs/value").GetString());
+        Assert.Contains("like clip", At("fields/legs/value").GetString());
+        Assert.Equal(["gait", "turn", "landing", "air", "step", "led legs"], Strings("fields/contacts/requiredFor"));
     }
 
     [Fact]
@@ -148,7 +170,10 @@ public class ClipFormatContractTests
 
     [Theory]
     [InlineData("gait", 0.20, true, 0)]
-    [InlineData("idle-to-gait", 0.20, false, 0.17)]
+    [InlineData("idle-to-gait", 0.20, false, 0.67)]
+    [InlineData("idle-to-gait-right", 0.20, false, 0.17)]
+    [InlineData("gait-reversal", 0.20, false, 0)]
+    [InlineData("landing-run", 0.12, false, 0.02)]
     [InlineData("gait-to-idle", 0.20, false, 0)]
     [InlineData("takeoff", 0.10, false, 0)]
     [InlineData("fall", 0.20, false, 0)]
@@ -176,9 +201,19 @@ public class ClipFormatContractTests
     }
 
     [Fact]
-    public void Blends_AreTwenty()
+    public void Blends_AreTwentyThree()
     {
-        Assert.Equal(20, Names("blends").Length);
+        Assert.Equal(23, Names("blends").Length);
+    }
+
+    [Fact]
+    public void Blends_OnTheMoveSayWhenTheyApply()
+    {
+        Assert.True(At("blends/gait-reversal/mirrorPhase").GetBoolean());
+        Assert.Equal(100, At("blends/gait-reversal/overDegrees").GetDouble());
+        Assert.Contains("stance share", At("blends/gait-reversal/value").GetString());
+        Assert.Contains("-45 to -135", At("blends/idle-to-gait-right/value").GetString());
+        Assert.Contains("jump-land-run", At("blends/landing-run/value").GetString());
     }
 
     [Theory]
