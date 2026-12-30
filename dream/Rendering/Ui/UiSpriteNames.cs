@@ -130,6 +130,13 @@ public static class UiSpriteNames
     // Bar numeral sprite "hudnum.<d>" for d in 0..9.
     public static string HudNum(int d) => HudNumNames[d];
 
+    // The other combat text glyphs, on the digits' page. Not in Required: a character without a sprite
+    // is skipped.
+    public const string DamagePlus = "dmg.plus";
+    public const string DamageMissM = "dmg.miss.M";
+    public const string DamageMissI = "dmg.miss.i";
+    public const string DamageMissS = "dmg.miss.s";
+
     // Item icon sprite for an ItemKind such as "tool.torch": "item.tool.torch".
     public static string Item(string itemKind) => "item." + itemKind;
 
