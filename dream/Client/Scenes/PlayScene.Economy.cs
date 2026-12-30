@@ -54,6 +54,7 @@ public partial class PlayScene
     // through PressEscape (TryCloseNpcWindows), before the pause menu.
     private void HandleInteractKey(KeyboardState keyboardState)
     {
+        _pickupSentThisFrame = 0;
         UpdateEconomyState();
         bool pressed = keyboardState.IsKeyDown(Keys.E);
         bool edge = pressed && !_wasInteractKeyPressed;
@@ -132,11 +133,27 @@ public partial class PlayScene
 
         if (_groundItems.TryGetNearest(position, ClientGroundItemCache.PickupRange, LocalActorId, EstimatedServerTick, out ClientGroundItem item))
         {
-            SendEconomyIntent(new GroundPickupIntent(item.ItemInstanceId));
+            SendGroundPickup(item.ItemInstanceId);
             return true;
         }
 
         return false;
+    }
+
+    // E and a label click on the same item in one frame would send two pickups, and the second one comes back
+    // "gone". Only that is suppressed: the id sent this frame is remembered and forgotten at the next frame
+    // (HandleInteractKey runs once a frame), so a retry after a refusal goes out at once.
+    private long _pickupSentThisFrame;
+
+    private void SendGroundPickup(long itemInstanceId)
+    {
+        if (_pickupSentThisFrame == itemInstanceId)
+        {
+            return;
+        }
+
+        _pickupSentThisFrame = itemInstanceId;
+        SendEconomyIntent(new GroundPickupIntent(itemInstanceId));
     }
 
     // The HUD's economy picks of one frame, one intent each. The vendor picks need the window to be
@@ -150,7 +167,7 @@ public partial class PlayScene
 
         if (request.GroundPickupId is long groundId && groundId > 0)
         {
-            SendEconomyIntent(new GroundPickupIntent(groundId));
+            SendGroundPickup(groundId);
         }
 
         if (request.InteractActorId is int npcId)

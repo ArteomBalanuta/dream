@@ -227,6 +227,8 @@ public sealed class GroundItemServiceTests
         rows.Add(rows[0] with { ItemInstanceId = 92, State = "Inventory" });
 
         restored.RestoreGroundItems(rows, Start);
+        // Restored items queue no delta: joiners get them in their Reset, and a queued upsert would send a second list.
+        Assert.False(restored.HasPendingGroundDeltas);
 
         List<GroundItemSnapshot> back = All(restored);
         Assert.Equal(All(source).Select(item => item.ItemInstanceId), back.Select(item => item.ItemInstanceId));

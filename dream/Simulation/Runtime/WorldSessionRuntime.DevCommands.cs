@@ -208,6 +208,88 @@ public sealed partial class WorldSessionRuntime
         return (landed > 0, $"gave {landed} of {count} {definition.Key} ({why})");
     }
 
+    // Puts items on the ground, claimed by the caller (the capture harness's way to stage ground models).
+    // One item: count of it on a ring round the caller. "all": every shipped item in a 9-wide grid in front of
+    // the caller at 0.9 m spacing, cycling Common, Uncommon, Rare unless a rarity is given. Each spot is
+    // snapped with TryFindStandable (the caller's own spot when there is none). Items without rolls drop at
+    // Common (TryDropFixed). Never touches the backpack or the action budget.
+    internal (bool Ok, string Message) DevDrop(PlayerSessionId session, string itemKey, string? rarity, int count)
+    {
+        if (!TryGetDevSeat(session, out ConnectedPlayer? player, out IAuthoritativePlayerTarget? seat, out string? refusal))
+        {
+            return (false, refusal!);
+        }
+
+        ItemRarity? fixedTier = null;
+        if (rarity != null)
+        {
+            if (!Enum.TryParse(rarity, ignoreCase: true, out ItemRarity parsed) || !Enum.IsDefined(parsed))
+            {
+                return (false, "Rarity is common, uncommon or rare.");
+            }
+
+            fixedTier = parsed;
+        }
+
+        bool all = string.Equals(itemKey, "all", StringComparison.OrdinalIgnoreCase);
+        List<ItemDefinition> definitions = [];
+        foreach (ItemDefinition candidate in ContentCatalog.Shipped.Items)
+        {
+            if (all || string.Equals(candidate.Key, itemKey, StringComparison.OrdinalIgnoreCase))
+            {
+                definitions.Add(candidate);
+            }
+        }
+
+        if (definitions.Count == 0)
+        {
+            return (false, $"Unknown item '{itemKey}'.");
+        }
+
+        string characterKey = player!.CharacterKey.Value;
+        Vector3 origin = seat!.Position;
+        ulong sourceHash = StableHash.Of("dev-drop:" + characterKey);
+        int total = all ? definitions.Count : count;
+        int placed = 0;
+        for (int i = 0; i < total; i++)
+        {
+            ItemDefinition definition = all ? definitions[i] : definitions[0];
+            ItemRarity tier = fixedTier ?? (all ? (ItemRarity)(i % 3) : ItemRarity.Common);
+            Vector3 spot;
+            if (all)
+            {
+                // Rows of 9 starting 2 m ahead (+X) of the caller, centred on the caller's Z.
+                float x = origin.X + 2f + ((i / 9) * 0.9f);
+                float z = origin.Z + (((i % 9) - 4) * 0.9f);
+                spot = SnapDrop(origin, x, z);
+            }
+            else
+            {
+                spot = DropPosition(origin, i);
+            }
+
+            bool landed = definition.Rolls != null
+                ? _inventory.TryDropRolled(
+                    definition.Key,
+                    tier,
+                    new ItemRollSeed(SimulationSeed, CurrentServerTick, sourceHash, Seed.FromInt(unchecked((int)_inventory.NextItemInstanceId)), i),
+                    spot,
+                    characterKey,
+                    player.ActorId,
+                    CurrentServerTick)
+                : _inventory.TryDropFixed(definition.Key, spot, characterKey, player.ActorId, CurrentServerTick);
+            if (landed)
+            {
+                placed++;
+            }
+        }
+
+        string what = all ? "every item" : definitions[0].Key;
+        return (placed > 0, placed == total
+            ? $"dropped {placed} {what}"
+            : $"dropped {placed} of {total} {what}");
+    }
+
     // A free unrolled item: the vendor grant with a 1 gold price, funded by a borrowed gold piece when the
     // wallet is empty and refunded on success, so the wallet ends where it began. Nothing is borrowed unless
     // the purchase will go through: with an empty wallet TryBuy is first probed (it refuses a failed-write

@@ -14,3 +14,6 @@ dream/animations/**/*.glb binary
 
 # The ground asset manifests are compared byte for byte against their generators (check_ground_*): keep LF
 dream/animations/ground/*.json text eol=lf
+
+# The ground-drop manifest is compared byte for byte against its generator (check_drops): keep LF
+dream/animations/drops/*.json text eol=lf

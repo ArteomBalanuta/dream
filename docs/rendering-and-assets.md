@@ -301,6 +301,29 @@ To re-tier an item, change its row in the tier table; to add a dye family, add a
 
 A per-item dye chosen by the player would plug in at the same call: `Resolve` would take the dye from the item snapshot instead of the tier table, and the only wire work would be carrying it in the visual id or beside it.
 
+## Ground Drops
+
+Every ground item draws as a generated category model on a flat rarity ring, instead of the old 0.3 m box
+(`Rendering/Drops/`). The models are made by `tools/ui-assets/gen_drops.py` into `animations/drops/<stem>.glb` plus
+`drops.json` (schema `dream.drops/1`: per stem `radius`, `height`, `tris`, `bytes`, `albedo_max`).
+
+- `GroundDropCatalog` holds the contracts: `GroundDropModel` (26 stems in the generator's `STEMS` order, `sack` last),
+  `RingStem = "rarity_ring"`, the explicit item key -> (model, scale) table (a test requires every shipped item), the
+  per-model `Radius` (pinned to the manifest within 0.02), `CullRadius = 0.7` / `CullHeight = 0.45`, and
+  `RingTintOffset(rarity)`. An unmapped key falls back by VisualId prefix (`worn.head.` -> helm, ...), then `sack`, and
+  logs `[render-fault] drops unmapped <key>` once.
+- `GroundDropLayout.Collect` is GL-free: it culls by `PropRenderer.DrawDistance` and the view frustum (the CullRadius /
+  CullHeight box), gives each item a fixed yaw from a hash of its `ItemInstanceId`, and sorts by model so each model is
+  one `BeginRender`. No allocation per frame once the list has grown.
+- `GroundDropRenderer` (`Render.Drops`, drawn in `DrawWorldEntities` after `Npcs.Draw`) uses the `"enemy"` program. Items
+  draw with `uActorTintOffset` zero; the ring pass then draws `rarity_ring` once per drop, scaled
+  `clamp(Radius x scale / 0.42, 0.6, 1.3)`, with the tint offset of its rarity (Common none, Uncommon dim rose, Rare dim
+  mint; ring albedo 0.22 x (1 + offset) stays <= 0.40). The uniform is reset to zero in a `finally`. A model that has not
+  decoded is skipped that frame; one whose decode failed draws as the sack, logged once.
+- `DrawCasters` (called from `Render.DrawShadowGroundItems`) draws the items depth-only from last frame's list; rings cast
+  no shadow. `Render.LastGroundDropCount` is the number of items the last draw submitted.
+- Labels are unchanged (`WorldEntityRenderer.CollectLabels`).
+
 ## Local Third-Person Rendering Path
 
 The local client can now switch between first-person and third-person presentation through `GameSettings.CameraViewMode`. The settings menu exposes a `Third Person View` checkbox, and gameplay input also supports `C` as a quick toggle.

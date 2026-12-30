@@ -149,6 +149,31 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         throw new Xunit.Sdk.XunitException("the kill never produced a push");
     }
 
+    // A kill's loot lies on the ground, claimed by the killer; this collects the one item with the real intent and
+    // waits for the accepted result and the "Looted" push, so the scene's inventory holds it afterwards.
+    private static async Task PickUpLootAsync(WireLoopbackServer server, HeadlessPlayScene client)
+    {
+        GroundItemSnapshot ground = Assert.Single(GroundPickupKit.Ground(server.Runtime));
+        int pushesBefore = client.Applied.OfType<InventoryPushMessage>().Count();
+        ulong sequence = await client.SendActionAsync(new GroundPickupIntent(ground.ItemInstanceId));
+        for (int i = 0; i < 8 && !client.Applied.OfType<ServerActionMessage>().Any(m => m.Result.ActionSequence == sequence); i++)
+        {
+            await StepAsync(server, client);
+        }
+
+        Assert.Contains(client.Applied.OfType<ServerActionMessage>(), m => m.Result.ActionSequence == sequence);
+        ServerActionMessage result = client.Applied.OfType<ServerActionMessage>().Single(m => m.Result.ActionSequence == sequence);
+        Assert.True(result.Result.Accepted, result.Result.Rejection?.Reason);
+        for (int i = 0; i < 8 && client.Applied.OfType<InventoryPushMessage>().Count() <= pushesBefore; i++)
+        {
+            await StepAsync(server, client);
+        }
+
+        Assert.True(client.Applied.OfType<InventoryPushMessage>().Count() > pushesBefore, "no Looted push followed the pickup");
+    }
+
+    private static string LastLootLine(HeadlessPlayScene client) => client.Loot.GetLine(client.Loot.Count - 1);
+
     private static InventorySlotSnapshot RolledSlot(PlayerInventorySnapshot inventory) =>
         Assert.Single(inventory.Slots, slot => slot.Item is { IsRolled: true });
 
@@ -194,11 +219,17 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
 
             // The kill: a rolled item through the scene's push branch, and no action result carries it.
             await KillDireForLootAsync(server, client);
-            Assert.Equal("Looted: Leather Vest (Rare)", client.Loot.GetLine(0));
+            // It lies on the ground at first: a "Dropped" notice, nothing in the bag.
+            Assert.Equal("Dropped: Leather Vest (Rare)", client.Loot.GetLine(0));
+            Assert.DoesNotContain(client.Inventory!.Value.Slots, slot => slot.Item is { IsRolled: true });
+            Assert.All(client.Applied.OfType<ServerActionMessage>(), message => Assert.IsNotType<InventoryChangedResult>(message.Result.Payload));
+
+            // E (the explicit pickup) puts it in the bag and pushes "Looted".
+            await PickUpLootAsync(server, client);
+            Assert.Equal("Looted: Leather Vest (Rare)", LastLootLine(client));
             InventorySlotSnapshot looted = RolledSlot(client.Inventory!.Value);
             Assert.Equal("gear.leather-vest", looted.Item!.Value.ItemKind);
             Assert.Equal(ItemRarity.Rare, looted.Item.Value.Rarity);
-            Assert.All(client.Applied.OfType<ServerActionMessage>(), message => Assert.IsNotType<InventoryChangedResult>(message.Result.Payload));
 
             // Equip it with an intent; the client's armor comes from the scene's own read of the result.
             ulong sequence = await client.SendActionAsync(new InventoryEquipIntent(looted.SlotIndex));
@@ -280,7 +311,7 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         await RestartAndCheckAsync(db, "dire-copy", worn);
     }
 
-    // A kill's push must not be undone by an older inventory result. At the production snapshot interval
+    // A kill's drop and its pickup must not be undone by an older inventory result. At the production snapshot interval
     // an action's result waits for the next snapshot and a push does not, so an equip one tick before the
     // kill used to arrive after the push, and the scene keeps the inventory it applies last.
     [Fact]
@@ -292,6 +323,7 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         await using HeadlessPlayScene client = await EnterAtNightAsync(server);
         await WaitForDireAsync(server, client);
         await KillDireForLootAsync(server, client);
+        await PickUpLootAsync(server, client);
         InventorySlotSnapshot looted = RolledSlot(client.Inventory!.Value);
 
         // Let the attack come off cooldown, and stop on a tick that sent a snapshot: the next one will not.
@@ -325,6 +357,8 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         }
 
         Assert.True(client.Applied.OfType<InventoryPushMessage>().Count() > pushes, "no push followed the kill");
+        // The second drop lies on the ground; the pickup result is a newer inventory than the equip result it follows.
+        await PickUpLootAsync(server, client);
         PlayerInventorySnapshot authoritative = server.Runtime.TryCaptureInventorySnapshot(new PlayerSessionId(Session))!.Value;
         // The first loot is worn (no bag row); the second is in the bag.
         Assert.Equal(2, authoritative.AllItems().Count(item => item.IsRolled));
@@ -341,6 +375,7 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         await using HeadlessPlayScene client = await EnterAtNightAsync(server);
         await WaitForDireAsync(server, client);
         await KillDireForLootAsync(server, client);
+        await PickUpLootAsync(server, client);
         InventorySlotSnapshot looted = RolledSlot(client.Inventory!.Value);
         IAuthoritativePlayerTarget target = Target(server);
         int maximumBefore = target.Combatant.Health.MaxHealth;
@@ -419,8 +454,8 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         Assert.True(resync >= 0);
         Assert.Equal(resyncFirst, resync < push);
 
-        Assert.Equal("Looted: Leather Vest (Rare)", client.Loot.GetLine(0));
-        Assert.Equal("gear.leather-vest", RolledSlot(client.Inventory!.Value).Item!.Value.ItemKind);
+        Assert.Equal("Dropped: Leather Vest (Rare)", client.Loot.GetLine(0));
+        Assert.Equal("gear.leather-vest", Assert.Single(GroundPickupKit.Ground(server.Runtime)).ItemKind);
     }
 
     // Plan risk 10: a kill while the client still receives the join's world. The push is behind the join
@@ -459,8 +494,8 @@ public sealed class EnemyLootEndToEndTests(ITestOutputHelper output)
         int push = client.Applied.ToList().FindIndex(message => message is InventoryPushMessage);
         Assert.True(join >= 0 && push > join, $"join at {join}, push at {push}");
         Assert.True(client.Session.WorldTransfersCompleted >= 1);
-        Assert.StartsWith("Looted: Leather Vest (Rare)", client.Loot.GetLine(0), StringComparison.Ordinal);
-        Assert.Contains(client.Inventory!.Value.Slots, slot => slot.Item is { IsRolled: true });
+        Assert.StartsWith("Dropped: Leather Vest (Rare)", client.Loot.GetLine(0), StringComparison.Ordinal);
+        Assert.NotEmpty(GroundPickupKit.Ground(server.Runtime));
     }
 
     // The wire is hostile: through the scene's own branch a 1e99 modifier and 40 notices do not throw, show

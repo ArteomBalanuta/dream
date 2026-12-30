@@ -64,29 +64,37 @@ public sealed class ActorHighlightTests
     }
 
     [Fact]
-    public void EveryRarityBox_IsBrighterAndInRange()
+    public void OnlyTheHoveredItem_IsHighlighted()
     {
-        foreach (ItemRarity rarity in Enum.GetValues<ItemRarity>())
-        {
-            Vector3 plain = WorldEntityRenderer.ItemColor(rarity);
-            Vector3 lit = ActorHighlight.Box(plain);
-
-            float ceiling = WorldEntityRenderer.AlbedoCeiling;
-            Assert.True(MathF.Max(plain.X, MathF.Max(plain.Y, plain.Z)) <= ceiling, $"{rarity} box colour {plain} is over the albedo ceiling");
-            Assert.True(lit.X > plain.X && lit.Y > plain.Y && lit.Z > plain.Z, rarity.ToString());
-            Assert.True(MathF.Max(lit.X, MathF.Max(lit.Y, lit.Z)) <= (ceiling * (1f + ActorHighlight.Lift.X)) + 1e-6f, rarity.ToString());
-        }
+        Assert.True(ActorHighlight.IsHoveredItem(5_000_000_000L, 5_000_000_000L));
+        Assert.False(ActorHighlight.IsHoveredItem(5_000_000_000L, 5_000_000_001L));
+        Assert.False(ActorHighlight.IsHoveredItem(null, 1));
+        Assert.False(ActorHighlight.IsHoveredItem(null, 0));
     }
 
-    // The box lift is the same relative lift as an actor's (no clamp hides a too-bright base colour: the base
-    // colours are what keep it in range, and EveryRarityBox pins them).
+    // The hovered drop is lit through the shared program, so its lift and rim must be gone before the next draw.
+    // Pinned on the source, since the GL class cannot be built here.
     [Fact]
-    public void TheBoxLift_IsTheActorLift()
+    public void TheHoveredDrop_PutsTheTintAndRimBackRightAfterItsDraw()
     {
-        Vector3 colour = new(0.40f, 0.20f, 0.10f);
-        Vector3 lit = ActorHighlight.Box(colour);
+        string root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "dream", "dream.csproj")))
+        {
+            root = Path.GetDirectoryName(root)!;
+        }
 
-        Assert.Equal(colour * (Vector3.One + ActorHighlight.Lift), lit);
+        string source = File.ReadAllText(Path.Combine(root, "dream", "Rendering", "Drops", "GroundDropRenderer.cs"));
+        string hovered = source[source.IndexOf("private static void DrawHovered", StringComparison.Ordinal)..];
+        int draw = hovered.IndexOf("mesh.RenderPrepared(shader, matrix);", StringComparison.Ordinal);
+        Assert.True(draw > 0);
+        string after = hovered.Substring(draw, 300);
+        Assert.Contains("finally", after, StringComparison.Ordinal);
+        Assert.Contains("mesh.ActorTintOffset = Vector3.Zero;", after, StringComparison.Ordinal);
+        Assert.Contains("mesh.ActorRim = Vector4.Zero;", after, StringComparison.Ordinal);
+        Assert.Contains("NpcModelRenderer.ZeroTint(shader);", after, StringComparison.Ordinal);
+
+        string scene = File.ReadAllText(Path.Combine(root, "dream", "Rendering", "Core", "Render.GroundItems.cs"));
+        Assert.Contains("Drops.HighlightItemId = HighlightGroundItemId;", scene, StringComparison.Ordinal);
     }
 
     [Fact]

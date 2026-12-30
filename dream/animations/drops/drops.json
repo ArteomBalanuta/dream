@@ -1,0 +1,357 @@
+{
+  "schema": "dream.drops/1",
+  "generator": "tools/ui-assets/gen_drops.py",
+  "meshes": [
+    {
+      "stem": "blade",
+      "file": "blade.glb",
+      "radius": 0.365,
+      "height": 0.078,
+      "tris": 186,
+      "bytes": 20220,
+      "albedo_max": [
+        0.365,
+        0.312,
+        0.271
+      ]
+    },
+    {
+      "stem": "dagger",
+      "file": "dagger.glb",
+      "radius": 0.257,
+      "height": 0.07,
+      "tris": 187,
+      "bytes": 19192,
+      "albedo_max": [
+        0.388,
+        0.324,
+        0.283
+      ]
+    },
+    {
+      "stem": "axe",
+      "file": "axe.glb",
+      "radius": 0.297,
+      "height": 0.06,
+      "tris": 230,
+      "bytes": 23868,
+      "albedo_max": [
+        0.4,
+        0.364,
+        0.329
+      ]
+    },
+    {
+      "stem": "mace",
+      "file": "mace.glb",
+      "radius": 0.278,
+      "height": 0.157,
+      "tris": 603,
+      "bytes": 37564,
+      "albedo_max": [
+        0.365,
+        0.335,
+        0.306
+      ]
+    },
+    {
+      "stem": "hammer",
+      "file": "hammer.glb",
+      "radius": 0.27,
+      "height": 0.119,
+      "tris": 259,
+      "bytes": 25712,
+      "albedo_max": [
+        0.365,
+        0.329,
+        0.293
+      ]
+    },
+    {
+      "stem": "spear",
+      "file": "spear.glb",
+      "radius": 0.36,
+      "height": 0.065,
+      "tris": 202,
+      "bytes": 21436,
+      "albedo_max": [
+        0.388,
+        0.353,
+        0.318
+      ]
+    },
+    {
+      "stem": "bow",
+      "file": "bow.glb",
+      "radius": 0.378,
+      "height": 0.064,
+      "tris": 240,
+      "bytes": 23988,
+      "albedo_max": [
+        0.371,
+        0.347,
+        0.312
+      ]
+    },
+    {
+      "stem": "staff",
+      "file": "staff.glb",
+      "radius": 0.37,
+      "height": 0.077,
+      "tris": 390,
+      "bytes": 29576,
+      "albedo_max": [
+        0.393,
+        0.359,
+        0.324
+      ]
+    },
+    {
+      "stem": "lantern",
+      "file": "lantern.glb",
+      "radius": 0.293,
+      "height": 0.249,
+      "tris": 404,
+      "bytes": 33440,
+      "albedo_max": [
+        0.383,
+        0.394,
+        0.4
+      ]
+    },
+    {
+      "stem": "torch",
+      "file": "torch.glb",
+      "radius": 0.27,
+      "height": 0.151,
+      "tris": 270,
+      "bytes": 26916,
+      "albedo_max": [
+        0.371,
+        0.341,
+        0.312
+      ]
+    },
+    {
+      "stem": "buckler",
+      "file": "buckler.glb",
+      "radius": 0.181,
+      "height": 0.097,
+      "tris": 424,
+      "bytes": 27864,
+      "albedo_max": [
+        0.377,
+        0.347,
+        0.311
+      ]
+    },
+    {
+      "stem": "kite_shield",
+      "file": "kite_shield.glb",
+      "radius": 0.277,
+      "height": 0.09,
+      "tris": 304,
+      "bytes": 25328,
+      "albedo_max": [
+        0.365,
+        0.341,
+        0.306
+      ]
+    },
+    {
+      "stem": "helm",
+      "file": "helm.glb",
+      "radius": 0.174,
+      "height": 0.292,
+      "tris": 418,
+      "bytes": 34552,
+      "albedo_max": [
+        0.23,
+        0.23,
+        0.241
+      ]
+    },
+    {
+      "stem": "crown",
+      "file": "crown.glb",
+      "radius": 0.17,
+      "height": 0.199,
+      "tris": 338,
+      "bytes": 31188,
+      "albedo_max": [
+        0.317,
+        0.3,
+        0.271
+      ]
+    },
+    {
+      "stem": "chest",
+      "file": "chest.glb",
+      "radius": 0.242,
+      "height": 0.09,
+      "tris": 616,
+      "bytes": 34472,
+      "albedo_max": [
+        0.365,
+        0.306,
+        0.265
+      ]
+    },
+    {
+      "stem": "gloves",
+      "file": "gloves.glb",
+      "radius": 0.195,
+      "height": 0.079,
+      "tris": 474,
+      "bytes": 32772,
+      "albedo_max": [
+        0.365,
+        0.301,
+        0.265
+      ]
+    },
+    {
+      "stem": "boots",
+      "file": "boots.glb",
+      "radius": 0.204,
+      "height": 0.242,
+      "tris": 416,
+      "bytes": 36568,
+      "albedo_max": [
+        0.359,
+        0.301,
+        0.258
+      ]
+    },
+    {
+      "stem": "legs",
+      "file": "legs.glb",
+      "radius": 0.241,
+      "height": 0.133,
+      "tris": 463,
+      "bytes": 38040,
+      "albedo_max": [
+        0.359,
+        0.301,
+        0.258
+      ]
+    },
+    {
+      "stem": "cloak",
+      "file": "cloak.glb",
+      "radius": 0.257,
+      "height": 0.138,
+      "tris": 464,
+      "bytes": 36080,
+      "albedo_max": [
+        0.393,
+        0.376,
+        0.341
+      ]
+    },
+    {
+      "stem": "wings",
+      "file": "wings.glb",
+      "radius": 0.215,
+      "height": 0.064,
+      "tris": 176,
+      "bytes": 18612,
+      "albedo_max": [
+        0.377,
+        0.359,
+        0.317
+      ]
+    },
+    {
+      "stem": "amulet",
+      "file": "amulet.glb",
+      "radius": 0.107,
+      "height": 0.039,
+      "tris": 264,
+      "bytes": 24044,
+      "albedo_max": [
+        0.347,
+        0.324,
+        0.288
+      ]
+    },
+    {
+      "stem": "ring",
+      "file": "ring.glb",
+      "radius": 0.11,
+      "height": 0.047,
+      "tris": 226,
+      "bytes": 22156,
+      "albedo_max": [
+        0.354,
+        0.336,
+        0.299
+      ]
+    },
+    {
+      "stem": "wisp_jar",
+      "file": "wisp_jar.glb",
+      "radius": 0.137,
+      "height": 0.25,
+      "tris": 294,
+      "bytes": 26600,
+      "albedo_max": [
+        0.4,
+        0.376,
+        0.376
+      ]
+    },
+    {
+      "stem": "potion_heal",
+      "file": "potion_heal.glb",
+      "radius": 0.084,
+      "height": 0.285,
+      "tris": 307,
+      "bytes": 26160,
+      "albedo_max": [
+        0.359,
+        0.323,
+        0.277
+      ]
+    },
+    {
+      "stem": "potion_mana",
+      "file": "potion_mana.glb",
+      "radius": 0.064,
+      "height": 0.293,
+      "tris": 204,
+      "bytes": 21524,
+      "albedo_max": [
+        0.265,
+        0.323,
+        0.365
+      ]
+    },
+    {
+      "stem": "sack",
+      "file": "sack.glb",
+      "radius": 0.173,
+      "height": 0.098,
+      "tris": 377,
+      "bytes": 31912,
+      "albedo_max": [
+        0.365,
+        0.341,
+        0.301
+      ]
+    },
+    {
+      "stem": "rarity_ring",
+      "file": "rarity_ring.glb",
+      "radius": 0.45,
+      "height": 0.004,
+      "tris": 80,
+      "bytes": 20072,
+      "albedo_max": [
+        0.206,
+        0.2,
+        0.2
+      ]
+    }
+  ]
+}

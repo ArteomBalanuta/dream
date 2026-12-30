@@ -86,10 +86,75 @@ internal sealed partial class PlayerInventoryService
             return false;
         }
 
+        return PlaceOnGround(definition, ItemRoller.Roll(definition, rarity, in seed), position, claimantKey, claimantActorId, tick);
+    }
+
+    // Puts an item that has no rolls (a tool, a potion) on the ground, as TryDropRolled does for a rolled one. It
+    // lies at Common rarity. False for an unknown kind, a rollable kind (use TryDropRolled) or a non-finite position.
+    internal bool TryDropFixed(string kind, Vector3 position, string? claimantKey, int claimantActorId, ulong tick)
+    {
+        if (!ContentCatalog.Shipped.TryGetItem(kind, out ItemDefinition? definition)
+            || definition.Rolls != null
+            || !IsFinite(position))
+        {
+            return false;
+        }
+
+        return PlaceOnGround(definition, null, position, claimantKey, claimantActorId, tick);
+    }
+
+    // The ground item's kind and rarity, for the pickup notice (read before the pickup removes it).
+    internal bool TryGetGroundItem(long itemInstanceId, out string kind, out ItemRarity rarity)
+    {
+        if (_groundItems.TryGetValue(itemInstanceId, out GroundItem? ground))
+        {
+            kind = ground.Item.ItemKind;
+            rarity = ground.Item.Roll?.Rarity ?? ItemRarity.Common;
+            return true;
+        }
+
+        kind = string.Empty;
+        rarity = ItemRarity.Common;
+        return false;
+    }
+
+    // The claimant actor id of a claim whose character has left. No player can hold it (it is below the enemy
+    // range and above the player range) and the client reads any non-zero id that is not its own as "claimed
+    // by someone else", so a reused player actor id never makes the claim look like the new occupant's own.
+    internal const int DetachedClaimantActorId = ReplicatedActorIdRanges.FirstWorldObjectId;
+
+    // A character left: its claims keep their key (the server authorises by key) but point at an actor nobody has.
+    internal void DetachGroundClaims(string characterKey) => RebindGroundClaims(characterKey, DetachedClaimantActorId);
+
+    // Moves the claims a character holds to a new actor id (a rejoin gives the character a new actor, and the
+    // client judges a claim by actor id) and queues an upsert for each, so the client sees it.
+    internal void RebindGroundClaims(string characterKey, int actorId)
+    {
+        foreach (GroundItem ground in _groundItems.Values)
+        {
+            if (ground.ClaimantKey != null
+                && ground.ClaimantActorId != actorId
+                && string.Equals(ground.ClaimantKey, characterKey, StringComparison.Ordinal))
+            {
+                ground.ClaimantActorId = actorId;
+                _groundUpserted.Add(ground.Item.ItemInstanceId);
+            }
+        }
+    }
+
+    private bool PlaceOnGround(
+        ItemDefinition definition,
+        ItemRoll? roll,
+        Vector3 position,
+        string? claimantKey,
+        int claimantActorId,
+        ulong tick)
+    {
         if (_groundItems.Count >= MaxGroundItems)
         {
             // Loot is never refused, but prefers an item nobody holds a claim on; only when every item is
-            // claimed does it destroy the globally oldest, so the room is always made.
+            // claimed does it destroy the globally oldest, so the room is always made. Kill loot is ground
+            // loot now, so at the cap a kill evicts the oldest unclaimed item, then the oldest.
             GroundItem? victim = FindOldestEvictableGroundItem(null, tick) ?? FindOldestGroundItem();
             if (victim != null)
             {
@@ -110,7 +175,7 @@ internal sealed partial class PlayerInventoryService
             StackCount: 1,
             CreatedUtc: DateTime.UtcNow,
             UpdatedUtc: DateTime.UtcNow,
-            Roll: ItemRoller.Roll(definition, rarity, in seed));
+            Roll: roll);
         bool claimed = claimantKey != null;
         AddGroundItem(new GroundItem(
             item,
@@ -161,6 +226,9 @@ internal sealed partial class PlayerInventoryService
             }
 
             AddGroundItem(new GroundItem(item, _nextGroundDropOrder++, null, 0, 0UL, tick + GroundDespawnTicks));
+            // No client has seen a restored item: every joiner gets it in its full ground list (a Reset), so a queued
+            // upsert would only send each of them a second, identical list on the next tick.
+            _groundUpserted.Remove(item.ItemInstanceId);
         }
     }
 

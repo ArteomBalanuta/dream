@@ -237,6 +237,40 @@ public sealed class PlaySceneGroundItemsTests
         Assert.Equal(ReplicatedActorIdRanges.FirstNpcId, ((NpcInteractIntent)talk).NpcActorId);
     }
 
+    // E and a label click in one frame are one intent; a retry on the next frame (after a refusal) is not
+    // swallowed, however soon it comes.
+    [Fact]
+    public async Task PickupDedupe_IsPerFrame_OneIntentForEAndAClickTogether_TwoForConsecutiveFrames()
+    {
+        using MigrationTestDatabase db = new();
+        await using WireLoopbackServer server = await StartAsync(db);
+        await using HeadlessPlayScene client = await HeadlessPlayScene.JoinAsync(server, Session);
+        Vector3 here = client.World.Player.GetWorldPosition();
+        client.GroundItems.Apply(Message(true, [Item(21, at: here + new Vector3(1f, 0f, 0f))]));
+
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        object tracker = typeof(Dream.Client.Scenes.PlayScene).GetField("_actionSequences", Any)!.GetValue(client.Scene)!;
+        System.Reflection.FieldInfo next = tracker.GetType().GetField("_nextActionSequence", Any)!;
+        ulong Sent() => (ulong)next.GetValue(tracker)!;
+        System.Reflection.MethodInfo frame = typeof(Dream.Client.Scenes.PlayScene).GetMethod("HandleInteractKey", Any)!;
+        OpenTK.Windowing.GraphicsLibraryFramework.KeyboardState Keys(bool e) =>
+            e ? Dream.Tests.Support.TestKeyboard.Down(OpenTK.Windowing.GraphicsLibraryFramework.Keys.E) : Dream.Tests.Support.TestKeyboard.Down();
+
+        ulong start = Sent();
+
+        // Frame 1: E, then a click on the same item.
+        frame.Invoke(client.Scene, [Keys(true)]);
+        client.Scene.ApplyEconomyRequest(HudInteractionRequest.None with { GroundPickupId = 21 });
+        Assert.Equal(start + 1, Sent());
+
+        // Frame 2 (E released), frame 3 (E again): each is a fresh frame and sends.
+        frame.Invoke(client.Scene, [Keys(false)]);
+        client.Scene.ApplyEconomyRequest(HudInteractionRequest.None with { GroundPickupId = 21 });
+        Assert.Equal(start + 2, Sent());
+        frame.Invoke(client.Scene, [Keys(true)]);
+        Assert.Equal(start + 3, Sent());
+    }
+
     [Fact]
     public async Task AVendorResult_OpensTheWindowAndInventory_FiltersHostileStock_AndAUnknownNpcIsIgnored()
     {

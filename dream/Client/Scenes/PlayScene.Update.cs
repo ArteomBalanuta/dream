@@ -34,6 +34,7 @@ public partial class PlayScene
     public void Update(FrameEventArgs args, KeyboardState keyboardState, MouseState mouseState)
     {
         float delta = (float)args.Time;
+        _pickupSentThisFrame = 0;
         _clientPresentationTimeSeconds += args.Time;
         RenderFrameClock.Advance(_clientPresentationTimeSeconds);
         _serverTickClock.Advance(args.Time);

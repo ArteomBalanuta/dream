@@ -33,14 +33,6 @@ public static class ActorHighlight
         (1f + ownTint.Y) * (1f + Lift.Y) - 1f,
         (1f + ownTint.Z) * (1f + Lift.Z) - 1f);
 
-    // A ground box's colour, lifted the same way (boxes are plain albedo, there is no tint uniform). The box
-    // colours sit at or below WorldEntityRenderer.AlbedoCeiling, so the lifted one stays a transient emphasis
-    // (at most AlbedoCeiling x (1 + Lift.X)) rather than a blown-out white.
-    public static Vector3 Box(Vector3 colour) => new(
-        colour.X * (1f + Lift.X),
-        colour.Y * (1f + Lift.Y),
-        colour.Z * (1f + Lift.Z));
-
     // Which enemy, villager and ground item draw lifted for a hover target: only the one of its kind, and none
     // for an actor id that does not fit an int (actor ids are ints; ground items keep their long id).
     public static HighlightTargets Targets(HoverTargetId current)
@@ -59,6 +51,10 @@ public static class ActorHighlight
     // The villager draw's choice: the lift for the highlighted actor, zero for every other.
     public static Vector3 NpcTint(int? highlightActorId, int actorId) =>
         highlightActorId is int id && id == actorId ? Lift : Vector3.Zero;
+
+    // The ground item draw's choice: the hovered item gets the villager's Lift and Rim, every other none.
+    public static bool IsHoveredItem(long? highlightItemId, long itemInstanceId) =>
+        highlightItemId is long id && id == itemInstanceId;
 }
 
 // The ids ActorHighlight.Targets picks for the enemy, villager and ground item renderers.

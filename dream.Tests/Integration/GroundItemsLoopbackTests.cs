@@ -296,7 +296,7 @@ public sealed class GroundItemsLoopbackTests
     }
 
     [Fact]
-    public async Task OverflowDrops_ClaimBlocksAStranger_ClaimantPicksUp_OneWinnerPerRace_Despawns_AndARestartRestoresWithoutDuplicates()
+    public async Task KillDrops_ClaimBlocksAStranger_ClaimantPicksUp_OneWinnerPerRace_Despawns_AndARestartRestoresWithoutDuplicates()
     {
         using MigrationTestDatabase db = new();
         long idForClaimantPickup;
@@ -314,7 +314,7 @@ public sealed class GroundItemsLoopbackTests
             WorldSessionRuntime runtime = server.Runtime;
             Assert.Equal(0, runtime.GroundItemCount);
 
-            // ---- overflow: A's bag is full, so the three bands land on the ground, claimed by A ----
+            // ---- a kill with a full bag: the three bands land on the ground like any kill's, claimed by A ----
             runtime.InventoryService.FillBagLeaving(KeyOf(SessionA), freeCells: 0);
             string bagBefore = runtime.TryCaptureInventorySnapshot(new PlayerSessionId(SessionA))!.Value.Layout();
             ulong dropTick = runtime.CurrentServerTick;
@@ -333,7 +333,11 @@ public sealed class GroundItemsLoopbackTests
                     Assert.Equal(Band, item.ItemKind);
                     Assert.Equal(targetA.ActorId, item.ClaimantActorId);
                     Assert.True(item.ClaimExpiresTick >= dropTick + (ulong)PlayerInventoryService.GroundClaimTicks);
-                    Assert.True(Vector3.Distance(item.Position, targetA.Position) < 1f);
+                    // On the kill ring (0.7 m or stepped in), snapped onto standable ground within the rise bound: the
+                    // startup map has one-block steps round the spot.
+                    Vector2 flat = item.Position.Xz - targetA.Position.Xz;
+                    Assert.True(flat.Length < 1f, $"{item.Position} vs {targetA.Position}");
+                    Assert.True(MathF.Abs(item.Position.Y - targetA.Position.Y) <= WorldSessionRuntime.DropSnapMaxRise, $"{item.Position} vs {targetA.Position}");
                 });
             }
 

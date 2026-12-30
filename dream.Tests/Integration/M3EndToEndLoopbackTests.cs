@@ -51,6 +51,24 @@ public sealed class M3EndToEndLoopbackTests
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
     private static readonly Vector3 Pen = new(45f, 1f, 45f);
+    // The surface a drop at `at` rests on: the top of the first solid cell at or below it, read from the map. Not
+    // the column's highest cell -- the startup map has hills and overhangs, and a drop snaps to the surface nearest
+    // the death height, not to the top of the column.
+    private static float ArenaSurfaceY(WireLoopbackServer server, Vector3 at)
+    {
+        Map map = server.Runtime.Map;
+        int x = (int)MathF.Floor(at.X);
+        int z = (int)MathF.Floor(at.Z);
+        for (int y = (int)MathF.Floor(at.Y); y >= 0; y--)
+        {
+            if (map.TryGetCubeAtCell(x, y, z)?.IsSolid == true)
+            {
+                return y + 1f;
+            }
+        }
+
+        throw new InvalidOperationException("no floor under the enemy");
+    }
     private static readonly Vector3 SpotA = new(20f, 1.5f, 20f);
     private static readonly Vector3 SpotB = new(22f, 1.5f, 20f);
     private static readonly Vector3 NearTheVendor = new(5f, 1.5f, 5f);
@@ -94,19 +112,7 @@ public sealed class M3EndToEndLoopbackTests
     private static ulong NextActionSequence(HeadlessPlayScene client) =>
         (ulong)typeof(ClientActionSequenceTracker).GetField("_nextActionSequence", Fields)!.GetValue(Tracker(client))!;
 
-    private static KeyboardState Keyboard(params Keys[] down)
-    {
-        KeyboardState state = (KeyboardState)Activator.CreateInstance(typeof(KeyboardState), nonPublic: true)!;
-        // OpenTK's own window fills the state through an internal setter; its arity differs between versions.
-        MethodInfo set = typeof(KeyboardState).GetMethods(Fields).Single(m => m.Name == "SetKeyState");
-        foreach (Keys key in down)
-        {
-            object[] args = set.GetParameters().Length == 3 ? [key, 0, true] : [key, true];
-            set.Invoke(state, args);
-        }
-
-        return state;
-    }
+    private static KeyboardState Keyboard(params Keys[] down) => TestKeyboard.Down(down);
 
     // One frame with E held, one with nothing: the edge PlayScene.HandleInteractKey fires on. The sequence
     // of the intent it sent, or null when E did nothing.
@@ -339,7 +345,9 @@ public sealed class M3EndToEndLoopbackTests
             GroundItemSnapshot onGround = Assert.Single(ServerGround(server));
             groundId = onGround.ItemInstanceId;
             Assert.Equal(Band, onGround.ItemKind);
-            Assert.True(Vector3.Distance(onGround.Position, kill.Enemy.Position + new Vector3(0.7f, 0f, 0f)) < 0.05f, $"{onGround.Position} vs death at {kill.Enemy.Position}");
+            // The ring's first point, snapped to standable ground: x and z are the ring's, y the surface within 1.5 m.
+            Assert.True(Vector3.Distance(onGround.Position * new Vector3(1f, 0f, 1f), (kill.Enemy.Position + new Vector3(0.7f, 0f, 0f)) * new Vector3(1f, 0f, 1f)) < 0.05f, $"{onGround.Position} vs death at {kill.Enemy.Position}");
+            Assert.Equal(ArenaSurfaceY(server, onGround.Position), onGround.Position.Y);
             Assert.True(Vector3.Distance(onGround.Position, kill.Placed) < 1.5f, $"{onGround.Position} vs placed at {kill.Placed}");
             Assert.Equal(targetA.ActorId, onGround.ClaimantActorId);
             Assert.True(onGround.ClaimExpiresTick > runtime.CurrentServerTick);
@@ -370,14 +378,20 @@ public sealed class M3EndToEndLoopbackTests
                 AssertRejected(await ResultAsync(server, both, b, strangerKey), "reserved for another player");
             }
 
+            // PressE ends on a release frame, so the forced intent is a frame later and is not de-duplicated.
             ulong? forced = Request(b, HudInteractionRequest.None with { GroundPickupId = groundId });
             AssertRejected(await ResultAsync(server, both, b, forced), "reserved for another player");
             Assert.Equal(1, runtime.GroundItemCount);
             Assert.DoesNotContain(InventoryOf(server, SessionB).AllItems(), item => item.ItemInstanceId == groundId);
 
             // ---- the winner presses E with a full bag: the server says so; with room, E picks it up ----
-            ulong? full = PressE(a);
-            Assert.NotNull(full);
+            ulong full0 = NextActionSequence(a);
+            typeof(PlayScene).GetMethod("HandleInteractKey", Fields)!.Invoke(a.Scene, [Keyboard(Keys.E)]);
+            Assert.Equal(full0 + 1, NextActionSequence(a));
+            ulong? full = full0;
+            // E and a label click on the same item in one frame send one intent, not two.
+            Assert.Null(Request(a, HudInteractionRequest.None with { GroundPickupId = groundId }));
+            ReleaseE(a);
             AssertRejected(await ResultAsync(server, both, a, full), "backpack is full");
             Assert.Equal(1, runtime.GroundItemCount);
 
@@ -523,7 +537,8 @@ public sealed class M3EndToEndLoopbackTests
         server.Runtime.InventoryService.FillBagLeaving(KeyOf(SessionA), freeCells: 0);
         Kill kill = await KillAsync(server, [a], a);
         GroundItemSnapshot onGround = Assert.Single(ServerGround(server));
-        Assert.True(Vector3.Distance(onGround.Position, kill.Enemy.Position + new Vector3(0.7f, 0f, 0f)) < 0.05f);
+        Assert.True(Vector3.Distance(onGround.Position * new Vector3(1f, 0f, 1f), (kill.Enemy.Position + new Vector3(0.7f, 0f, 0f)) * new Vector3(1f, 0f, 1f)) < 0.05f);
+        Assert.Equal(ArenaSurfaceY(server, onGround.Position), onGround.Position.Y);
         await GroundSettledAsync(a, 1);
 
         // A second client joins now: the item reaches it through a Reset, with the killer's claim.

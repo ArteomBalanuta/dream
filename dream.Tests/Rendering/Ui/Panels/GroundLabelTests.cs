@@ -1,6 +1,8 @@
 using Dream.Client.Replication;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Core;
+using Dream.Rendering.Drops;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Ui;
 using Dream.Rendering.Ui.Panels;
@@ -13,7 +15,7 @@ using Xunit;
 namespace Dream.Tests.Rendering.Ui.Panels;
 
 // M3: the ground-item and NPC labels (which are listed, how they read, what a click on one does), the
-// placeholder boxes, the wallet line, and the loot lines that go with them.
+// ground drop layout, the wallet line, and the loot lines that go with them.
 public sealed class GroundLabelTests : IDisposable
 {
     private const string Torch = "tool.torch";
@@ -109,48 +111,20 @@ public sealed class GroundLabelTests : IDisposable
         Assert.Empty(Labels(new ClientGroundItemCache(), NpcAt(id, 60f, 0f)));
     }
 
-    // M5: villagers are forged models now (NpcModelRenderer), so only the ground items box.
+    // M5: villagers are forged models now (NpcModelRenderer), so only the ground items draw (GroundDropLayout).
     [Fact]
-    public void TheBoxesAreOneForAnItem_NoneForAnNpc_AndFarOnesAreSkipped()
+    public void TheDropsAreOneForAnItem_NoneForAnNpc_AndFarOnesAreSkipped()
     {
-        List<WorldBox> boxes = new();
+        List<GroundDropInstance> drops = new();
         ClientGroundItemCache ground = CacheWith(At(1, 3f, 3f), At(2, 500f, 0f));
-        ClientNpcCache npcs = NpcAt(ReplicatedActorIdRanges.FirstNpcId, 5f, 0f);
+        ViewFrustum frustum = ViewFrustum.FromViewAndProjection(
+            Matrix4.LookAt(new Vector3(10f, 10f, 10f), Vector3.Zero, Vector3.UnitY),
+            Matrix4.CreatePerspectiveFieldOfView(1f, 1.6f, 0.1f, 600f));
 
-        WorldEntityRenderer.CollectBoxes(ground, npcs, Vector3.Zero, boxes);
+        GroundDropLayout.Collect(ground, Vector3.Zero, in frustum, drops);
 
-        Assert.Equal(1, boxes.Count);
-        Assert.All(boxes, b => Assert.True(float.IsFinite(b.Center.Y) && b.Size.X > 0f));
-    }
-
-    [Fact]
-    public void OnlyTheHighlightedItemsBoxIsLifted()
-    {
-        List<WorldBox> plain = new();
-        List<WorldBox> lit = new();
-        ClientGroundItemCache ground = CacheWith(At(1, 3f, 3f), At(2, 4f, 3f));
-        ClientNpcCache npcs = NpcAt(ReplicatedActorIdRanges.FirstNpcId, 5f, 0f);
-
-        WorldEntityRenderer.CollectBoxes(ground, npcs, Vector3.Zero, plain);
-        WorldEntityRenderer.CollectBoxes(ground, npcs, Vector3.Zero, lit, highlightItemId: 2);
-
-        Assert.Equal(plain[0].Color, lit[0].Color);
-        Assert.Equal(ActorHighlight.Box(plain[1].Color), lit[1].Color);
-        Assert.NotEqual(plain[1].Color, lit[1].Color);
-    }
-
-    [Fact]
-    public void AHighlightIdMatchingNoItem_LiftsNothing()
-    {
-        List<WorldBox> plain = new();
-        List<WorldBox> lit = new();
-        ClientGroundItemCache ground = CacheWith(At(1, 3f, 3f));
-        ClientNpcCache npcs = NpcAt(ReplicatedActorIdRanges.FirstNpcId, 5f, 0f);
-
-        WorldEntityRenderer.CollectBoxes(ground, npcs, Vector3.Zero, plain);
-        WorldEntityRenderer.CollectBoxes(ground, npcs, Vector3.Zero, lit, highlightItemId: 99);
-
-        Assert.Equal(plain[0].Color, lit[0].Color);
+        Assert.Equal(1, drops.Count);
+        Assert.All(drops, d => Assert.True(float.IsFinite(d.Position.Y) && d.Scale > 0f));
     }
 
     // ---- the label panel ----
@@ -301,10 +275,10 @@ public sealed class GroundLabelTests : IDisposable
     }
 
     [Fact]
-    public void LootLinesNameTheGroundAndLeaveCoinWithoutARarity()
+    public void LootLinesSayDroppedAndLeaveCoinWithoutARarity()
     {
         Assert.Equal(
-            "Backpack full: Torch dropped on the ground",
+            "Dropped: Torch (Common)",
             LootFeedbackSystem.Format(new LootNotice("Torch", ItemRarity.Common, Lost: true)));
         Assert.Equal("Looted: 12 gold", LootFeedbackSystem.Format(new LootNotice("12 gold", ItemRarity.Common, Lost: false)));
         Assert.Equal("Looted: Torch (Rare)", LootFeedbackSystem.Format(new LootNotice("Torch", ItemRarity.Rare, Lost: false)));

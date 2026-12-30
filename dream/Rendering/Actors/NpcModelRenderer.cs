@@ -97,8 +97,8 @@ public sealed class NpcModelRenderer
 
     public int DrawnCount { get; private set; }
 
-    // Zero in the base program and the MASK variant (the shared uActorTintOffset).
-    private static void ZeroTint(Shader shader)
+    // Zero in the base program and the MASK variant (the shared uActorTintOffset and uActorRim).
+    internal static void ZeroTint(Shader shader)
     {
         shader.Use();
         shader.SetVector3(TintUniformName, Vector3.Zero);

@@ -28,7 +28,9 @@ public sealed partial class WorldSessionRuntime
 
     internal int GroundItemCount => _inventory.GroundItemCount;
 
-    // Called by the persistence bridge's world restore, before the first tick.
+    // Startup only: called by the persistence bridge's world restore, before the first tick and before any client
+    // joins. Restored items queue no upsert (joiners get them in their Reset), so a mid-session restore would never
+    // reach clients that already hold a ground list.
     internal void RestoreGroundItems(IReadOnlyList<PersistedItemInstance> items)
         => _inventory.RestoreGroundItems(items, CurrentServerTick);
 
@@ -43,10 +45,17 @@ public sealed partial class WorldSessionRuntime
             return CreateRejectedActionResult(message, "Ground pickup rejected because the player has no position.");
         }
 
+        // Read before the pickup removes the item, for the "Looted" notice.
+        bool known = _inventory.TryGetGroundItem(intent.ItemInstanceId, out string pickedKind, out ItemRarity pickedRarity);
         InventoryEquipOutcome outcome = RunInventoryAction(
             player,
             static (service, key, request) => service.TryPickUpGround(key, request.ItemInstanceId, request.Position, request.Tick),
             (intent.ItemInstanceId, Position: (Vector3)target.Position, Tick: CurrentServerTick));
+        if (outcome == InventoryEquipOutcome.Equipped && known)
+        {
+            AddLootNotice(player.SessionId, new LootDrop(pickedKind, pickedRarity), lost: false, inventoryChanged: false);
+        }
+
         return CompleteInventoryAction(message, player, outcome, "pickup");
     }
 
