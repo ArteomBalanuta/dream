@@ -1,4 +1,5 @@
 using Dream.Client.Presentation;
+using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace Dream.Client.CameraControl;
 
@@ -22,6 +23,9 @@ public sealed record TacticalCameraSettings
     public float RotateDegreesPerPixel { get; init; } = 0.3f;
     public float RotateSnapStepDegrees { get; init; } = 90f;
     public bool SnapOnDragRelease { get; init; }
+    public CameraBinding RotateLeftBinding { get; init; } = CameraBinding.Of(Keys.Comma);
+    public CameraBinding RotateRightBinding { get; init; } = CameraBinding.Of(Keys.Period);
+    public CameraBinding RotateDragBinding { get; init; } = CameraBinding.Of(MouseButton.Middle);
     public float RotateSmoothingSeconds { get; init; } = 0.12f;
     public float ZoomStepRatio { get; init; } = 1.15f;
     public float ZoomSmoothingSeconds { get; init; } = 0.10f;
@@ -35,10 +39,42 @@ public sealed record TacticalCameraSettings
     public float PitchDegrees => IsometricView.PitchDegrees;
     public float DefaultDistance => IsometricView.Distance;
 
+    public CameraBinding Binding(CameraBindingAction action) => action switch
+    {
+        CameraBindingAction.RotateLeft => RotateLeftBinding,
+        CameraBindingAction.RotateRight => RotateRightBinding,
+        _ => RotateDragBinding
+    };
+
+    public TacticalCameraSettings WithBinding(CameraBindingAction action, CameraBinding binding) => action switch
+    {
+        CameraBindingAction.RotateLeft => this with { RotateLeftBinding = binding },
+        CameraBindingAction.RotateRight => this with { RotateRightBinding = binding },
+        _ => this with { RotateDragBinding = binding }
+    };
+
+    public TacticalCameraSettings WithDefaultBindings() => this with
+    {
+        RotateLeftBinding = Default.RotateLeftBinding,
+        RotateRightBinding = Default.RotateRightBinding,
+        RotateDragBinding = Default.RotateDragBinding
+    };
+
+    // A binding that is not allowed takes its default; if two actions then share an input, all three do.
+    private TacticalCameraSettings WithValidBindings()
+    {
+        CameraBinding left = RotateLeftBinding.IsAllowed ? RotateLeftBinding : CameraBinding.DefaultFor(CameraBindingAction.RotateLeft);
+        CameraBinding right = RotateRightBinding.IsAllowed ? RotateRightBinding : CameraBinding.DefaultFor(CameraBindingAction.RotateRight);
+        CameraBinding drag = RotateDragBinding.IsAllowed ? RotateDragBinding : CameraBinding.DefaultFor(CameraBindingAction.RotateDrag);
+        return left == right || left == drag || right == drag
+            ? WithDefaultBindings()
+            : this with { RotateLeftBinding = left, RotateRightBinding = right, RotateDragBinding = drag };
+    }
+
     // Out-of-range or non-finite values are pulled back into range, never rejected.
     public TacticalCameraSettings Sanitized()
     {
-        return this with
+        return WithValidBindings() with
         {
             EdgeMarginPixels = Clamp(EdgeMarginPixels, 2f, 48f, Default.EdgeMarginPixels),
             PanSpeed = Clamp(PanSpeed, 4f, 40f, Default.PanSpeed),

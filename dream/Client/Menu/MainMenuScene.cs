@@ -1,3 +1,4 @@
+using Dream.Client.CameraControl;
 using Dream.Client.Networking;
 using Dream.Client.Startup;
 using Dream.Rendering.Ui;
@@ -15,6 +16,7 @@ public sealed class MainMenuScene
     private readonly IReadOnlyList<MenuOptionRow> _optionRows;
     private readonly IReadOnlyList<MenuOptionRow> _cameraRows;
     private readonly MenuScreenState _screen = new();
+    private readonly CameraBindingEditor _keyBindings;
     // Why the last session ended, or a failed start; shown under the buttons until the player acts.
     private string? _notice;
     private bool _noticeIsError;
@@ -33,11 +35,13 @@ public sealed class MainMenuScene
         MultiplayerDefaults? multiplayer = null,
         Action<MultiplayerDefaults>? persistMultiplayer = null,
         IMenuClipboard? clipboard = null,
-        IReadOnlyList<MenuOptionRow>? cameraRows = null)
+        IReadOnlyList<MenuOptionRow>? cameraRows = null,
+        CameraBindingEditor? keyBindings = null)
     {
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _optionRows = optionRows ?? throw new ArgumentNullException(nameof(optionRows));
         _cameraRows = cameraRows ?? [];
+        _keyBindings = keyBindings ?? new CameraBindingEditor();
         _persistMultiplayer = persistMultiplayer;
         _clipboard = clipboard;
         _saved = multiplayer ?? new MultiplayerDefaults("127.0.0.1", RemoteClientOptions.DefaultPort, RemoteClientOptions.DefaultPort, "dream-client");
@@ -95,6 +99,14 @@ public sealed class MainMenuScene
                 }
 
                 return Handle(key == MenuKey.Escape ? MenuAction.Back : _form.HandleKey(key, modifiers, _clipboard));
+            case MenuScreen.KeyBindings when _keyBindings.Listening is not null:
+                // Esc only ends the listening; every other key belongs to the capture.
+                if (key == MenuKey.Escape)
+                {
+                    _keyBindings.Cancel();
+                }
+
+                return MenuAction.None;
             case MenuScreen.Options:
             case MenuScreen.Credits:
             case MenuScreen.KeyBindings:
@@ -156,6 +168,7 @@ public sealed class MainMenuScene
 
         if (_screen.Apply(action))
         {
+            _keyBindings.SyncScreen(_screen.Current == MenuScreen.KeyBindings);
             _launcher.Dismiss();
             _notice = null;
             _noticeIsError = false;
@@ -260,7 +273,7 @@ public sealed class MainMenuScene
             case MenuScreen.Options:
                 return OptionsPanel.Build(w, _optionRows, backdrop: true);
             case MenuScreen.KeyBindings:
-                return KeyBindingsPanel.Build(w, backdrop: true);
+                return KeyBindingsPanel.Build(w, backdrop: true, _keyBindings);
             case MenuScreen.Camera:
                 return CameraOptionsPanel.Build(w, _cameraRows, backdrop: true);
             case MenuScreen.Credits:

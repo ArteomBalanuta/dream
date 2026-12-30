@@ -57,7 +57,9 @@ public partial class PlayScene
             // Esc stays live so a stalled join can be left: it opens the pause menu while Loading, and
             // steps back / closes a pause menu that is already open.
             bool escapeDown = _windowFocused && keyboardState.IsKeyDown(Keys.Escape);
-            if (escapeDown && !_wasSettingsTogglePressed)
+            // Asked every frame: the claim ends on the first one with every key up.
+            bool menuHasKeys = MenuClaimsKeyboard?.Invoke(keyboardState.IsAnyKeyDown) == true;
+            if (escapeDown && !_wasSettingsTogglePressed && !menuHasKeys)
             {
                 PressEscape();
             }
@@ -285,8 +287,20 @@ public partial class PlayScene
         };
     }
 
+    // Set by the host: true while a pause-menu screen is capturing a key (and until that key is up again).
+    internal Func<bool, bool>? MenuClaimsKeyboard { get; set; }
+
     private void HandleGlobalInput(KeyboardState keyboardState)
     {
+        if (MenuClaimsKeyboard?.Invoke(keyboardState.IsAnyKeyDown) == true)
+        {
+            // Tracked as held, so nothing fires late once the capture lets go.
+            _wasSettingsTogglePressed = keyboardState.IsKeyDown(Keys.Escape);
+            _wasInventoryTogglePressed = keyboardState.IsKeyDown(Keys.V);
+            _wasAdminHudTogglePressed = keyboardState.IsKeyDown(Keys.F3);
+            return;
+        }
+
         bool settingsTogglePressed = keyboardState.IsKeyDown(Keys.Escape);
         if (settingsTogglePressed && !_wasSettingsTogglePressed)
         {

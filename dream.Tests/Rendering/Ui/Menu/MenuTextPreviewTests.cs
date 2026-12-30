@@ -182,7 +182,7 @@ public sealed class MenuTextPreviewTests
     public void Keys(int width, int height)
     {
         AssertPanelDrewText(
-            Render("menu-keys", width, height, w => KeyBindingsPanel.Build(w, backdrop: true)),
+            Render("menu-keys", width, height, w => KeyBindingsPanel.Build(w, backdrop: true, new Dream.Client.CameraControl.CameraBindingEditor())),
             "menu-keys",
             width,
             height);

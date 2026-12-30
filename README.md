@@ -55,6 +55,7 @@ Isometric click-to-move; `Esc` always backs out one layer (chat, then an open ve
 - `B` / `G`: Building / Combat mode.
 - `1` to `6`: the quickbar (skills Cleave, Bolt, Mend and the health and mana potions by default). Skills need Combat mode, except Mend.
 - `Q` / `R`: drink the first healing / mana potion in the bag. `E`: pick up the nearest item or talk to the nearest NPC.
+- Camera: `,` / `.` rotate left / right, hold the middle mouse button and drag to rotate freely (all three can be changed under Options -> Key Bindings); arrow keys or the screen edge pan; the mouse wheel zooms; `Home` recentres; `Y` switches between the following and the free camera.
 - `V`: inventory and character windows. `Enter`: chat. `Tab` (held): the online list. `Esc`: pause menu.
 - Developer keys, only where the server allows dev commands (`DREAM_DEV_COMMANDS=1`, or your own Single Player server): `0` noclip and `F` freeze. `F3` swaps the HUD when `admin_hud=1` or `DREAM_ADMIN_HUD=1` is set.
 

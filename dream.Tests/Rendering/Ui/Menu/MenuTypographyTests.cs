@@ -1,9 +1,12 @@
+using Dream.Client.CameraControl;
 using Dream.Assets;
 using Dream.Rendering.Ui;
 using Dream.Rendering.Ui.Menu;
 using Dream.Tests.Support;
 using OpenTK.Mathematics;
 using Xunit;
+using Keys = OpenTK.Windowing.GraphicsLibraryFramework.Keys;
+using MouseButton = OpenTK.Windowing.GraphicsLibraryFramework.MouseButton;
 
 namespace Dream.Tests.Rendering.Ui.Menu;
 
@@ -223,7 +226,7 @@ public sealed class MenuTypographyTests
     [MemberData(nameof(Sizes))]
     public void KeyBindings_EveryRowFitsItsTwoColumns(int width, int height)
     {
-        List<Line> lines = Draw(width, height, w => KeyBindingsPanel.Build(w, backdrop: true), out UiLayout layout);
+        List<Line> lines = Draw(width, height, w => KeyBindingsPanel.Build(w, backdrop: true, new CameraBindingEditor()), out UiLayout layout);
         float heightUnits = 50f + KeyBindingsPanel.Entries.Length * KeyBindingsPanel.RowHeightUnits + 12f + MenuWidgets.ButtonPitchUnits + 8f;
         float top = MathF.Max(6f, (MenuWidgets.DesignHeightUnits - heightUnits) * 0.5f);
         UiRect panel = _widgets.Centered(top, KeyBindingsPanel.PanelWidthUnits, heightUnits);
@@ -236,7 +239,7 @@ public sealed class MenuTypographyTests
 
         for (int i = 0; i < KeyBindingsPanel.Entries.Length; i++)
         {
-            UiRect row = _widgets.Inside(panel, 18f, 46f + i * KeyBindingsPanel.RowHeightUnits, KeyBindingsPanel.PanelWidthUnits - 36f, KeyBindingsPanel.RowHeightUnits);
+            UiRect row = _widgets.Inside(panel, 18f, 46f + i * KeyBindingsPanel.RowHeightUnits, KeyBindingsPanel.ColumnWidthUnits, KeyBindingsPanel.RowHeightUnits);
             float effectX = row.X + KeyBindingsPanel.EffectColumnUnits * layout.Scale;
             Line input = Find(lines, KeyBindingsPanel.Entries[i].Input);
             Line effect = Find(lines, KeyBindingsPanel.Entries[i].Effect);
@@ -246,6 +249,61 @@ public sealed class MenuTypographyTests
             Assert.True(input.Right <= effectX + 0.5f, $"{input.Text} runs into the effect column");
             Assert.True(effect.Right <= row.Right + 0.5f, $"{effect.Text} runs past the plate");
         }
+
+        // The camera column: the three rebindable rows with their default inputs, then the fixed ones.
+        List<(string Input, string Effect)> camera =
+        [
+            ("Comma (,)", "Rotate camera left"),
+            ("Period (.)", "Rotate camera right"),
+            ("Middle mouse", "Rotate camera (hold + drag)"),
+            .. KeyBindingsPanel.CameraEntries
+        ];
+        for (int i = 0; i < camera.Count; i++)
+        {
+            AssertCameraRow(lines, panel, layout, i + 1, camera[i].Input, camera[i].Effect);
+        }
+
+        Assert.True(heightUnits <= MenuWidgets.DesignHeightUnits);
+        Assert.True(panel.X >= 0f && panel.Right <= layout.ViewportWidth, "the two columns are wider than the window");
+        Assert.True(KeyBindingsPanel.CameraColumnXUnits >= 18f + KeyBindingsPanel.ColumnWidthUnits, "the columns overlap");
+        float resetY = 46f + (camera.Count + 3) * KeyBindingsPanel.RowHeightUnits;
+        UiRect reset = _widgets.Inside(panel, KeyBindingsPanel.CameraColumnXUnits + (KeyBindingsPanel.ColumnWidthUnits - MenuWidgets.ButtonWidthUnits) * 0.5f, resetY, MenuWidgets.ButtonWidthUnits, MenuWidgets.ButtonHeightUnits);
+        AssertInBox(Find(lines, KeyBindingsPanel.ResetLabel), reset, 0.92f, KeyBindingsPanel.ResetLabel);
+        Line hint = Find(lines, KeyBindingsPanel.IdleHint);
+        Assert.True(hint.Width <= KeyBindingsPanel.ColumnWidthUnits * layout.Scale + 0.5f, "the hint is wider than its column");
+    }
+
+    // Every refusal a capture can show fits the camera column, as do the listening texts.
+    [Theory]
+    [MemberData(nameof(Sizes))]
+    public void KeyBindings_ListeningAndRefusalTextsFitTheCameraColumn(int width, int height)
+    {
+        CameraBindingEditor editor = new();
+        foreach (CameraBinding refused in new[] { CameraBinding.Of(Keys.V), CameraBinding.Of(Keys.LeftAlt), CameraBinding.Of(Keys.Period), CameraBinding.Of(MouseButton.Right) })
+        {
+            editor.Begin(CameraBindingAction.RotateLeft);
+            editor.Press(refused);
+            string message = editor.Message!;
+            List<Line> lines = Draw(width, height, w => KeyBindingsPanel.Build(w, backdrop: true, editor), out UiLayout layout);
+
+            Line text = Find(lines, message);
+            Assert.True(text.Width <= KeyBindingsPanel.ColumnWidthUnits * layout.Scale + 0.5f, $"{message} is wider than its column");
+            Line listening = Find(lines, KeyBindingsPanel.ListeningLabel);
+            Assert.True(listening.Width <= KeyBindingsPanel.EffectColumnUnits * layout.Scale + 0.5f, "the listening label runs into the action");
+        }
+    }
+
+    private void AssertCameraRow(List<Line> lines, UiRect panel, UiLayout layout, int index, string inputText, string effectText)
+    {
+        UiRect row = _widgets.Inside(panel, KeyBindingsPanel.CameraColumnXUnits, 46f + index * KeyBindingsPanel.RowHeightUnits, KeyBindingsPanel.ColumnWidthUnits, KeyBindingsPanel.RowHeightUnits);
+        float effectX = row.X + KeyBindingsPanel.EffectColumnUnits * layout.Scale;
+        Line input = Find(lines, inputText);
+        Line effect = Find(lines, effectText);
+
+        Assert.True(input.Px <= row.H + 0.5f, $"{input.Text}: taller than its row");
+        Assert.True(effect.Px <= row.H + 0.5f, $"{effect.Text}: taller than its row");
+        Assert.True(input.Right <= effectX + 0.5f, $"{input.Text} runs into the effect column");
+        Assert.True(effect.Right <= row.Right + 0.5f, $"{effect.Text} runs past the plate");
     }
 
     [Theory]

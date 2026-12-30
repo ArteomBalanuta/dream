@@ -1,4 +1,5 @@
 using Dream.Application;
+using Dream.Client.CameraControl;
 using Dream.Client.Menu;
 using Dream.Configuration;
 using Dream.Assets;
@@ -7,6 +8,7 @@ using Dream.Rendering.Ui.Menu;
 using Dream.Tests.Rendering.Ui.Panels;
 using OpenTK.Mathematics;
 using Xunit;
+using Keys = OpenTK.Windowing.GraphicsLibraryFramework.Keys;
 
 namespace Dream.Tests.Rendering.Ui.Menu;
 
@@ -237,7 +239,7 @@ public sealed class MenuPanelTests
     [Fact]
     public void KeyBindings_ListEveryEntry()
     {
-        InventoryFakeCanvas canvas = Step(w => KeyBindingsPanel.Build(w, backdrop: false), out _);
+        InventoryFakeCanvas canvas = Step(w => KeyBindingsPanel.Build(w, backdrop: false, new CameraBindingEditor()), out _);
 
         foreach ((string input, string effect) in KeyBindingsPanel.Entries)
         {
@@ -245,6 +247,66 @@ public sealed class MenuPanelTests
             Assert.True(canvas.HasText(effect), effect);
         }
     }
+
+    // The panel is the same in both menus; backdrop is the title screen, without it the pause menu.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void KeyBindings_ClickingARotateRowListensWithoutBindingTheClick_AndBindsTheNextKey(bool backdrop)
+    {
+        CameraBindingEditor editor = new();
+        Func<MenuWidgets, MenuAction> build = w => KeyBindingsPanel.Build(w, backdrop, editor);
+        Step(build, out _);
+
+        foreach (CameraBindingAction action in Enum.GetValues<CameraBindingAction>())
+        {
+            CameraBinding before = editor.BindingFor(action);
+            Assert.Equal(MenuAction.None, Click(build, Centre(RotateRow(action))));
+            Assert.Equal(action, editor.Listening);
+            Assert.Equal(before, editor.BindingFor(action));
+            Assert.True(Step(build, out _).HasText(KeyBindingsPanel.ListeningLabel));
+
+            CameraBinding next = CameraBinding.Of((Keys)((int)Keys.I + (int)action));
+            Assert.True(editor.Press(next));
+            Assert.Equal(next, editor.BindingFor(action));
+            InventoryFakeCanvas canvas = Step(build, out _);
+            Assert.True(canvas.HasText(next.DisplayName));
+            Assert.False(canvas.HasText(KeyBindingsPanel.ListeningLabel));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void KeyBindings_ResetAndBackButtons(bool backdrop)
+    {
+        CameraBindingEditor editor = new();
+        Func<MenuWidgets, MenuAction> build = w => KeyBindingsPanel.Build(w, backdrop, editor);
+        Step(build, out _);
+        editor.Begin(CameraBindingAction.RotateLeft);
+        editor.Press(CameraBinding.Of(Keys.T));
+        UiRect panel = KeyBindingsPlate(out float heightUnits);
+        int rows = 1 + 3 + KeyBindingsPanel.CameraEntries.Length;
+        UiRect reset = _widgets.Inside(panel, KeyBindingsPanel.CameraColumnXUnits + (KeyBindingsPanel.ColumnWidthUnits - MenuWidgets.ButtonWidthUnits) * 0.5f, 46f + (rows + 2) * KeyBindingsPanel.RowHeightUnits, MenuWidgets.ButtonWidthUnits, MenuWidgets.ButtonHeightUnits);
+        UiRect back = _widgets.Inside(panel, (KeyBindingsPanel.PanelWidthUnits - MenuWidgets.ButtonWidthUnits) * 0.5f, heightUnits - MenuWidgets.ButtonHeightUnits - 10f, MenuWidgets.ButtonWidthUnits, MenuWidgets.ButtonHeightUnits);
+
+        Assert.Equal(MenuAction.None, Click(build, Centre(reset)));
+        Assert.Equal(CameraBinding.Of(Keys.Comma), editor.BindingFor(CameraBindingAction.RotateLeft));
+
+        editor.Begin(CameraBindingAction.RotateRight);
+        Assert.Equal(MenuAction.Back, Click(build, Centre(back)));
+        Assert.Null(editor.Listening);
+    }
+
+    private UiRect KeyBindingsPlate(out float heightUnits)
+    {
+        heightUnits = 50f + KeyBindingsPanel.Entries.Length * KeyBindingsPanel.RowHeightUnits + 12f + MenuWidgets.ButtonPitchUnits + 8f;
+        float top = MathF.Max(6f, (MenuWidgets.DesignHeightUnits - heightUnits) * 0.5f);
+        return _widgets.Centered(top, KeyBindingsPanel.PanelWidthUnits, heightUnits);
+    }
+
+    private UiRect RotateRow(CameraBindingAction action) =>
+        KeyBindingsPanel.CameraRow(_widgets, KeyBindingsPlate(out _), 1 + (int)action);
 
     private sealed class Probe
     {

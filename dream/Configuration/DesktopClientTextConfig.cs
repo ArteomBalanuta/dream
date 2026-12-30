@@ -111,6 +111,9 @@ public static class DesktopClientTextConfig
             $"camera_rotate_sensitivity={Format(config.TacticalCamera.RotateDegreesPerPixel)}",
             $"camera_snap_step={Format(config.TacticalCamera.RotateSnapStepDegrees)}",
             $"camera_snap_on_release={(config.TacticalCamera.SnapOnDragRelease ? 1 : 0)}",
+            $"camera_key_rotate_left={config.TacticalCamera.RotateLeftBinding.Serialize()}",
+            $"camera_key_rotate_right={config.TacticalCamera.RotateRightBinding.Serialize()}",
+            $"camera_key_rotate_drag={config.TacticalCamera.RotateDragBinding.Serialize()}",
             $"camera_zoom_step={Format(config.TacticalCamera.ZoomStepRatio)}",
             $"camera_invert_zoom={(config.TacticalCamera.InvertZoom ? 1 : 0)}",
             $"audio_enabled={(config.AudioEnabled ? 1 : 0)}",
@@ -296,6 +299,15 @@ public static class DesktopClientTextConfig
                 return true;
             case "camera_snap_step":
                 if (Number(out float step)) { config.TacticalCamera = camera with { RotateSnapStepDegrees = step }; }
+                return true;
+            case "camera_key_rotate_left":
+                config.TacticalCamera = camera with { RotateLeftBinding = CameraBinding.Parse(value) };
+                return true;
+            case "camera_key_rotate_right":
+                config.TacticalCamera = camera with { RotateRightBinding = CameraBinding.Parse(value) };
+                return true;
+            case "camera_key_rotate_drag":
+                config.TacticalCamera = camera with { RotateDragBinding = CameraBinding.Parse(value) };
                 return true;
             case "camera_zoom_step":
                 if (Number(out float zoom)) { config.TacticalCamera = camera with { ZoomStepRatio = zoom }; }

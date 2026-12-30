@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using Dream.Assets;
 using Dream.Client.Audio;
 using Dream.Client.Identity;
+using Dream.Client.CameraControl;
 using Dream.Client.Menu;
 using Dream.Client.Networking;
 using Dream.Client.Scenes;
@@ -314,7 +315,8 @@ public class Game : GameWindow
                 _desktopClientConfig.PlayerName),
             PersistMultiplayer,
             SystemClipboard,
-            _cameraRows);
+            _cameraRows,
+            KeyBindings);
         CursorState = WithMenuCursor(_mainMenu.DesiredCursorState);
         // After any ended play scene's teardown (which set None), so the title screen keeps its music.
         GameAudio.Current.SetMusic(MusicTrack.Menu);
@@ -479,6 +481,8 @@ public class Game : GameWindow
     protected override void OnUpdateFrame(FrameEventArgs args)
     {
         base.OnUpdateFrame(args);
+        // Before the scene polls the keys: a closed or left Key Bindings screen listens no more.
+        KeyBindings.SyncScreen(KeyBindingsShowing);
         if (_playScene == null)
         {
             UpdateFrontEnd();
@@ -602,6 +606,7 @@ public class Game : GameWindow
         // Esc inside a pause-menu sub-screen (Options, Key Bindings) goes back one screen instead of
         // closing the whole menu; on the pause root it closes the menu as before.
         _playScene.TryEscapeBack = () => _settings.PauseMenuVisible && _pauseScreen.Apply(MenuAction.Back);
+        _playScene.MenuClaimsKeyboard = KeyBindings.ClaimsKeyboard;
         // Ctrl+V into the chat line, which is also where /dev commands are typed. The same clipboard the
         // menu's text fields use, so there is one seam rather than two.
         _playScene.Clipboard = SystemClipboard;
@@ -941,7 +946,7 @@ public class Game : GameWindow
     private MenuAction BuildPauseScreen(MenuWidgets w) => _pauseScreen.Current switch
     {
         MenuScreen.Options => OptionsPanel.Build(w, _optionRows, backdrop: false),
-        MenuScreen.KeyBindings => KeyBindingsPanel.Build(w, backdrop: false),
+        MenuScreen.KeyBindings => KeyBindingsPanel.Build(w, backdrop: false, KeyBindings),
         MenuScreen.Camera => CameraOptionsPanel.Build(w, _cameraRows, backdrop: false),
         _ => PauseMenuPanel.Build(w, _settings.AdminHudAvailable)
     };
@@ -1019,6 +1024,18 @@ public class Game : GameWindow
     protected override void OnKeyDown(KeyboardKeyEventArgs e)
     {
         base.OnKeyDown(e);
+        // A listening Key Bindings row takes the key, so it toggles and navigates nothing.
+        KeyBindings.SyncScreen(KeyBindingsShowing);
+        if (KeyBindings.Listening is not null)
+        {
+            if (!e.IsRepeat)
+            {
+                KeyBindings.Press(CameraBinding.Of(e.Key));
+            }
+
+            return;
+        }
+
         if (WindowModeController.IsWindowModeToggle(e.Key, e.Modifiers, e.IsRepeat))
         {
             ToggleWindowMode();
@@ -1038,6 +1055,41 @@ public class Game : GameWindow
             Close();
         }
     }
+
+    // Presses only, so the click that starts listening (acted on at release) cannot bind itself. Left and
+    // right are refused with a message and still click the menu.
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseDown(e);
+        KeyBindings.SyncScreen(KeyBindingsShowing);
+        KeyBindings.Press(CameraBinding.Of(e.Button));
+    }
+
+    protected override void OnFocusedChanged(FocusedChangedEventArgs e)
+    {
+        base.OnFocusedChanged(e);
+        if (!e.IsFocused)
+        {
+            KeyBindings.Cancel();
+        }
+    }
+
+    // The capture state of the Key Bindings screen, shared by the title and pause menus. A new binding is
+    // live at once and saved.
+    private CameraBindingEditor? _keyBindingEditor;
+
+    private CameraBindingEditor KeyBindings => _keyBindingEditor ??= new CameraBindingEditor(
+        () => _settings.TacticalCamera,
+        next =>
+        {
+            _settings.SetTacticalCamera(next);
+            _desktopClientConfig.TacticalCamera = _settings.TacticalCamera;
+            PersistDesktopClientConfig();
+        });
+
+    private bool KeyBindingsShowing => _playScene != null
+        ? _settings.PauseMenuVisible && _pauseScreen.Current == MenuScreen.KeyBindings
+        : _mainMenu is { Screen: MenuScreen.KeyBindings, Launcher.IsBusy: false };
 
     // Editing keys repeat while held; the one-shot keys and the Ctrl shortcuts do not (a held Ctrl+V
     // would paste over and over). AltGr arrives as Ctrl+Alt on Windows, so Alt cancels the shortcuts. The shortcuts follow the key's position name, as most games do.

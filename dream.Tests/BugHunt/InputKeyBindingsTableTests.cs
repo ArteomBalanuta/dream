@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Dream.Tests.BugHunt;
 
-// BH-INPUT-5: the Key Bindings screen is the only binding reference the game has, and the bindings are
-// not configurable, so the table IS the contract. It named "Q / E" for the potions (E has been
+// BH-INPUT-5: the Key Bindings screen is the only binding reference the game has, and apart from the three
+// camera rotation rows (CameraBindingsTests) the bindings are not configurable, so the table IS the contract. It named "Q / E" for the potions (E has been
 // interact / pick up since the economy pass, and the mana potion is R) and "1 / 2" for the modes (the
 // quickbar took the digits; QuickbarInput.RemapModeKeys moved the modes onto B and G).
 //
@@ -74,11 +74,22 @@ public class InputKeyBindingsTableTests
     public void EveryRowIsNamedOnce_AndNothingIsBlank()
     {
         HashSet<string> seen = [];
-        foreach ((string Input, string Effect) row in KeyBindingsPanel.Entries)
+        foreach ((string Input, string Effect) row in KeyBindingsPanel.Entries.Concat(KeyBindingsPanel.CameraEntries))
         {
             Assert.False(string.IsNullOrWhiteSpace(row.Input));
             Assert.False(string.IsNullOrWhiteSpace(row.Effect));
             Assert.True(seen.Add(row.Input), $"{row.Input} is listed twice");
         }
+    }
+
+    [Fact]
+    public void TheFixedCameraControls_AreListed()
+    {
+        // CameraInputSampler reads the arrows, Home and Y; the wheel zooms.
+        (string Input, string Effect)[] rows = KeyBindingsPanel.CameraEntries;
+        Assert.Contains(rows, r => r.Input.Contains("Arrows", StringComparison.Ordinal) && r.Input.Contains("edge", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.Input == "Mouse wheel" && r.Effect == "Zoom");
+        Assert.Contains(rows, r => r.Input == Keys.Home.ToString() && r.Effect.Contains("Recentre", StringComparison.Ordinal));
+        Assert.Contains(rows, r => r.Input == Keys.Y.ToString() && r.Effect.Contains("follow", StringComparison.Ordinal));
     }
 }

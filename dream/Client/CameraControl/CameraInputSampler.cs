@@ -12,13 +12,13 @@ public sealed class CameraInputSampler
     internal readonly record struct RawInput(
         float MouseX,
         float ScrollY,
-        bool MiddleDown,
+        bool DragDown,
         bool Up,
         bool Down,
         bool Left,
         bool Right,
-        bool Comma,
-        bool Period,
+        bool RotateLeft,
+        bool RotateRight,
         bool Home,
         bool Y);
 
@@ -29,9 +29,9 @@ public sealed class CameraInputSampler
     private double _enteredAt = double.NegativeInfinity;
     private double _dwellStart = double.NaN;
     private bool _dragLatched;
-    private bool _prevMiddle;
+    private bool _prevDrag;
     private float _lastX;
-    private bool _prevComma, _prevPeriod, _prevHome, _prevY;
+    private bool _prevRotateLeft, _prevRotateRight, _prevHome, _prevY;
 
     private Vector2 _edgePan;
     private Vector2 _keyPan;
@@ -89,13 +89,13 @@ public sealed class CameraInputSampler
         RawInput raw = new(
             mouse.X,
             mouse.ScrollDelta.Y,
-            mouse.IsButtonDown(MouseButton.Middle),
+            _settings.RotateDragBinding.IsDown(keys, mouse),
             keys.IsKeyDown(Keys.Up),
             keys.IsKeyDown(Keys.Down),
             keys.IsKeyDown(Keys.Left),
             keys.IsKeyDown(Keys.Right),
-            keys.IsKeyDown(Keys.Comma),
-            keys.IsKeyDown(Keys.Period),
+            _settings.RotateLeftBinding.IsDown(keys, mouse),
+            _settings.RotateRightBinding.IsDown(keys, mouse),
             keys.IsKeyDown(Keys.Home),
             keys.IsKeyDown(Keys.Y));
         Collect(raw, clientSize, uiLayoutScale, pointer, gate, nowSeconds);
@@ -111,13 +111,15 @@ public sealed class CameraInputSampler
     {
         bool mouseOk = gate.Open && !gate.ScriptedPointer;
 
-        if (!mouseOk)
+        // A drag held on a key is also a key: an open chat line takes it.
+        bool dragOk = mouseOk && (_settings.RotateDragBinding.IsMouse || gate.KeysOpen);
+        if (!dragOk)
         {
             ReleaseDrag();
         }
         else
         {
-            if (raw.MiddleDown && !_prevMiddle && _focused && !pointer.OverHud)
+            if (raw.DragDown && !_prevDrag && _focused && !pointer.OverHud)
             {
                 _dragLatched = true;
                 _lastX = raw.MouseX;
@@ -125,7 +127,7 @@ public sealed class CameraInputSampler
 
             if (_dragLatched)
             {
-                if (raw.MiddleDown)
+                if (raw.DragDown)
                 {
                     _dragPixels += raw.MouseX - _lastX;
                 }
@@ -134,7 +136,22 @@ public sealed class CameraInputSampler
                     ReleaseDrag();
                 }
             }
+        }
 
+        // A step on a mouse button follows the pointer rules; one on a key follows the key gate.
+        bool mouseStepOk = mouseOk && _focused && !pointer.OverHud;
+        if (raw.RotateLeft && !_prevRotateLeft && (_settings.RotateLeftBinding.IsMouse ? mouseStepOk : gate.KeysOpen))
+        {
+            _rotateSteps--;
+        }
+
+        if (raw.RotateRight && !_prevRotateRight && (_settings.RotateRightBinding.IsMouse ? mouseStepOk : gate.KeysOpen))
+        {
+            _rotateSteps++;
+        }
+
+        if (mouseOk)
+        {
             if (_focused && !pointer.OverHud && raw.ScrollY != 0f)
             {
                 float notches = raw.ScrollY;
@@ -143,7 +160,7 @@ public sealed class CameraInputSampler
         }
 
         _lastX = raw.MouseX;
-        _prevMiddle = raw.MiddleDown;
+        _prevDrag = raw.DragDown;
 
         UpdateEdge(mouseOk, clientSize, uiLayoutScale, pointer, gate, nowSeconds);
 
@@ -158,16 +175,6 @@ public sealed class CameraInputSampler
             }
 
             _keyPan = pan;
-            if (raw.Comma && !_prevComma)
-            {
-                _rotateSteps--;
-            }
-
-            if (raw.Period && !_prevPeriod)
-            {
-                _rotateSteps++;
-            }
-
             _recentre |= raw.Home && !_prevHome;
             _toggleAnchor |= raw.Y && !_prevY;
         }
@@ -176,8 +183,8 @@ public sealed class CameraInputSampler
             _keyPan = Vector2.Zero;
         }
 
-        _prevComma = raw.Comma;
-        _prevPeriod = raw.Period;
+        _prevRotateLeft = raw.RotateLeft;
+        _prevRotateRight = raw.RotateRight;
         _prevHome = raw.Home;
         _prevY = raw.Y;
     }
