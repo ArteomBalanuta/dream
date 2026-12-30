@@ -316,7 +316,8 @@ Every ground item draws as a generated category model on a flat rarity ring, ins
   CullHeight box), gives each item a fixed yaw from a hash of its `ItemInstanceId`, and sorts by model so each model is
   one `BeginRender`. No allocation per frame once the list has grown.
 - `GroundDropRenderer` (`Render.Drops`, drawn in `DrawWorldEntities` after `Npcs.Draw`) uses the `"enemy"` program. Items
-  draw with `uActorTintOffset` zero; the ring pass then draws `rarity_ring` once per drop, scaled
+  draw with `uActorTintOffset` and `uActorRim` zero, except the one the world hover rests on (`HighlightItemId`), which
+  gets the villagers' lift and rim and is reset right after its draw; the ring pass then draws `rarity_ring` once per drop, scaled
   `clamp(Radius x scale / 0.42, 0.6, 1.3)`, with the tint offset of its rarity (Common none, Uncommon dim rose, Rare dim
   mint; ring albedo 0.22 x (1 + offset) stays <= 0.40). The uniform is reset to zero in a `finally`. A model that has not
   decoded is skipped that frame; one whose decode failed draws as the sack, logged once.

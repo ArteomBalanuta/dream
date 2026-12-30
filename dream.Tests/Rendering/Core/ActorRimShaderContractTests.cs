@@ -78,7 +78,7 @@ public sealed class ActorRimShaderContractTests
         int zero = source.IndexOf("ZeroTint(shader);", draw, StringComparison.Ordinal);
         Assert.True(draw > 0 && zero > draw);
         Assert.Contains("model.ActorRim = Vector4.Zero;", source.Substring(zero, 120));
-        string zeroTint = source.Substring(source.IndexOf("private static void ZeroTint", StringComparison.Ordinal), 600);
+        string zeroTint = source.Substring(source.IndexOf("static void ZeroTint", StringComparison.Ordinal), 600);
         Assert.Contains("shader.SetVector4(RimUniformName, Vector4.Zero);", zeroTint);
         Assert.Contains("maskProgram.SetVector4(RimUniformName, Vector4.Zero);", zeroTint);
     }
