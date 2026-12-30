@@ -26,7 +26,7 @@
       "type": "feet",
       "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
       "required": false,
-      "requiredFor": ["gait", "turn", "landing", "air", "step"],
+      "requiredFor": ["gait", "turn", "landing", "air", "step", "led legs"],
       "value": "per foot a list of [start, end] as fractions of the clip; end may pass 1"
     },
     "strike": {"type": "number", "for": ["swing"], "required": true, "unit": "seconds"},
@@ -38,8 +38,30 @@
       "values": ["both", "main"],
       "default": "both"
     },
-    "legs": {"type": "enum", "for": ["skill"], "required": false, "values": ["gait", "clip"], "default": "gait"},
+    "legs": {
+      "type": "enum",
+      "for": ["skill"],
+      "required": false,
+      "values": ["gait", "clip", "led"],
+      "default": "gait",
+      "value": "led = the clip owns pelvis and legs as with clip, a planted foot stays in the world and the next landing is led by the actor's velocity; until the foot solver does this, a reader may treat led like clip"
+    },
     "chainAt": {"type": "number", "for": ["swing"], "required": false, "unit": "seconds", "requiredFor": ["chained swing"]},
+    "settleAt": {
+      "type": "number",
+      "for": ["swing"],
+      "required": false,
+      "unit": "seconds",
+      "requiredFor": ["chained swing"],
+      "value": "the end of the follow-through"
+    },
+    "length": {
+      "type": "number",
+      "for": ["swing"],
+      "required": false,
+      "unit": "seconds",
+      "value": "the design length that sets the playback rate; absent means the length of the file"
+    },
     "chest": {"type": "enum", "for": ["swing", "skill", "hold"], "required": false, "values": ["rig"]},
     "fallback": {
       "type": "string",
@@ -81,7 +103,30 @@
   "jointRangeSums": [{"joints": ["spine1", "spine2"], "twist": 72, "bend": 60}],
   "blends": {
     "gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": true, "startPhase": 0},
-    "idle-to-gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0.17},
+    "idle-to-gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0.67},
+    "idle-to-gait-right": {
+      "seconds": 0.2,
+      "easing": "smoothstep",
+      "matchPhase": false,
+      "startPhase": 0.17,
+      "value": "travel to the right, -45 to -135 degrees from facing"
+    },
+    "gait-reversal": {
+      "seconds": 0.2,
+      "easing": "smoothstep",
+      "matchPhase": false,
+      "startPhase": 0,
+      "mirrorPhase": true,
+      "overDegrees": 100,
+      "value": "travel turns by more than overDegrees; new phase = (stance share of the running gait - old phase) modulo 1"
+    },
+    "landing-run": {
+      "seconds": 0.12,
+      "easing": "smoothstep",
+      "matchPhase": false,
+      "startPhase": 0.02,
+      "value": "landing while moving, together with the additive clip jump-land-run"
+    },
     "gait-to-idle": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "takeoff": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "fall": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
