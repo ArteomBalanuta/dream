@@ -5,6 +5,7 @@ using Dream.Application;
 using Dream.Client.Input;
 using Dream.Client.Presentation;
 using Dream.Multiplayer.Protocol;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Models;
 using Dream.Rendering.Ui;
@@ -163,6 +164,7 @@ public partial class PlayScene
     private const int CaptureVendorWaitFrames = 60;
 
     private readonly HudCaptureScript? _hudCapture = HudCaptureScript.FromEnvironment();
+    private readonly GearPreview _gearPreview = new();
     private int _hudCaptureFrames;
     private int _hudCaptureStep;
     private int _hudCaptureSettle;

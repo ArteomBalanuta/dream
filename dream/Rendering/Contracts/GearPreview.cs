@@ -12,22 +12,50 @@ public readonly record struct PreviewMoment(PreviewAction Action, float Seconds,
 // reading allocates nothing. Nothing survives the scene.
 public sealed class GearPreview
 {
-    public bool HasGear => throw new NotImplementedException();                      // false: draw what is really equipped
+    private const float MaxSeconds = 10f;
 
-    public PlayerEquipmentVisuals Gear => throw new NotImplementedException();
+    private PlayerEquipmentVisuals _gear;
 
-    public HeldLightKind HeldLight => throw new NotImplementedException();           // the light of the drawn item, from the shipped content
+    public bool HasGear { get; private set; }                      // false: draw what is really equipped
 
-    public PreviewMoment Moment => throw new NotImplementedException();              // Action None: the actor moves as usual
+    public PlayerEquipmentVisuals Gear => _gear;
 
-    public uint MomentSerial => throw new NotImplementedException();                 // grows with every ShowMoment and ClearMoment
+    public HeldLightKind HeldLight { get; private set; }           // the light of the drawn item, from the shipped content
 
-    public void ShowGear(in PlayerEquipmentVisuals gear, HeldLightKind light) => throw new NotImplementedException();
+    public PreviewMoment Moment { get; private set; }              // Action None: the actor moves as usual
 
-    public void ClearGear() => throw new NotImplementedException();
+    public uint MomentSerial { get; private set; }                 // grows with every ShowMoment and ClearMoment
+
+    public void ShowGear(in PlayerEquipmentVisuals gear, HeldLightKind light)
+    {
+        _gear = gear;
+        HeldLight = light;
+        HasGear = true;
+    }
+
+    public void ClearGear()
+    {
+        _gear = default;
+        HeldLight = HeldLightKind.None;
+        HasGear = false;
+    }
 
     // 0..10 s, else ArgumentOutOfRangeException and nothing changes.
-    public void ShowMoment(PreviewAction action, float seconds, string? skillKey = null) => throw new NotImplementedException();
+    public void ShowMoment(PreviewAction action, float seconds, string? skillKey = null)
+    {
+        // Written so that NaN, which compares false with everything, is refused too.
+        if (!(seconds >= 0f && seconds <= MaxSeconds))
+        {
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "A preview moment is 0 to 10 seconds.");
+        }
 
-    public void ClearMoment() => throw new NotImplementedException();
+        Moment = new PreviewMoment(action, seconds, action == PreviewAction.Skill ? skillKey : null);
+        MomentSerial++;
+    }
+
+    public void ClearMoment()
+    {
+        Moment = default;
+        MomentSerial++;
+    }
 }
