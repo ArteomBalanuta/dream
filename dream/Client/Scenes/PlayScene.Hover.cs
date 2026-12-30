@@ -179,6 +179,13 @@ public partial class PlayScene
         return true;
     }
 
+    // The live enemy of the click-to-attack goal.
+    private bool TryGetTargetedEnemy(out EnemyActor enemy)
+    {
+        enemy = null!;
+        return false;
+    }
+
     private static HoverTargetId ToHoverTarget(HudLabelClick click) => click.Kind switch
     {
         HudLabelClickKind.PickUpGround => new HoverTargetId(HoverKind.GroundItem, click.Id),
