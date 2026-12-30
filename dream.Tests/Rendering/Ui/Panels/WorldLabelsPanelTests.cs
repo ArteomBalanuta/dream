@@ -1,6 +1,12 @@
+using Dream.Client.Hover;
+using Dream.Client.Replication;
+using Dream.Client.Scenes;
+using Dream.Multiplayer.Protocol;
+using Dream.Rendering.Actors;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Ui;
 using Dream.Rendering.Ui.Panels;
+using Dream.Simulation.Inventory;
 using Dream.Tests.Support;
 using OpenTK.Mathematics;
 using Xunit;
@@ -374,6 +380,85 @@ public class WorldLabelsPanelTests
 
         Assert.Equal(0L, bytes);
         Assert.True(c.Count > 10);
+    }
+
+    // The hint follows the hovered item. A label must not move when it gets the hint, or it leaves the
+    // pointer, loses the hint, drops back and repeats, and a press and release rarely both find it.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void AHoveredLootLabel_StaysUnderThePointerWhenItGetsTheHint_AndTakesTheClick(int pressDelay)
+    {
+        ClientGroundItemCache ground = new();
+        GroundItemSnapshot At(long id, float x) => new(id, "tool.torch", ItemRarity.Common, new Vector3(x, 0f, 0f), 0, 0);
+        ground.Apply(new ServerGroundItems(true, [At(1, 0.5f), At(2, 1f), At(3, 1.5f)], []));
+        ClientNpcCache npcs = new();
+        UiLayout l = Layout();
+        // Item 1 is far off; 2 and 3 are side by side, not touching while neither has the hint.
+        float apart = (5 * CharWidth()) + 30f;
+        Vector2 Screen(long id) => id == 1 ? new(300f, 300f) : new(id == 2 ? 900f : 900f + apart, 500f);
+        UiInputRouter input = new();
+        StatusBarPickActions picks = new();
+        HudView v = new();
+
+        StatusBarRecordingCanvas Frame(UiPointer pointer)
+        {
+            HudLabelClick last = v.HoveredLabel;
+            HoverTargetId hovered = last.Kind == HudLabelClickKind.PickUpGround ? new(HoverKind.GroundItem, last.Id) : HoverTargetId.None;
+            HoverTargetId target = PlayScene.ChooseInteractTarget(hovered, npcs, ground, Vector3.Zero, 1, 10);
+            List<WorldEntityLabel> found = [];
+            WorldEntityRenderer.CollectLabels(ground, npcs, Vector3.Zero, 1, 10, target, found);
+            v.Labels = found.Select(x => new HudWorldLabel(Screen(x.Click.Id), x.Name, x.Sub, x.Click, x.Tier, x.Dim)).ToArray();
+            input.BeginFrame(pointer);
+            StatusBarRecordingCanvas c = new(StatusBarTestData.Table) { TextScale = l.TextScale };
+            WorldLabelsPanel.Build(c, input, v, l, picks);
+            input.EndFrame();
+            return c;
+        }
+
+        // Items are listed nearest first, so the last name drawn is item 3's.
+        Vector2 drawn = Frame(new UiPointer(new Vector2(-1000f, -1000f), false, false, true)).Texts.Last(t => t.Text == "Torch").TextPos;
+        Vector2 over = drawn + new Vector2(2.5f * CharWidth(), 5f);
+        int press = 20 + pressDelay;
+        for (int f = 0; f < 40; f++)
+        {
+            StatusBarRecordingCanvas c = Frame(new UiPointer(over, f >= press && f < press + 6, false, true));
+
+            float y = c.Texts.Last(t => t.Text == "Torch").TextPos.Y;
+            Assert.True(y == drawn.Y, $"frame {f}: the label moved from y={drawn.Y} to y={y}");
+            // The router names the hovered widget one frame late, and the hint follows one frame after that.
+            Assert.True(f == 0 || v.HoveredLabel.Id == 3, $"frame {f}: the label is not hovered");
+            if (f > 1)
+            {
+                Assert.Equal(y, c.Texts.Last(t => t.Text == WorldEntityRenderer.PickUpHint).TextPos.Y);
+            }
+        }
+
+        Assert.Equal(3L, Assert.Single(picks.Pickups));
+    }
+
+    // The room kept for the hint is not drawn: the plate is as wide as the text on it.
+    [Fact]
+    public void ALootLabelWithoutTheHint_HasAPlateNoWiderThanItsName()
+    {
+        StatusBarRecordingCanvas c = RunLive(ViewWith(new HudWorldLabel(new Vector2(500f, 300f), "Torch", "", Item)));
+
+        UiRect plate = c.Calls.First(x => x.Kind == StatusBarCallKind.Solid).Rect;
+        Assert.Equal((5 * CharWidth()) + (4f * Hair()), plate.W, 0.01f);
+        Assert.Equal(500f, plate.X + (plate.W * 0.5f), 0.01f);
+    }
+
+    [Fact]
+    public void ClaimedLootLabelsSideBySide_KeepTheirPlace()
+    {
+        float apart = ("Torch Claimed".Length * CharWidth()) + 30f;
+        StatusBarRecordingCanvas c = RunLive(ViewWith(
+            new HudWorldLabel(new Vector2(500f, 300f), "Torch", "Claimed", Item, Dim: true),
+            new HudWorldLabel(new Vector2(500f + apart, 300f), "Rope", "Claimed", new HudLabelClick(HudLabelClickKind.PickUpGround, 8), Dim: true)));
+
+        Assert.Equal(300f, c.Texts.Last(t => t.Text == "Rope").TextPos.Y);
     }
 
     private sealed class StatusBarPickActions : IHudActions
