@@ -27,4 +27,5 @@ public readonly record struct FloatingCombatTextRenderState(
     long SpawnOrder = 0,
     int TargetId = 0,
     float SizeFactor = 1f,
-    Vector2 ScreenAnchor = default);
+    Vector2 ScreenAnchor = default,
+    float FigurePixels = 0f);    // the player's figure on screen at this number; 0: not projected

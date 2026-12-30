@@ -21,6 +21,7 @@ public static class FloatingCombatTextMotion
     public const float ClassicReferenceMotionSpeed = 0.6f;
     public const float ClassicRiseExponent = 2.2f;
     public const float ClassicRiseBodies = 3.4f;
+    public const float ClassicReferenceFigurePixels = 98f;       // at 1080 lines, default camera
     public const float ClassicReferenceHeight = 1080f;
     public const float ClassicReferenceSizeMultiplier = 2.35f;
     public const float ClassicSpawnFillPixels = 68f;
@@ -43,7 +44,7 @@ public static class FloatingCombatTextMotion
     }
 
     // Rise in pixels at 1080p tall and size factor 1: ease-out over the whole lifetime.
-    public static float ClassicRisePixels(float ageSeconds)
+    public static float ClassicRisePixels(float ageSeconds, float figurePixels = ClassicReferenceFigurePixels)
     {
         float t = Math.Clamp(ageSeconds / ClassicLifetime, 0f, 1f);
         return ClassicRiseBodies * ClassicBodyPixels * (1f - MathF.Pow(1f - t, ClassicRiseExponent));
