@@ -352,21 +352,16 @@ public partial class Render
     {
         _classicCombatText.Clear();
         combatFeedback.CollectRenderStates(_floatingCombatTextStates, tuning);
+        Matrix4 view = camera.GetViewMatrix();
+        Vector2i viewport = GetSafeViewportSize(_currentSize);
         for (int i = 0; i < _floatingCombatTextStates.Count; i++)
         {
-            // The anchor alone: the sprite panel adds its own rise and jitter in pixels, so the ImGui
-            // path offsets stay out. A state that cannot be projected is dropped.
-            FloatingCombatTextRenderState state = _floatingCombatTextStates[i];
-            bool projected = TryProjectWorldToScreen(camera, state.WorldAnchor, out System.Numerics.Vector2 screen);
-            if (IncomingNumberAnchor.UsesScreenAnchor(state.Kind, viewMode, projected))
+            // The anchor alone: the sprite panel adds its own rise and lanes in pixels, so the ImGui
+            // path offsets stay out. A number that cannot be shown this frame is dropped.
+            if (CombatTextProjection.TryProject(
+                _floatingCombatTextStates[i], view, _projection, viewport, viewMode, out FloatingCombatTextRenderState projected))
             {
-                // The local player's own number in first person: its anchor is at the camera.
-                Vector2i viewport = GetSafeViewportSize(_currentSize);
-                _classicCombatText.Add(state with { ScreenAnchor = IncomingNumberAnchor.ScreenAnchor(viewport.X, viewport.Y) });
-            }
-            else if (projected)
-            {
-                _classicCombatText.Add(state with { ScreenAnchor = new Vector2(screen.X, screen.Y) });
+                _classicCombatText.Add(projected);
             }
         }
     }

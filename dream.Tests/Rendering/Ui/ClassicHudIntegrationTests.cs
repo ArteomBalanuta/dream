@@ -323,9 +323,10 @@ public sealed class ClassicHudIntegrationTests : IDisposable
         int end = source.IndexOf("private void ProjectClassicLabels", StringComparison.Ordinal);
         string body = source[start..end];
 
-        Assert.Contains("TryProjectWorldToScreen(camera, state.WorldAnchor,", body);
-        Assert.Contains("ScreenAnchor =", body);
-        Assert.Contains("UsesScreenAnchor(state.Kind, viewMode, projected)", body);
+        Assert.Contains("Matrix4 view = camera.GetViewMatrix();", body);
+        Assert.Contains("CombatTextProjection.TryProject(", body);
+        Assert.Contains("_floatingCombatTextStates[i], view, _projection, viewport, viewMode,", body);
+        Assert.Contains("_classicCombatText.Add(projected);", body);
         Assert.DoesNotContain("HorizontalOffset", body);
         Assert.DoesNotContain("VerticalOffset", body);
         Assert.DoesNotContain("DepthOffset", body);
