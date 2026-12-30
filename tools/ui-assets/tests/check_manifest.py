@@ -1,6 +1,9 @@
 """Independent manifest check: parses the Manifest tables in 07-asset-plan.md itself
 (not the generators), expands the shorthand, and compares with the committed atlases.
 
+Some sprites shipped before the plan listed them. Those are added here when the document lacks them, so a document with
+and one without their rows are both accepted, each with the art of its own commit.
+
 Exits nonzero on missing sprites, wrong sizes or extra sprites.
 """
 import json
@@ -15,6 +18,14 @@ PLAN = next((p / _REL for p in [ROOT, *ROOT.parents] if (p / _REL).exists()), RO
 UI = ROOT / "dream" / "ui"
 SUFFIX = {"n": "normal", "h": "hover", "p": "pressed", "d": "disabled"}
 SIZE_RE = re.compile(r"(\d+)x(\d+)")
+# atlas -> {sprite: (w_px, h_px)}; the document wins where it has a row of its own
+UNLISTED = {
+    "window": {"cell.overlay.ember": (80, 80), "shop.cell.empty": (80, 80), "shop.cell.occupied": (80, 80),
+               "shop.frame.cold": (64, 64), "shop.frame.ember": (64, 64)},
+    "items": {"skill.cleave": (128, 128)},
+}
+# the quickbar icons that came with their rows in the plan: a document lists both or neither
+SKILL_ICONS = ("skill.bolt", "skill.mend")
 
 
 def split_groups(cell: str) -> list[str]:
@@ -88,9 +99,8 @@ def parse_cell_names(cell: str):
     return res
 
 
-def parse_plan() -> dict[str, dict[str, tuple[int, int]]]:
-    """atlas key -> {sprite: (w_px, h_px)}"""
-    text = PLAN.read_text(encoding="utf-8")
+def parse_plan(text: str) -> tuple[dict[str, dict[str, tuple[int, int]]], dict[str, tuple[int, int]]]:
+    """(atlas key -> {sprite: (w_px, h_px)}, the cursors)"""
     expected: dict[str, dict[str, tuple[int, int]]] = {"window": {}, "hud": {}, "items": {}}
     section = None
     for line in text.splitlines():
@@ -124,6 +134,9 @@ def parse_plan() -> dict[str, dict[str, tuple[int, int]]]:
             for n in re.findall(r"`([^`]+)`", cells[2]):
                 expected["items"][n] = (w * 4, h * 4)
     expected["items"]["fx.aura.blob"] = (120, 120)
+    for atlas, sprites in UNLISTED.items():
+        for name, size in sprites.items():
+            expected[atlas].setdefault(name, size)
     # cursors: prose line in section B, 'cursor.pointer .pressed .grab .attack .forbid', 32x32 u
     m = re.search(r"`(cursor\.\w+)((?: \.\w+)+)`, (\d+)x(\d+) u", text)
     names = [m.group(1)] + [f"cursor{p}" for p in m.group(2).split()]
@@ -136,22 +149,17 @@ def load(path: Path):
     return {k: (v["w"], v["h"]) for k, v in doc["sprites"].items()}
 
 
-def main() -> int:
-    expected, cursors = parse_plan()
-    errs: list[str] = []
-    actual_sets = {
-        "window": load(UI / "window" / "window.json"),
-        "hud": load(UI / "hud" / "hud.json"),
-        "items": load(UI / "items" / "items.json"),
-        "cursors": load(UI / "hud" / "cursors.json"),
-    }
-    expected["cursors"] = cursors
-    # sanity on the parser itself: counts the plan implies
-    for key, n in (("window", 54), ("hud", 95), ("items", 75), ("cursors", 8)):
-        if len(expected[key]) != n:
-            errs.append(f"parser produced {len(expected[key])} {key} sprites, hand count is {n}")
+def count_errors(expected: dict) -> list[str]:
+    """Sanity on the parser itself: counts the plan implies."""
+    hud = 95 + (len(SKILL_ICONS) if any(n in expected["hud"] for n in SKILL_ICONS) else 0)
+    return [f"parser produced {len(expected[key])} {key} sprites, hand count is {n}"
+            for key, n in (("window", 59), ("hud", hud), ("items", 76), ("cursors", 8)) if len(expected[key]) != n]
+
+
+def atlas_errors(expected: dict, actual: dict) -> list[str]:
+    errs = []
     for key, exp in expected.items():
-        act = actual_sets[key]
+        act = actual[key]
         for name, size in sorted(exp.items()):
             if name not in act:
                 errs.append(f"{key}: missing {name}")
@@ -159,6 +167,49 @@ def main() -> int:
                 errs.append(f"{key}: {name} is {act[name]} px, plan says {size}")
         for name in sorted(set(act) - set(exp)):
             errs.append(f"{key}: extra sprite {name}")
+    return errs
+
+
+def probe_errors() -> list[str]:
+    """Made-up documents and art: both forms of the plan parse to the same sprites, and wrong art fails."""
+    bare = ("### A. window\n| `cell.empty` | 20x20 |\n### B. hud\n| `skill.bracket` | 32x36 |\n"
+            "`cursor.pointer .pressed`, 32x32 u\n### C. items\n| 1x1 | 32x32 | `item.potion.health` |\n")
+    listed = (bare.replace("### B. hud\n", "| `cell.overlay.ember` | 20x20 |\n"
+                                          "| `shop.cell.empty` `shop.cell.occupied` | 20x20 |\n"
+                                          "| `shop.frame.cold` `shop.frame.ember` | 16x16 |\n"
+                                          "### B. hud\n| `skill.bolt` `skill.mend` | 32x32 |\n")
+              .replace("`item.potion.health`", "`item.potion.health` `skill.cleave`"))
+    (without, cursors), (with_rows, _) = parse_plan(bare), parse_plan(listed)
+    out = []
+    for key in ("window", "items"):
+        if without[key] != with_rows[key]:
+            out.append(f"probe: the two forms of the plan give different {key} sprites")
+    if set(with_rows["hud"]) - set(without["hud"]) != set(SKILL_ICONS):
+        out.append("probe: the rows of the skill icons do not reach the hud sprites")
+    expected = {**with_rows, "cursors": cursors}
+    if atlas_errors(expected, expected):
+        out.append("probe: art that matches the plan fails")
+    hud = expected["hud"]
+    for art, message in (({k: v for k, v in hud.items() if k != "skill.bolt"}, "hud: missing skill.bolt"),
+                         ({**hud, "skill.mend": (1, 1)}, "hud: skill.mend is (1, 1) px"),
+                         ({**hud, "skill.unknown": (128, 128)}, "hud: extra sprite skill.unknown")):
+        if not any(e.startswith(message) for e in atlas_errors(expected, {**expected, "hud": art})):
+            out.append(f"probe: no failure {message!r}")
+    return out
+
+
+def main() -> int:
+    expected, cursors = parse_plan(PLAN.read_text(encoding="utf-8"))
+    errs: list[str] = probe_errors()
+    actual_sets = {
+        "window": load(UI / "window" / "window.json"),
+        "hud": load(UI / "hud" / "hud.json"),
+        "items": load(UI / "items" / "items.json"),
+        "cursors": load(UI / "hud" / "cursors.json"),
+    }
+    expected["cursors"] = cursors
+    errs += count_errors(expected)
+    errs += atlas_errors(expected, actual_sets)
 
     # combat text: texel cells and x4 sizes
     d1 = load(UI / "fx" / "dmg_digits.json")
