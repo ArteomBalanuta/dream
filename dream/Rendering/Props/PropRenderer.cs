@@ -38,7 +38,7 @@ public sealed class PropRenderer
 
     public PropIndex Index => _index;
 
-    public ContactShades ContactShades => throw new NotImplementedException();
+    public ContactShades ContactShades { get; } = new();
 
     // Props the last Draw submitted (tests and diagnostics).
     public int LastDrawnCount { get; private set; }

@@ -16,19 +16,52 @@ public sealed class ContactShades
     public const float MaxRadius = 3f;
     public const float MaxStrength = 0.6f;
 
+    private readonly ContactShade[] _shades = new ContactShade[Capacity];
+
     // 0..Capacity
-    public int Count => throw new NotImplementedException();
+    public int Count { get; private set; }
 
     // Refused since Clear because the list was full.
-    public int Dropped => throw new NotImplementedException();
+    public int Dropped { get; private set; }
 
     // ArgumentOutOfRangeException outside 0..Count-1.
-    public ref readonly ContactShade this[int index] => throw new NotImplementedException();
+    public ref readonly ContactShade this[int index]
+    {
+        get
+        {
+            // Against Count, not the array: what lies behind it is left over from before a Clear.
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+            return ref _shades[index];
+        }
+    }
 
     // Count = 0, Dropped = 0
-    public void Clear() => throw new NotImplementedException();
+    public void Clear()
+    {
+        Count = 0;
+        Dropped = 0;
+    }
 
     // False, and nothing stored, if a value is not finite, if radius or strength is at or below 0, or if the list is
     // full (only then Dropped rises). Radius is clamped to MinRadius..MaxRadius and strength to MaxStrength.
-    public bool Add(Vector3 center, float radius, float strength) => throw new NotImplementedException();
+    public bool Add(Vector3 center, float radius, float strength)
+    {
+        // Bad values go first, so that they never count as dropped.
+        if (!float.IsFinite(center.X) || !float.IsFinite(center.Y) || !float.IsFinite(center.Z)
+            || !float.IsFinite(radius) || !float.IsFinite(strength)
+            || radius <= 0f || strength <= 0f)
+        {
+            return false;
+        }
+
+        if (Count == Capacity)
+        {
+            Dropped++;
+            return false;
+        }
+
+        _shades[Count++] = new ContactShade(center, Math.Clamp(radius, MinRadius, MaxRadius), Math.Min(strength, MaxStrength));
+        return true;
+    }
 }
