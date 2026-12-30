@@ -9,6 +9,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from types import ModuleType
 
 sys.path[0] = str(Path(__file__).resolve().parents[1])     # replaced, so that `import artkit` never finds contracts/
 
@@ -223,6 +224,40 @@ def unmirrored(value: dict) -> list[str]:
     return found
 
 
+def figure_tables(rig: dict, built: dict) -> list[str]:
+    """The figure family hands this form to ArtKit as its table. Stand-ins take ArtKit's place, so that this holds
+    before ArtKit exists and after it."""
+    from figure import _family
+
+    found = []
+    if _family.assets() != []:
+        found.append(f"figure: assets {_family.assets()} for []")
+    held_artkit, real_content = sys.modules.get("artkit"), form.content
+    try:
+        sys.modules["artkit"] = ModuleType("artkit")
+        try:
+            _family.tables()
+            found.append("figure: tables() answers without ArtKit")
+        except NotImplementedError as error:
+            if not str(error).startswith("artkit: "):
+                found.append(f"figure: tables() raises {error} without ArtKit's name")
+
+        stand_in = sys.modules["artkit"]
+        stand_in.contract = lambda name: rig if name == "human_rig" else None
+        stand_in.json_bytes = lambda value: json.dumps(value, sort_keys=True).encode()
+        form.content = lambda given: built if given is rig else None
+        tables = _family.tables()
+        if [tuple(table) for table in tables] != [("body_form", json.dumps(built, sort_keys=True).encode())]:
+            found.append(f"figure: tables() is not the body form: {[table.name for table in tables]}")
+    finally:
+        form.content = real_content
+        if held_artkit is None:
+            del sys.modules["artkit"]
+        else:
+            sys.modules["artkit"] = held_artkit
+    return found
+
+
 def main() -> int:
     rig = json.loads((HERE / "human_rig.json").read_text(encoding="utf-8"))
     built = form.content(rig)
@@ -243,6 +278,7 @@ def main() -> int:
     if not unmirrored(lopsided):
         problems.append("a ring that differs between left and right is not noticed")
     problems += unmirrored(held)
+    problems += figure_tables(rig, built)
     field = sculpt.body(rig)
     report, failures = measure(held, field, body_points(field))
     for line in report:

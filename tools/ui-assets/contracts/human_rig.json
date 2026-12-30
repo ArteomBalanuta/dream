@@ -65,11 +65,11 @@
     {"joint": "elbow-half-l", "follows": "forearm-l"},
     {"joint": "hip-half-l", "follows": "thigh-l"},
     {"joint": "knee-half-l", "follows": "shin-l"},
-    {"joint": "wrist-half-l", "follows": "hand-l"},
     {"joint": "shoulder-half-r", "follows": "upperarm-r"},
     {"joint": "elbow-half-r", "follows": "forearm-r"},
     {"joint": "hip-half-r", "follows": "thigh-r"},
     {"joint": "knee-half-r", "follows": "shin-r"},
+    {"joint": "wrist-half-l", "follows": "hand-l"},
     {"joint": "wrist-half-r", "follows": "hand-r"}
   ],
   "chains": [
@@ -87,8 +87,8 @@
     {"joint": "spine2", "a": [0, 1.6, 0], "b": [0, 1.98, 0], "radius": 0.22},
     {"joint": "pelvis", "a": [-0.08, 1.3, 0], "b": [0.08, 1.3, 0], "radius": 0.18},
     {"joint": "thigh-l", "a": [0.125, 1.3, 0], "b": [0.142, 0.735, 0.012], "radius": 0.14},
-    {"joint": "shin-l", "a": [0.142, 0.735, 0.012], "b": [0.155, 0.165, -0.03], "radius": 0.14},
     {"joint": "thigh-r", "a": [-0.125, 1.3, 0], "b": [-0.142, 0.735, 0.012], "radius": 0.14},
+    {"joint": "shin-l", "a": [0.142, 0.735, 0.012], "b": [0.155, 0.165, -0.03], "radius": 0.14},
     {"joint": "shin-r", "a": [-0.142, 0.735, 0.012], "b": [-0.155, 0.165, -0.03], "radius": 0.14}
   ],
   "sockets": [
