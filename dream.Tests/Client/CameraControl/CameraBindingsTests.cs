@@ -111,7 +111,7 @@ public sealed class CameraBindingsTests
         Keys.Space, Keys.LeftShift, Keys.RightShift, Keys.LeftControl, Keys.RightControl, Keys.LeftAlt, Keys.RightAlt,
         Keys.Enter, Keys.KeyPadEnter, Keys.Tab, Keys.F3, Keys.F11, Keys.F, Keys.Home, Keys.Y,
         Keys.Up, Keys.Down, Keys.Left, Keys.Right, Keys.B, Keys.G, Keys.Q, Keys.R, Keys.E, Keys.V, Keys.Z,
-        Keys.LeftSuper, Keys.Unknown
+        Keys.LeftSuper, Keys.PrintScreen, Keys.Unknown
     };
 
     [Theory]

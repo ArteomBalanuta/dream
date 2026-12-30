@@ -80,7 +80,8 @@ public readonly record struct CameraBinding(Keys Key, MouseButton? Mouse)
             Keys.E => "Interact / pick up",
             Keys.V => "Inventory and character",
             Keys.Z => "Walk",
-            Keys.LeftSuper or Keys.RightSuper or Keys.Menu => "the system",
+            // Windows reports Print Screen only as it comes up, so a polled binding on it would never fire.
+            Keys.LeftSuper or Keys.RightSuper or Keys.Menu or Keys.PrintScreen => "the system",
             _ => null
         };
     }
