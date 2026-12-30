@@ -249,6 +249,17 @@ REFUSED = [
     ("figure/_family.py", "import importlib\nload = importlib.import_module\n", "handed on"),
     ("equipment/plate.py", 'import importlib.util\nimportlib.util.spec_from_file_location("a", p)\n', "by path"),
     ("contracts/_forward.py", "from importlib.util import spec_from_file_location\n", "by path"),
+    ("equipment/plate.py", "from importlib.machinery import SourceFileLoader\n", "by path"),
+    ("figure/form.py", "from importlib.machinery import SourcelessFileLoader as Loader\n", "by path"),
+    ("contracts/_forward.py", "from importlib import machinery\nmachinery.ExtensionFileLoader(n, p)\n", "by path"),
+    ("equipment/plate.py", 'import importlib.machinery\nimportlib.machinery.SourceFileLoader("a", p)\n', "by path"),
+    ("equipment/plate.py", 'import numpy as np\nnp.load("a.npy")\n', "reads "),
+    ("figure/form.py", 'import numpy\nnumpy.fromfile("a.bin")\n', "reads "),
+    ("clips/play.py", "import numpy as np\nnp.loadtxt(path)\n", "reads "),
+    ("artkit/mesh.py", "import numpy as np\nnp.genfromtxt(path)\n", "reads "),
+    ("contracts/artkit.py", "import numpy as n\nn.memmap(path)\n", "reads "),
+    ("equipment/plate.py", "from numpy import load\n", "reads "),
+    ("equipment/plate.py", "import numpy as np\nread = np.load\n", "reads "),
     ("equipment/plate.py", 'open("a.json")\n', "reads "),
     ("equipment/_family.py", "path.read_text()\n", "reads "),
     ("figure/form.py", "path.read_bytes()\n", "reads "),
@@ -278,6 +289,10 @@ ACCEPTED = [
     ("tests/equipment/check_x.py", "import helper\nfrom equipment import _family\nfrom contracts import artkit\n"),
     ("artkit/store.py", "path.read_text()\nopen(path)\n"),
     ("pictures/draw.py", "Image.open(path)\n"),
+    ("equipment/_family.py", "from importlib.machinery import SourceFileLoader\nSourceFileLoader(n, p)\n"),
+    ("artkit/store.py", "import numpy as np\nfrom numpy import load\nnp.load(path)\n"),
+    ("gen_probe.py", "import numpy as np\nnp.load(path)\n"),
+    ("equipment/plate.py", "import json\nimport numpy as np\njson.load(handle)\nnp.zeros(3)\n"),
 ]
 
 
