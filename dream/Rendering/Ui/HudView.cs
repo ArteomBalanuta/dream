@@ -69,15 +69,13 @@ public sealed class HudView
     public HudLabelClick HoveredLabel { get; set; }
 
     // The ground items whose label WorldLabelsPanel drew in this build: the hover panel leaves those out.
-    public void ClearLabelledItems()
-    {
-    }
+    public void ClearLabelledItems() => _labelledItems.Clear();
 
-    public void MarkItemLabelled(long itemInstanceId)
-    {
-    }
+    public void MarkItemLabelled(long itemInstanceId) => _labelledItems.Add(itemInstanceId);
 
-    public bool IsItemLabelled(long itemInstanceId) => false;
+    public bool IsItemLabelled(long itemInstanceId) => _labelledItems.Contains(itemInstanceId);
+
+    private readonly HashSet<long> _labelledItems = new();
 
     // True while a camera rotation drag is held (set by the scene each frame).
     public bool CameraDragging { get; set; }
