@@ -3,6 +3,7 @@ using Dream.Client.Hover.Providers;
 using Dream.Client.Hover.Sources;
 using Dream.Client.Navigation;
 using Dream.Client.Presentation;
+using Dream.Client.Replication;
 using Dream.Rendering.Core;
 using Dream.Rendering.Ui;
 using Dream.Rendering.Ui.Panels;
@@ -182,8 +183,8 @@ public partial class PlayScene
     // The live enemy of the click-to-attack goal.
     private bool TryGetTargetedEnemy(out EnemyActor enemy)
     {
-        enemy = null!;
-        return false;
+        enemy = ActionNumberRule.MissTarget(_clickMove.Target, null)!;
+        return enemy is not null;
     }
 
     private static HoverTargetId ToHoverTarget(HudLabelClick click) => click.Kind switch

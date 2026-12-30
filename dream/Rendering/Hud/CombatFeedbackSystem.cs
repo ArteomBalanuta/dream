@@ -42,11 +42,14 @@ public sealed class CombatFeedbackSystem : IDisposable
     // actorId is the client registry's id of the actor the number stands over.
     public void ShowHeal(int actorId, Vector3 worldAnchor, int amount)
     {
+        if (amount > 0)
+        {
+            _floatingText.Spawn(actorId, worldAnchor, $"+{amount}", FloatingCombatTextKind.Heal);
+        }
     }
 
-    public void ShowMiss(int actorId, Vector3 worldAnchor)
-    {
-    }
+    public void ShowMiss(int actorId, Vector3 worldAnchor) =>
+        _floatingText.Spawn(actorId, worldAnchor, "Miss", FloatingCombatTextKind.Miss);
 
     public void Dispose()
     {
