@@ -323,7 +323,9 @@ Every ground item draws as a generated category model on a flat rarity ring, ins
   decoded is skipped that frame; one whose decode failed draws as the sack, logged once.
 - `DrawCasters` (called from `Render.DrawShadowGroundItems`) draws the items depth-only from last frame's list; rings cast
   no shadow. `Render.LastGroundDropCount` is the number of items the last draw submitted.
-- Labels are unchanged (`WorldEntityRenderer.CollectLabels`).
+- `WorldEntityRenderer.CollectLabels` lists the labels and puts "[E] Pick up" only on the item E would take now.
+  `WorldLabelsPanel` draws an item's name and hint on one line, and `HoverInfoPanel` draws nothing for an item whose
+  label is on screen.
 
 ## Local Third-Person Rendering Path
 
@@ -473,7 +475,8 @@ Layers:
   - **Software preview.** `UiSoftwareCompositor` (tests) implements both modes with the shader's own arithmetic, reading the same offsets from the batch, so previews and the gem tests are the shader's picture.
 - **Scale.** 1 unit is `UiLayout.Scale` pixels, and the art is 4 texels per unit. Panels place rects in units. `UiBatch.UnitScale` is pixels per texel (`UiLayout.PixelsPerTexel`, Scale / 4), which sizes 9-slice borders and tile steps. `UiBatch.TextScale` is `UiLayout.TextScale`: panels lay text out in baked pixels (13 and 26), so it is 1 below scale 4 and 2 at scale 4.
 - **Input.** `UiInputRouter` is the only `IUiInput` in the game, and `IUiInput.Pointer` the only pointer. The hot widget is the last one hit in the previous frame. `BeginDrag` fires once past 4 px, `TryEndDrag` once on release. A panel sets `ModalActive` right before its widgets; widgets built earlier in a frame after a modal frame are ignored, and the frame that opens a modal is guarded by `InventoryUiState.ModalFresh`. A changed inventory snapshot cancels a drag and forgets the press; a status change does not.
-- **Combat text.** `Render.ProjectClassicCombatText` projects `WorldAnchor` alone into `ScreenAnchor` and drops states it cannot project. `CombatTextPanel` adds the rise and jitter in pixels. The ImGui path keeps its own offsets.
+- **Actor plates.** `Render.ProjectClassicLabels` steps a `HealthTrailTracker` over every listed enemy, asks `ActorPlateRule` what each actor shows (`Render.PlateFocus` carries the hovered and attacked enemy and the local player's server id) and lists the non-empty plates through `ActorPlateLabels`. An enemy has a bar when damaged, hovered or attacked, and its name and level when hovered or attacked; another player has name and level; the local player has none. After a loss a paler trail catches up in 0.3 s. `WorldLabelsPanel` colours each by relation and moves an overlapping one up. The ImGui fallback still lists name and `Lv n  hp/max` for every actor.
+- **Combat text.** `Render.ProjectClassicCombatText` passes each state through `CombatTextProjection.TryProject`, which places `WorldAnchor` alone in `ScreenAnchor`, sets `FigurePixels` (the height of the player's figure as this camera draws it at that distance) and drops states it cannot project. `CombatTextPanel` adds the rise and the sideways lanes in pixels. The ImGui path keeps its own offsets.
 
 `RenderFaultLog` gets one `hud-classic` line when the surface latches to ImGui (bad atlas, shader or font failure, an exception in build or submit, or Loading past 5 s).
 
@@ -515,7 +518,9 @@ The current first pass of floating combat text is HUD-owned rather than world-ca
 Key properties:
 
 - transient entries are pooled through `FloatingCombatTextSystem`
-- the motion model follows the burst / ease-out float / fade lifecycle from `DMG_IMPL.md`
+- in the classic HUD a number pops and settles within 0.15 s, rises one figure height on an ease-out curve and fades over the second half of 1.4 s; a critical is 1.5 times the size of a regular hit. The size setting scales the glyphs, the speed setting the life, and neither the rise
+- the ImGui path keeps the burst / ease-out float / fade lifecycle from `DMG_IMPL.md`
+- the local player's own healing skill shows `+n`, and an accepted attack that hit nothing shows `Miss` over the attacked or hovered enemy (`ActionNumberRule`). Potion healing, cleaves and other players' heals and misses show nothing: no message states them. Both kinds are client-only and never go on the wire
 - entries are projected from world anchors into screen-space inside `Render.DrawHUD()`
 - per-target active text is capped to avoid unreadable overlap
 

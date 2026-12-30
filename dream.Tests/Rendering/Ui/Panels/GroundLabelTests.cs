@@ -34,6 +34,8 @@ public sealed class GroundLabelTests : IDisposable
     private static GroundItemSnapshot At(long id, float x, float z, int claimant = 0, ulong expires = 0, ItemRarity rarity = ItemRarity.Common) =>
         new(id, Torch, rarity, new Vector3(x, 0f, z), claimant, expires);
 
+    private static HoverTargetId Item(long id) => new(HoverKind.GroundItem, id);
+
     private static ClientNpcCache NpcAt(int id, float x, float z)
     {
         ClientNpcCache npcs = new();
@@ -41,10 +43,10 @@ public sealed class GroundLabelTests : IDisposable
         return npcs;
     }
 
-    private static List<WorldEntityLabel> Labels(ClientGroundItemCache ground, ClientNpcCache npcs, int localActor = 1, ulong tick = 10)
+    private static List<WorldEntityLabel> Labels(ClientGroundItemCache ground, ClientNpcCache npcs, int localActor = 1, ulong tick = 10, HoverTargetId interactTarget = default)
     {
         List<WorldEntityLabel> labels = new();
-        WorldEntityRenderer.CollectLabels(ground, npcs, Vector3.Zero, localActor, tick, labels);
+        WorldEntityRenderer.CollectLabels(ground, npcs, Vector3.Zero, localActor, tick, interactTarget, labels);
         return labels;
     }
 
@@ -72,9 +74,9 @@ public sealed class GroundLabelTests : IDisposable
     }
 
     [Fact]
-    public void AnItemLabelClicksToAPickup_AndSaysEWhenInReach()
+    public void AnItemLabelClicksToAPickup_AndSaysEWhenItIsTheOneETakes()
     {
-        List<WorldEntityLabel> labels = Labels(CacheWith(At(7, 2f, 0f), At(8, 9f, 0f)), new ClientNpcCache());
+        List<WorldEntityLabel> labels = Labels(CacheWith(At(7, 2f, 0f), At(8, 9f, 0f)), new ClientNpcCache(), interactTarget: Item(7));
 
         Assert.Equal(new HudLabelClick(HudLabelClickKind.PickUpGround, 7), labels[0].Click);
         Assert.Equal(WorldEntityRenderer.PickUpHint, labels[0].Sub);
@@ -83,11 +85,37 @@ public sealed class GroundLabelTests : IDisposable
     }
 
     [Fact]
+    public void PickUpHint_OnOneItemOnly()
+    {
+        ClientGroundItemCache ground = CacheWith(Enumerable.Range(1, 5).Select(n => At(n, n * 0.5f, 0f)).ToArray());
+
+        List<WorldEntityLabel> labels = Labels(ground, new ClientNpcCache(), interactTarget: Item(3));
+
+        WorldEntityLabel hinted = Assert.Single(labels, l => l.Sub == WorldEntityRenderer.PickUpHint);
+        Assert.Equal(new HudLabelClick(HudLabelClickKind.PickUpGround, 3), hinted.Click);
+        Assert.All(labels.Where(l => l.Click.Id != 3), l => Assert.Equal(string.Empty, l.Sub));
+    }
+
+    [Theory]
+    [InlineData(HoverKind.None, 0L)]
+    [InlineData(HoverKind.Npc, 1L)]
+    [InlineData(HoverKind.Enemy, 1L)]
+    public void NoItemHasTheHint_WhenETakesNoItem(HoverKind kind, long id)
+    {
+        ClientGroundItemCache ground = CacheWith(At(1, 1f, 0f), At(2, 2f, 0f));
+
+        List<WorldEntityLabel> labels = Labels(ground, new ClientNpcCache(), interactTarget: new HoverTargetId(kind, id));
+
+        Assert.Equal(2, labels.Count);
+        Assert.All(labels, l => Assert.Equal(string.Empty, l.Sub));
+    }
+
+    [Fact]
     public void AnItemAnotherPlayerClaimedIsGreyedUntilTheClaimRunsOut()
     {
         ClientGroundItemCache ground = CacheWith(At(1, 1f, 0f, claimant: 9, expires: 100));
 
-        WorldEntityLabel held = Labels(ground, new ClientNpcCache(), localActor: 2, tick: 50).Single();
+        WorldEntityLabel held = Labels(ground, new ClientNpcCache(), localActor: 2, tick: 50, interactTarget: Item(1)).Single();
         WorldEntityLabel mine = Labels(ground, new ClientNpcCache(), localActor: 9, tick: 50).Single();
         WorldEntityLabel expired = Labels(ground, new ClientNpcCache(), localActor: 2, tick: 100).Single();
 

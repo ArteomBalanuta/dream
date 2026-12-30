@@ -73,6 +73,53 @@ public class CombatFeedbackSystemTests
         Assert.Empty(states);
     }
 
+    [Fact]
+    public void ShowHeal_PutsPlusTheAmountOverTheActor_EvenWhenItIsTheLocalPlayer()
+    {
+        FloatingCombatTextSystem floatingText = new();
+        CombatFeedbackSystem system = new(new SceneEventHub(), floatingText, () => 7);
+
+        system.ShowHeal(7, new Vector3(2f, 3f, 4f), 10);
+
+        List<FloatingCombatTextRenderState> states = new();
+        system.CollectRenderStates(states);
+        FloatingCombatTextRenderState state = Assert.Single(states);
+        Assert.Equal("+10", state.Text);
+        Assert.Equal(FloatingCombatTextKind.Heal, state.Kind);
+        Assert.Equal(7, state.TargetId);
+        Assert.Equal(new Vector3(2f, 3f, 4f), state.WorldAnchor);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void ShowHeal_OfNothing_ShowsNothing(int amount)
+    {
+        FloatingCombatTextSystem floatingText = new();
+        CombatFeedbackSystem system = new(new SceneEventHub(), floatingText);
+
+        system.ShowHeal(7, Vector3.Zero, amount);
+
+        Assert.Equal(0, floatingText.ActiveCount);
+    }
+
+    [Fact]
+    public void ShowMiss_PutsTheWordOverTheActor()
+    {
+        FloatingCombatTextSystem floatingText = new();
+        CombatFeedbackSystem system = new(new SceneEventHub(), floatingText);
+
+        system.ShowMiss(3001, new Vector3(1f, 2f, 3f));
+
+        List<FloatingCombatTextRenderState> states = new();
+        system.CollectRenderStates(states);
+        FloatingCombatTextRenderState state = Assert.Single(states);
+        Assert.Equal("Miss", state.Text);
+        Assert.Equal(FloatingCombatTextKind.Miss, state.Kind);
+        Assert.Equal(3001, state.TargetId);
+        Assert.Equal(new Vector3(1f, 2f, 3f), state.WorldAnchor);
+    }
+
     private sealed class FixedAnchorProvider : ICombatAnchorProvider
     {
         private readonly Vector3 _anchor;
