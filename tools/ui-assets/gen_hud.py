@@ -1639,6 +1639,38 @@ def icon_satchel():
     return _icon_render(r, "icon.satchel")
 
 
+# skill icons: a 1x1 item cell like the Cleave icon, in the hues of the skills' cast effects -----
+
+
+def skill_bolt():
+    # a barbed lance flying to the lower right: the key digit covers the top-left corner, and Cleave points up-right
+    r = BarRelief(32, 32, "iron.black", 0.0)
+    steel = dict(mat="steel.armour", tint=(0.58, 0.56, 1.55))
+    r.sweep([(7.0, 7.0), (19.0, 19.0)], (0.55, 1.6), 0.8, step_px=2.0, **steel)   # thins to the tail
+    r.plate(P_([(26.2, 26.2), (23.0, 14.6), (20.6, 18.4), (19.2, 19.2), (18.4, 20.6), (14.6, 23.0)]), z=0.7, bevel=1.9, profile="chamfer", rise=0.9, seed="bolt.head", **steel)
+    r.plate(P_([(12.4, 12.4), (13.0, 8.6), (15.0, 11.6), (14.4, 14.4), (11.6, 15.0), (8.6, 13.0)]), z=1.0, bevel=0.8, profile="chamfer", rise=0.7, seed="bolt.vanes", **steel)
+    y, x = np.mgrid[0 : r.h.shape[0], 0 : r.h.shape[1]] / PPU
+    along = (x + y) / 2
+    spine = np.exp(-((x - y) ** 2 / 2) / 0.55**2) * smooth(8.0, 16.0, along) * (1 - smooth(22.0, 25.0, along))
+    emit = (spine[..., None] * np.array((0.16, 0.07, 0.50))).astype(np.float32)
+    return forge.downsample(_lit(r, "skill.bolt", emit=emit, wear=0.26, grime=0.55, rust=0.0, dust=0.03, detail=0.7, exposure=0.56))
+
+
+def skill_mend():
+    # a worn cross, torn down the upright and closed with stitches: "knit your own wounds"
+    r = BarRelief(32, 32, "iron.black", 0.0)
+    c, arm, reach = 16.0, 3.5, 10.0
+    lo, hi, near_, far = c - reach, c + reach, c - arm, c + arm
+    cross = [(near_, lo), (far, lo + 0.3), (far - 0.3, near_), (hi, near_), (hi - 0.3, far), (far, far - 0.2),
+             (far + 0.2, hi), (near_, hi - 0.2), (near_ + 0.2, far), (lo, far), (lo + 0.2, near_), (near_, near_ + 0.2)]
+    r.plate(P_(cross), z=0.5, bevel=2.0, profile="rolled", rise=0.7, mat="ivory", tint=(0.40, 0.74, 0.62), wobble=0.10, nick=0.04, seed="mend.cross")
+    z = float(r.h[int(c * PPU), int(c * PPU)])
+    r.sweep([(16.3, 7.0), (15.5, 10.4), (16.6, 13.4), (15.4, 16.6), (16.5, 19.8), (15.6, 22.6), (16.1, 25.2)], 0.55, z - 0.15, mat="void", step_px=2.0, mode="set")
+    for y, x in ((9.2, 15.8), (13.0, 16.4), (18.6, 16.1), (22.4, 15.7)):
+        r.sweep([(x - 2.2, y - 0.55), (x + 2.2, y + 0.55)], 0.42, z + 0.45, mat="ivory", tint=(0.62, 0.98, 0.92), step_px=2.0)
+    return forge.downsample(_lit(r, "skill.mend", wear=0.22, grime=0.8, rust=0.0, dust=0.05, detail=0.8, exposure=0.20))
+
+
 # assembly -----------------------------------------------------------------------------
 
 
@@ -1679,6 +1711,8 @@ def render_tasks():
         "qwe.notch": ("qwe_notch", ()),
         "skill.bracket": ("skill_bracket", ()),
         "iconbtn.plinth": ("iconbtn_plinth", ()),
+        "skill.bolt": ("skill_bolt", ()),
+        "skill.mend": ("skill_mend", ()),
     }
     for st, suf in (("n", "normal"), ("h", "hover"), ("p", "pressed")):
         t[f"hud.slab.{suf}"] = ("slab", (st,))
@@ -1746,6 +1780,8 @@ def hud_sprites():
     for suf in ("normal", "hover", "disabled"):
         add(f"skill.tile.{suf}", big[f"skill.tile.{suf}"])
     add("skill.icon.default", skill_icon())
+    add("skill.bolt", big["skill.bolt"])
+    add("skill.mend", big["skill.mend"])
     add("iconbtn.plinth", big["iconbtn.plinth"])
     add("icon.banner", icon_banner())
     add("icon.lens", icon_lens())

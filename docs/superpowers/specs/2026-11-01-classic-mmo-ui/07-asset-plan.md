@@ -111,6 +111,7 @@ px = u x 4. `{n,h,p,d}` = state suffixes.
 | `skill.bracket` | 32x36 | | 03 s11 |
 | `skill.tile` `{n,h,d}` | 19x28 | | 03 s11 |
 | `skill.icon.default` | 17x26 | engraved | 03 s11 |
+| `skill.bolt` `skill.mend` | 32x32 | quickbar icons, drawn like the item icons | 03 s11 |
 | `iconbtn.plinth` | 101x30 | | 03 s12 |
 | `iconbtn.frame` `{n,h,p}` | 28x28 | pressed: black L top/left | 03 s12 |
 | `icon.banner` `icon.lens` `icon.satchel` | 22x22 | | 03 s12 |
