@@ -320,8 +320,10 @@ public class TacticalCameraRigTests
         Vector3 freeTarget = Vector3.Zero;
         for (int i = 0; i < 10; i++)
         {
-            followTarget = follow.Advance(walked, CameraInputFrame.None, 1f / 60f).Target;
-            freeTarget = free.Advance(walked, CameraInputFrame.None, 1f / 60f).Target;
+            // Over several frames: one step this long would be a teleport.
+            Vector3 step = Vector3.Lerp(Focus, walked, (i + 1) / 10f);
+            followTarget = follow.Advance(step, CameraInputFrame.None, 1f / 60f).Target;
+            freeTarget = free.Advance(step, CameraInputFrame.None, 1f / 60f).Target;
         }
 
         Assert.Equal(walked.X + 2f, followTarget.X, 3);
@@ -501,6 +503,116 @@ public class TacticalCameraRigTests
         rig.LatchZoomAnchor(Focus + new Vector3(4f, 0f, 4f));
         rig.Advance(Focus, Input(notches: 1f, steps: 1), 1f / 60f);
         Assert.Equal(Vector3.Zero, rig.PanOffset);
+    }
+
+    [Fact]
+    public void FreeMode_TheLoginJumpCentresOnThePlayer()
+    {
+        TacticalCameraRig rig = new(WithAnchor(CameraAnchorMode.Free));
+        rig.Advance(new Vector3(5f, 1.5f, 5f), CameraInputFrame.None, 1f / 60f);
+        Vector3 saved = new(12.8f, 1.5f, 47.9f);
+        TacticalCameraPose pose = rig.Advance(saved, CameraInputFrame.None, 1f / 60f);
+
+        Assert.Equal(TacticalCameraPose.Default(saved), pose);
+        Assert.Equal(Vector3.Zero, rig.PanOffset);
+        Assert.Equal(CameraAnchorMode.Free, rig.AnchorMode);
+        Assert.Equal(pose, rig.Advance(saved, CameraInputFrame.None, 1f / 60f));
+    }
+
+    [Fact]
+    public void FreeMode_ATeleportRecentresAPannedView()
+    {
+        TacticalCameraRig rig = NewRig(WithAnchor(CameraAnchorMode.Free));
+        rig.SnapTo(Focus, 100f, 12f, new Vector2(5f, 3f), null);
+        Run(rig, Focus, Input(edge: new Vector2(1f, 0f)), 0.3f, 1f / 60f);
+
+        Vector3 far = Focus + new Vector3(-30f, 2f, 20f);
+        TacticalCameraPose pose = rig.Advance(far, CameraInputFrame.None, 1f / 60f);
+        Assert.Equal(far, pose.Target);
+        Assert.Equal(100f, pose.YawDegrees);
+        Assert.Equal(12f, pose.Distance);
+        Assert.Equal(CameraAnchorMode.Free, rig.AnchorMode);
+        // No leftover pan velocity.
+        Settle(rig, far);
+        Assert.Equal(far, rig.Pose.Target);
+    }
+
+    [Fact]
+    public void FreeMode_APanOnTheTeleportFrameStartsFromThePlayer()
+    {
+        CameraInputFrame pan = Input(edge: new Vector2(1f, 0f));
+        TacticalCameraRig fresh = NewRig(WithAnchor(CameraAnchorMode.Free));
+        fresh.Advance(Focus, pan, 1f / 60f);
+
+        TacticalCameraRig rig = NewRig(WithAnchor(CameraAnchorMode.Free));
+        Run(rig, Focus, Input(edge: new Vector2(0f, 1f)), 0.3f, 1f / 60f);
+        rig.Advance(Focus + new Vector3(20f, 0f, 0f), pan, 1f / 60f);
+
+        Assert.InRange((rig.PanOffset - fresh.PanOffset).Length, 0f, 1e-5f);
+    }
+
+    [Theory]
+    [InlineData(3f, 0f)]
+    [InlineData(6f, 0f)]
+    [InlineData(0f, -6f)]
+    public void FreeMode_AStepUpToTheTeleportDistanceKeepsTheView(float x, float z)
+    {
+        TacticalCameraRig rig = NewRig(WithAnchor(CameraAnchorMode.Free));
+        rig.SnapTo(Focus, null, null, new Vector2(2f, 1f), null);
+        Vector3 held = rig.Pose.Target;
+
+        // Height does not count.
+        Vector3 moved = rig.Advance(Focus + new Vector3(x, 20f, z), CameraInputFrame.None, 1f / 60f).Target;
+        Assert.Equal(held.X, moved.X, 4);
+        Assert.Equal(held.Z, moved.Z, 4);
+    }
+
+    [Fact]
+    public void FreeMode_WalkingFarInSmallStepsKeepsTheView()
+    {
+        TacticalCameraRig rig = NewRig(WithAnchor(CameraAnchorMode.Free));
+        Vector3 held = rig.Pose.Target;
+        Vector3 focus = Focus;
+        for (int i = 0; i < 120; i++)
+        {
+            focus += new Vector3(0.1f, 0f, 0f);
+            rig.Advance(focus, CameraInputFrame.None, 1f / 60f);
+        }
+
+        Assert.InRange((rig.Pose.Target - held).Length, 0f, 1e-3f);
+    }
+
+    [Fact]
+    public void FollowMode_ATeleportKeepsThePanOffset()
+    {
+        TacticalCameraRig rig = NewRig();
+        rig.SnapTo(Focus, null, null, new Vector2(2f, 1f), CameraAnchorMode.Follow);
+        Vector3 far = new(12.8f, 1.5f, 47.9f);
+        rig.Advance(far, CameraInputFrame.None, 1f / 60f);
+
+        Assert.Equal(new Vector3(2f, 0f, 1f), rig.PanOffset);
+        Assert.Equal(far + new Vector3(2f, 0f, 1f), rig.Pose.Target);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FreeMode_ATeleportDropsTheZoomAnchor(bool latchedOnTheTeleportFrame)
+    {
+        TacticalCameraRig rig = NewRig(WithAnchor(CameraAnchorMode.Free));
+        rig.LatchZoomAnchor(Focus + new Vector3(3f, 0f, 2f));
+        if (!latchedOnTheTeleportFrame)
+        {
+            rig.Advance(Focus, Input(notches: 3f), 1f / 60f);
+        }
+
+        Vector3 far = Focus + new Vector3(30f, 0f, 30f);
+        rig.Advance(far, Input(notches: latchedOnTheTeleportFrame ? 3f : 0f), 1f / 60f);
+        Assert.True(rig.ZoomGestureActive);
+        Settle(rig, far);
+
+        Assert.Equal(far, rig.Pose.Target);
+        Assert.NotEqual(IsometricView.Distance, rig.Pose.Distance);
     }
 
     [Fact]
