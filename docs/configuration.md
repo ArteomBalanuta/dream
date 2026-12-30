@@ -280,6 +280,7 @@ Read only by `dream.Tests` (see `docs/build-and-run.md`, Testing):
 | --- | --- | --- |
 | `DREAM_LOAD_TEST` | `LoadFactAttribute` | `1` enables the load, measurement and soak tests (`dream.Tests/Load`). Without it they are skipped, so the default suite stays fast. They write `artifacts/load/<scenario>.json` and a `.md` summary. |
 | `DREAM_GL_TESTS` | `GlFactAttribute` | `0` skips the tests that need a hidden OpenGL context (the `ShaderCompileTests` GL facts) with a reason. Unset, they run and FAIL if no context can be created (no GPU or display), so the gate cannot go blind silently. |
+| `DREAM_ACCEPTANCE` | `WorldLookFactAttribute` | `1` runs the acceptance tests in `dream.Tests/Acceptance/WorldLook`. Without it they are skipped with a reason. One requirement is selected with `--filter "WorldLook=R034"`. |
 | `DREAM_LOAD_DURATION_SECONDS` | `LoadScenario.DurationOverrideEnvironmentVariable` | Overrides every scenario's duration, in seconds. |
 | `DREAM_W9_RUNS` | `Wave9NetworkMeasurementTests` | Repetitions per cell of the stall table (default 3). |
 | `DREAM_W9_SCENARIOS` | `Wave9NetworkMeasurementTests` | Comma-separated stall scenarios to run (default `SendStall,FrameStall,NetworkStall,Steady200Ms,Hitchy`). |
