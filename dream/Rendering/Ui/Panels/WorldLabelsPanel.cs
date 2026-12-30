@@ -67,7 +67,7 @@ public static class WorldLabelsPanel
 
             ReadOnlySpan<char> name = string.IsNullOrEmpty(label.Name) ? default : label.Name.AsSpan();
             name = name[..PanelText.FitLength(c, name, UiTextStyle.Body, maxWidth)];
-            ReadOnlySpan<char> health = string.IsNullOrEmpty(label.Health) ? default : label.Health.AsSpan();
+            ReadOnlySpan<char> health = string.IsNullOrEmpty(label.Hint) ? default : label.Hint.AsSpan();
             health = health[..PanelText.FitLength(c, health, UiTextStyle.Body, maxWidth)];
             float width = MathF.Max(c.MeasureText(name, UiTextStyle.Body), c.MeasureText(health, UiTextStyle.Body));
             float height = (name.IsEmpty ? 0f : lineH + hair) + (health.IsEmpty ? 0f : lineH);

@@ -78,7 +78,7 @@ public class EdgePanelTextPreviewTests
         return chat;
     }
 
-    // Two labels on nearly the same spot, so the stacking that pushes the second one down is in the
+    // Two labels on nearly the same spot, so the stacking that pushes the second one up is in the
     // picture, plus one apart from them.
     private static HudWorldLabel[] Labels() =>
         [
