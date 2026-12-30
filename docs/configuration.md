@@ -168,6 +168,8 @@ The desktop client now also treats the multiplayer startup form plus the main cl
 - source path: `dream/config/desktop-client.txt`
 - runtime path: `config/desktop-client.txt`
 
+The runtime file holds the player's own settings. A build copies the source file only when the runtime one is missing, and a clean leaves it alone, so a changed default reaches an existing build only for keys the file does not have.
+
 The file is loaded once during `Game` startup through `DesktopClientTextConfig` before the startup connection scene or gameplay scene is created.
 
 Current behavior:
