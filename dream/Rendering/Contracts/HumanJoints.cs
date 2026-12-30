@@ -45,8 +45,9 @@ public enum BodyRegions : uint
 
 public static class HumanJoints
 {
-    public const int RigVersion = 0;
-    public const int Count = 0;
+    /// <summary>The <c>version</c> of the rig; every actor asset carries it.</summary>
+    public const int RigVersion = 1;
+    public const int Count = 58;
 
     public const string Root = "root", Pelvis = "pelvis", Spine1 = "spine1", Spine2 = "spine2", Neck = "neck", Head = "head";
     public const string ClavicleL = "clavicle-l", ShoulderHalfL = "shoulder-half-l", UpperarmL = "upperarm-l", ElbowHalfL = "elbow-half-l",
@@ -68,28 +69,182 @@ public static class HumanJoints
         OldShieldL = "old-shield-l", OldShieldR = "old-shield-r", OldLegL = "old-leg-l", OldLegR = "old-leg-r",
         OldFootL = "old-foot-l", OldFootR = "old-foot-r";
 
-    public static ImmutableArray<string> Names { get; } = [];
-    public static ImmutableArray<int> Parents { get; } = [];
-    public static ImmutableArray<Vector3> RestPositions { get; } = [];
-    public static ImmutableArray<HumanHalfJoint> Halves { get; } = [];
-    public static ImmutableArray<HumanSocket> Sockets { get; } = [];
-    public static ImmutableArray<HumanClothChain> ClothChains { get; } = [];
-    public static ImmutableArray<HumanCollider> Colliders { get; } = [];
+    /// <summary>Joint names in palette order. Parents come before their children.</summary>
+    public static ImmutableArray<string> Names { get; } =
+    [
+        Root, Pelvis, Spine1, Spine2, Neck, Head,
+        ClavicleL, ShoulderHalfL, UpperarmL, ElbowHalfL, ForearmL, HandL, FingersL, HipHalfL, ThighL, KneeHalfL, ShinL, FootL, ToeL,
+        ClavicleR, ShoulderHalfR, UpperarmR, ElbowHalfR, ForearmR, HandR, FingersR, HipHalfR, ThighR, KneeHalfR, ShinR, FootR, ToeR,
+        Cloak1, Cloak2, Cloak3, Cloak4, SkirtFront1, SkirtFront2, SkirtBack1, SkirtBack2,
+        Cloak1L, Cloak2L, Cloak3L, Cloak4L, SkirtSide1L, SkirtSide2L, Wing1L, Wing2L,
+        Cloak1R, Cloak2R, Cloak3R, Cloak4R, SkirtSide1R, SkirtSide2R, Wing1R, Wing2R,
+        WristHalfL, WristHalfR,
+    ];
 
-    public static int IndexOf(string joint) => throw new NotImplementedException();
+    /// <summary>The parent of each joint; -1 for the root.</summary>
+    public static ImmutableArray<int> Parents { get; } =
+    [
+        -1, 0, 1, 2, 3, 4,
+        3, 6, 6, 8, 8, 10, 11, 1, 1, 14, 14, 16, 17,
+        3, 19, 19, 21, 21, 23, 24, 1, 1, 27, 27, 29, 30,
+        3, 32, 33, 34, 1, 36, 1, 38,
+        3, 40, 41, 42, 1, 44, 3, 46,
+        3, 48, 49, 50, 1, 52, 3, 54,
+        10, 23,
+    ];
 
-    public static int SocketIndexOf(string socket) => throw new NotImplementedException();
+    /// <summary>Model space at rest (+Y up, +Z forward, +X the figure's left). Every rest rotation is the identity.</summary>
+    public static ImmutableArray<Vector3> RestPositions { get; } =
+    [
+        new(0f, 0f, 0f), new(0f, 1.3f, 0f), new(0f, 1.5f, 0f), new(0f, 1.72f, 0f), new(0f, 2.12f, -.01f), new(0f, 2.25f, .01f),
 
-    public static bool TryParseRegion(string name, out BodyRegions region) => throw new NotImplementedException();
+        new(.06f, 2.04f, 0f), new(.275f, 2.02f, -.01f), new(.275f, 2.02f, -.01f), new(.365f, 1.575f, -.03f), new(.365f, 1.575f, -.03f),
+        new(.425f, 1.165f, .02f), new(.45f, .985f, .045f), new(.125f, 1.3f, 0f), new(.125f, 1.3f, 0f), new(.142f, .735f, .012f),
+        new(.142f, .735f, .012f), new(.155f, .165f, -.03f), new(.172f, .05f, .13f),
+
+        new(-.06f, 2.04f, 0f), new(-.275f, 2.02f, -.01f), new(-.275f, 2.02f, -.01f), new(-.365f, 1.575f, -.03f), new(-.365f, 1.575f, -.03f),
+        new(-.425f, 1.165f, .02f), new(-.45f, .985f, .045f), new(-.125f, 1.3f, 0f), new(-.125f, 1.3f, 0f), new(-.142f, .735f, .012f),
+        new(-.142f, .735f, .012f), new(-.155f, .165f, -.03f), new(-.172f, .05f, .13f),
+
+        new(0f, 2.02f, -.25f), new(0f, 1.72f, -.26f), new(0f, 1.42f, -.27f), new(0f, 1.12f, -.28f),
+        new(0f, 1.22f, .22f), new(0f, .95f, .24f), new(0f, 1.22f, -.22f), new(0f, .95f, -.24f),
+
+        new(.24f, 2f, -.2f), new(.27f, 1.72f, -.22f), new(.29f, 1.42f, -.23f), new(.31f, 1.12f, -.24f),
+        new(.3f, 1.22f, 0f), new(.32f, .95f, 0f), new(.1f, 1.95f, -.17f), new(.33f, 2.15f, -.3f),
+
+        new(-.24f, 2f, -.2f), new(-.27f, 1.72f, -.22f), new(-.29f, 1.42f, -.23f), new(-.31f, 1.12f, -.24f),
+        new(-.3f, 1.22f, 0f), new(-.32f, .95f, 0f), new(-.1f, 1.95f, -.17f), new(-.33f, 2.15f, -.3f),
+
+        new(.425f, 1.165f, .02f), new(-.425f, 1.165f, .02f),
+    ];
+
+    /// <summary>Joints that take half the rotation of the joint whose pivot and parent they share.</summary>
+    public static ImmutableArray<HumanHalfJoint> Halves { get; } =
+    [
+        Half(ShoulderHalfL, UpperarmL), Half(ElbowHalfL, ForearmL), Half(HipHalfL, ThighL), Half(KneeHalfL, ShinL),
+        Half(ShoulderHalfR, UpperarmR), Half(ElbowHalfR, ForearmR), Half(HipHalfR, ThighR), Half(KneeHalfR, ShinR),
+        Half(WristHalfL, HandL), Half(WristHalfR, HandR),
+    ];
+
+    /// <summary>
+    /// Fixed frames on a joint, outside the palette. World = <c>Local * joint world</c>, row vectors: the first three rows of
+    /// <c>Local</c> are where the item's X, Y and Z axes point at rest. The <c>old-</c> sockets carry today's part models.
+    /// </summary>
+    public static ImmutableArray<HumanSocket> Sockets { get; } =
+    [
+        Socket(GripL, HandL, new(.43f, 1.005f, .05f), Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitY),
+        Socket(GripR, HandR, new(-.43f, 1.005f, .05f), Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitY),
+        Socket(ShieldL, HandL, new(.43f, 1.005f, .05f), Vector3.UnitY, Vector3.UnitZ, Vector3.UnitX),
+        Socket(ShieldR, HandR, new(-.43f, 1.005f, .05f), -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitX),
+        Socket(Back, Spine2, new(0f, 1.95f, -.16f)),
+        Socket(Companion, Spine2, new(.42f, 2.245f, -.1f)),
+        Socket(OldHead, Head, new(0f, 2.2607f, .0352f)),
+        Socket(OldTorso, Spine2, new(0f, 1.2954f, 0f)),
+        Socket(OldArmL, ForearmL, new(.0909f, 2.0667f, -.0935f),
+            new(.9895f, .1448f, 0f), new(-.1438f, .9823f, -.1198f), new(-.0173f, .1185f, .9928f)),
+        Socket(OldArmR, ForearmR, new(-.0909f, 2.0667f, -.0935f),
+            new(.9895f, -.1448f, 0f), new(.1438f, .9823f, -.1198f), new(.0173f, .1185f, .9928f)),
+        Socket(OldShieldL, ForearmL, new(.465f, 1.37f, -.005f), -Vector3.UnitZ, Vector3.UnitY, Vector3.UnitX),
+        Socket(OldShieldR, ForearmR, new(-.465f, 1.37f, -.005f), Vector3.UnitZ, Vector3.UnitY, -Vector3.UnitX),
+        Socket(OldLegL, ThighL, new(.133f, 1.2954f, .006f)),
+        Socket(OldLegR, ThighR, new(-.133f, 1.2954f, .006f)),
+        Socket(OldFootL, FootL, new(.158f, 1.2954f, 0f)),
+        Socket(OldFootR, FootR, new(-.158f, 1.2954f, 0f)),
+    ];
+
+    /// <summary>Chains of cloth joints, top to bottom, with the tip that follows the last joint.</summary>
+    public static ImmutableArray<HumanClothChain> ClothChains { get; } =
+    [
+        Chain("cloak", new(0f, .84f, -.29f), 60f, Cloak1, Cloak2, Cloak3, Cloak4),
+        Chain("cloak-l", new(.33f, .84f, -.25f), 60f, Cloak1L, Cloak2L, Cloak3L, Cloak4L),
+        Chain("cloak-r", new(-.33f, .84f, -.25f), 60f, Cloak1R, Cloak2R, Cloak3R, Cloak4R),
+        Chain("skirt-front", new(0f, .68f, .25f), 50f, SkirtFront1, SkirtFront2),
+        Chain("skirt-back", new(0f, .68f, -.25f), 50f, SkirtBack1, SkirtBack2),
+        Chain("skirt-side-l", new(.34f, .68f, 0f), 50f, SkirtSide1L, SkirtSide2L),
+        Chain("skirt-side-r", new(-.34f, .68f, 0f), 50f, SkirtSide1R, SkirtSide2R),
+        Chain("wing-l", new(.62f, 2.38f, -.36f), 15f, Wing1L, Wing2L),
+        Chain("wing-r", new(-.62f, 2.38f, -.36f), 15f, Wing1R, Wing2R),
+    ];
+
+    /// <summary>Capsules that keep simulated cloth out of the body, model space at rest.</summary>
+    public static ImmutableArray<HumanCollider> Colliders { get; } =
+    [
+        Collider(Spine2, new(0f, 1.6f, 0f), new(0f, 1.98f, 0f), .22f),
+        Collider(Pelvis, new(-.08f, 1.3f, 0f), new(.08f, 1.3f, 0f), .18f),
+        Collider(ThighL, new(.125f, 1.3f, 0f), new(.142f, .735f, .012f), .14f),
+        Collider(ThighR, new(-.125f, 1.3f, 0f), new(-.142f, .735f, .012f), .14f),
+        Collider(ShinL, new(.142f, .735f, .012f), new(.155f, .165f, -.03f), .14f),
+        Collider(ShinR, new(-.142f, .735f, .012f), new(-.155f, .165f, -.03f), .14f),
+    ];
+
+    // In the order of the bits of BodyRegions.
+    private static readonly string[] RegionNames =
+    [
+        "scalp", "face", "neck", "chest", "belly", "hips",
+        "shoulder-l", "upper-arm-l", "elbow-l", "forearm-upper-l", "forearm-lower-l", "hand-l", "thigh-l", "knee-l", "shin-l", "foot-l",
+        "shoulder-r", "upper-arm-r", "elbow-r", "forearm-upper-r", "forearm-lower-r", "hand-r", "thigh-r", "knee-r", "shin-r", "foot-r",
+    ];
+
+    /// <summary>The palette index of a joint, or -1 when the name is unknown or null.</summary>
+    public static int IndexOf(string joint) => Names.IndexOf(joint, 0, Names.Length, StringComparer.Ordinal);
+
+    /// <summary>The index of a socket in <see cref="Sockets"/>, or -1 when the name is unknown or null.</summary>
+    public static int SocketIndexOf(string socket)
+    {
+        for (int i = 0; i < Sockets.Length; i++)
+        {
+            if (string.Equals(Sockets[i].Name, socket, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    public static bool TryParseRegion(string name, out BodyRegions region)
+    {
+        int bit = Array.IndexOf(RegionNames, name);
+        region = bit < 0 ? BodyRegions.None : (BodyRegions)(1u << bit);
+        return bit >= 0;
+    }
+
+    private static HumanHalfJoint Half(string joint, string follows) => new(IndexOf(joint), IndexOf(follows));
+
+    private static HumanSocket Socket(string name, string joint, Vector3 at) =>
+        Socket(name, joint, at, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+
+    private static HumanSocket Socket(string name, string joint, Vector3 at, Vector3 x, Vector3 y, Vector3 z)
+    {
+        int index = IndexOf(joint);
+        Vector3 offset = at - RestPositions[index];
+        return new(name, index, new Matrix4(new Vector4(x, 0f), new Vector4(y, 0f), new Vector4(z, 0f), new Vector4(offset, 1f)));
+    }
+
+    private static HumanClothChain Chain(string name, Vector3 tip, float swingDegrees, params string[] joints) =>
+        new(name, [.. joints.Select(IndexOf)], tip, .02f, swingDegrees);
+
+    private static HumanCollider Collider(string joint, Vector3 a, Vector3 b, float radius) => new(IndexOf(joint), a, b, radius);
 }
 
+/// <summary>Where the files of the new human figure lie and how large it is drawn.</summary>
 public static class HumanFigure
 {
-    public const string PlayerModelPath = "";
-    public const float TargetWorldHeight = 0f;
-    public const float RestHeight = 0f;
+    public const string PlayerModelPath = "players/human.glb";
 
-    public static Vector3 BodyCenterToFootOffset => throw new NotImplementedException();
+    /// <summary>World units from feet to crown.</summary>
+    public const float TargetWorldHeight = 1.2f;
 
-    public static string VillagerModelPath(string? visualKey) => throw new NotImplementedException();
+    /// <summary>Model units from feet to crown.</summary>
+    public const float RestHeight = 2.6805f;
+
+    public static Vector3 BodyCenterToFootOffset => new(0f, -.5f, 0f);
+
+    /// <summary>The model of a villager; an unknown or null key gives the vendor's.</summary>
+    public static string VillagerModelPath(string? visualKey) => visualKey switch
+    {
+        "npc.smith" => "npcs/human-smith.glb",
+        "npc.warden" => "npcs/human-warden.glb",
+        _ => "npcs/human-vendor.glb",
+    };
 }
