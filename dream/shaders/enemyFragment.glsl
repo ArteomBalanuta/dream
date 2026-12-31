@@ -301,6 +301,8 @@ void main()
         baseColor *= texture(material.baseColorTexture, texCoord0);
     }
 
+    // Before the tint offset: a marked asset caps its tinted albedo first and flashes after.
+    vec3 unflashed = baseColor.rgb;
     baseColor.rgb *= max(vec3(1.0) + uActorTintOffset, vec3(0.0));
 
 #ifdef WORLD_ALPHA_MASK
@@ -314,6 +316,11 @@ void main()
     // Point lights (pointLights.glsl) count as direct light: scaled like the sun, before the floor.
     vec3 lit = (dreamAmbient(n) * uLightingParams.z + (dreamDirectShaded(n, fragPos) + dreamPointLights(n, fragPos)) * ActorDirectScale) * baseColor.rgb;
     lit = max(lit, baseColor.rgb * uLightingParams.y);
+
+    // The dominant light's shadow (the one the map was rendered from: the sun by day, the moon by night),
+    // looked up once for both blocks below. Each gives it to that light's highlight, and 1.0 to the other.
+    float mapV = dreamSunVisibility(fragPos, n);
+    bool sunMap = dreamShadowMapIsSun();
 
     // ---- Equipment only (see uEquipSurface above). The uniform is zero for every other draw and
     // this whole branch is then skipped, so the fragment is provably what it was two lines up. ----
@@ -352,11 +359,8 @@ void main()
         float shin = dreamSurfaceShininess(rough);
         vec3 f0 = dreamSurfaceF0(baseColor.rgb, metallic);
 
-        // Sun, moon and every point light. The dominant light's lobe (the one the map was rendered
-        // from: the sun by day, the moon by night) takes the shadow map, so plate inside a doorway does
-        // not glint; the other lobe gets exactly 1.0. The point lobe takes the fire shadows inside dreamPointSpecular.
-        float mapV = dreamSunVisibility(fragPos, n);
-        bool sunMap = dreamShadowMapIsSun();
+        // Sun, moon and every point light. The dominant light's lobe takes the shadow map, so plate inside
+        // a doorway does not glint. The point lobe takes the fire shadows inside dreamPointSpecular.
         vec3 spec = dreamEquipLobe(n, v, uSunDirection.xyz, shin, f0)
             * uSunDirection.w * uSunColor.rgb * (sunMap ? mapV : 1.0);
         spec += dreamEquipLobe(n, v, uMoonDirection.xyz, shin, f0) * uMoonDirection.w * uMoonColor.rgb * (sunMap ? 1.0 : mapV);
@@ -380,6 +384,14 @@ void main()
         float rimRoom = max((1.0 / max(uLightingParams.x, 0.01)) - max(lit.r, max(lit.g, lit.b)), 0.0);
         float rimPeak = max(rimLight.r, max(rimLight.g, rimLight.b));
         lit += rimLight * (rimPeak > rimRoom ? rimRoom / rimPeak : 1.0);
+    }
+
+    // ---- Marked actor assets only (see uActorMaterial above): replaces what is above. ----
+    if (uActorMaterial.x > 0.0) {
+        vec4 maps = texture(uSurfaceMap, texCoord0);
+        vec3 albedo = dreamActorAlbedo(unflashed, maps.a) * max(vec3(1.0) + uActorTintOffset, vec3(0.0));
+        vec3 direct = (dreamDirectShaded(n, fragPos) + dreamPointLights(n, fragPos)) * ActorDirectScale;
+        lit = dreamActorSurface(albedo, n, normalize(uEquipEye - fragPos), maps, direct, mapV);
     }
 
     // ---- The hover rim (see uActorRim). Back faces carry the front normal with culling off, so ndv <= 0

@@ -1,4 +1,5 @@
 using Dream.Assets;
+using Dream.Rendering.Models;
 using Dream.Rendering.Shadows;
 
 namespace Dream.Rendering.Core;
@@ -97,5 +98,7 @@ public partial class Render
         shader.Use();
         shader.SetInt(ShadowSettings.SunMapUniform, ShadowSettings.SunTextureUnit);
         shader.SetInt(ShadowSettings.AtlasUniform, ShadowSettings.AtlasTextureUnit);
+        // The marked actor asset's surface map (only the actor program has it), for the same reason.
+        shader.SetInt(AnimatedModel.SurfaceMapUniform, AnimatedModel.SurfaceMapTextureUnit);
     }
 }

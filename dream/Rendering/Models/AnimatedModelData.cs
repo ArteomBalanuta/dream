@@ -46,8 +46,10 @@ public sealed class AnimatedModelData
         AnimatedModelPrimitiveData[][] meshPrimitives,
         AnimatedModelSkinJoint[]? skinJoints,
         Dictionary<string, Animation> animations,
-        AnimatedModelSkeleton skeleton)
+        AnimatedModelSkeleton skeleton,
+        bool isActorAsset)
     {
+        IsActorAsset = isActorAsset;
         SourcePath = sourcePath;
         Model = model;
         Materials = materials;
@@ -86,12 +88,13 @@ public sealed class AnimatedModelData
     public static AnimatedModelData Load(string path)
     {
         ModelRoot model = ModelRoot.Load(path);
-        AnimatedModelMaterialData[] materials = LoadMaterials(model);
+        bool isActorAsset = HasActorMarker(model.Asset.Extras);
+        AnimatedModelMaterialData[] materials = LoadMaterials(model, isActorAsset);
         AnimatedModelSkinJoint[]? skinJoints = LoadSkinning(model);
         AnimatedModelPrimitiveData[][] meshPrimitives = LoadMeshes(model);
         Dictionary<string, Animation> animations = LoadAnimations(model);
         AnimatedModelSkeleton skeleton = new(model, animations, skinJoints);
-        return new AnimatedModelData(path, model, materials, meshPrimitives, skinJoints, animations, skeleton);
+        return new AnimatedModelData(path, model, materials, meshPrimitives, skinJoints, animations, skeleton, isActorAsset);
     }
 
     internal void MarkConsumed()
@@ -164,6 +167,14 @@ public sealed class AnimatedModelData
         return joints;
     }
 
+    public const string ActorMarkerExtrasKey = "dreamActor";
+
+    // The marker of an actor asset: an object `dreamActor` in asset.extras.
+    private static bool HasActorMarker(System.Text.Json.Nodes.JsonNode? extras) =>
+        extras is System.Text.Json.Nodes.JsonObject obj
+        && obj.TryGetPropertyValue(ActorMarkerExtrasKey, out System.Text.Json.Nodes.JsonNode? marker)
+        && marker is System.Text.Json.Nodes.JsonObject;
+
     public const string EmissiveScrollExtrasKey = "dreamEmissiveScroll";
 
     // Reads the material extra `dreamEmissiveScroll: [u, v]`. Absent, not an array of two
@@ -190,7 +201,7 @@ public sealed class AnimatedModelData
         }
     }
 
-    private static AnimatedModelMaterialData[] LoadMaterials(ModelRoot model)
+    private static AnimatedModelMaterialData[] LoadMaterials(ModelRoot model, bool isActorAsset)
     {
         AnimatedModelMaterialData[] materials = new AnimatedModelMaterialData[model.LogicalMaterials.Count];
         foreach (var material in model.LogicalMaterials)
@@ -240,9 +251,15 @@ public sealed class AnimatedModelData
 
             materialData.EmissiveUvScroll = ReadEmissiveUvScroll(material.Extras);
 
-            // Decode textures: only the maps the shaders sample (base colour and emissive).
+            // Decode textures: only the maps the shaders sample (base colour, emissive and, for a marked
+            // actor asset, the surface map that its metallicRoughness and occlusion slots share).
             materialData.BaseColorTexture = DecodeTexture(material, "BaseColor");
             materialData.EmissiveTexture = DecodeTexture(material, "Emissive");
+            if (isActorAsset)
+            {
+                materialData.SurfaceTexture =
+                    DecodeTexture(material, "MetallicRoughness") ?? DecodeTexture(material, "Occlusion");
+            }
 
             // Log material properties
             Log($"Material '{material.Name}':");

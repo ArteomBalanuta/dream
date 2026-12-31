@@ -62,6 +62,13 @@ than copied, and the self-test checks them against the spec's stated values.
 Units. Positions are in the engine's world units, the unit the point-light radii are in (brazier radius 10).
 The engine has no metre: the spec's derived table reads a world unit as a metre, so METRE = 1.0 here, stated
 once, and every distance argument is a world unit.
+
+Marked actor assets. The second half of this module is the contract `contracts.actor_look`: the branch of
+enemyFragment.glsl behind uActorMaterial.x (actorSurface.glsl), followed by the post pass as far as it moves a
+pixel by itself (the highlight shoulder and the shadow neutralisation of postTone.glsl), so that `shade` gives what
+the screen shows. Its positions are rig units, and so are the radii of its point lights. Not in the picture:
+received shadows (unless handed in), clouds, fog, mist, bloom and MSAA. Everything above this paragraph describes
+the unmarked path, and its callers keep their results.
 """
 from __future__ import annotations
 
@@ -69,6 +76,8 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+
+from contracts import actor_look as look
 
 F64 = np.float64
 
@@ -485,33 +494,323 @@ def m3_measure(surfaces, azimuths=M3_AZIMUTHS, height_px: int = 256, **kw) -> di
 
 # --------------------------------------------------------------------------- marked actor assets (contracts.actor_look)
 
+RIG_PER_WORLD = 2.2337                   # rig units in one world unit: the figure's height in the two
+ACTOR_EXPOSURE_NEUTRAL = 1.6
+ALBEDO_CEILING = 0.42                    # albedoCeiling of actor_asset.json, EquipmentTint.MaxAlbedoChannel
+MIN_ROUGHNESS, MAX_SHININESS = 0.18, 512.0   # surface.glsl
+FLASH_OFFSET = (0.9, -0.55, -0.55)       # ActorFlash.Offset at full strength
+HOVER_RIM_POWER = 2.0                    # enemyFragment.glsl ActorRimPower
+TONE_KNEE = 0.80                         # postTone.glsl DreamToneKnee
+NEUTRALISE_EDGE = 0.08                   # postTone.glsl DreamShadowNeutraliseEdge
+NEUTRALISE_STRENGTH = 0.80               # PostSettings.DefaultShadowNeutraliseStrength
+DAY_AMBIENT_GROUND = (0.17, 0.16, 0.14)  # SkyModelKeyframes.DayAmbientGround
+DAY_ACTOR_AMBIENT_SCALE = 3.25           # SkyModelKeyframes.DayActorAmbientScale
+NEUTRAL_ACTOR_FLOOR = 0.35
+# The sun of `neutral`: the noon sun's height and strength, turned 60 degrees from the game camera, so it lights the
+# figure from screen left. Written out, because `neutral` does not follow the game's daylight.
+NEUTRAL_SUN = (-0.12940952, 0.86602540, 0.48296291)
+NEUTRAL_SUN_COLOUR = (0.82, 0.8036, 0.7708)
+# The torch and the brazier stand 1.1 world units to screen left of the figure, 1.3 above the ground.
+LAMP_POSITION = (-1.74, 2.90, 1.74)
+GROUND_ALBEDO = (0.20, 0.19, 0.15)
+
+
+def _finite(value, what: str) -> np.ndarray:
+    try:
+        a = np.asarray(value, dtype=F64)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what}: not numbers") from None
+    if not np.isfinite(a).all():
+        raise ValueError(f"{what}: not finite")
+    return a
+
+
+def _shaped(value, shape: tuple, what: str) -> np.ndarray:
+    a = _finite(value, what)
+    if a.shape != shape:
+        raise ValueError(f"{what}: shape {a.shape}, {shape} wanted")
+    return a
+
+
+def _asset_contract() -> dict:
+    from contracts import artkit
+    return artkit.contract("actor_asset")
+
 
 def lights() -> dict:
-    raise NotImplementedError("lights")
+    """"neutral", "day", "night", "torch", "brazier". `day` is the game's noon; `neutral` is fixed for good."""
+    def tup(a) -> tuple:
+        return tuple(float(x) for x in a)
+
+    none = (0.0, 0.0, 0.0)
+    sun = noon_sun_direction()
+    night = night_env(22.0)
+    moon = night.directionals[0]
+    neutral = look.Light("neutral", ACTOR_EXPOSURE_NEUTRAL, (0.20, 0.22, 0.26), (0.17, 0.16, 0.14),
+                         DAY_ACTOR_AMBIENT_SCALE, NEUTRAL_ACTOR_FLOOR, NEUTRAL_SUN, NEUTRAL_SUN_COLOUR,
+                         (0.0, 1.0, 0.0), none, ())
+    day = look.Light("day", 1.0, DAY_AMBIENT_SKY, DAY_AMBIENT_GROUND, DAY_ACTOR_AMBIENT_SCALE, DAY_ACTOR_FLOOR,
+                     tup(sun), tup(_v(DAY_SUN_COLOUR) * DAY_SUN_INTENSITY), tup(-sun), none, ())
+    dark = look.Light("night", 1.0, night.ambient_sky, night.ambient_ground, night.ambient_scale, night.floor,
+                      tup(-_v(moon.direction)), none, tup(moon.direction), tup(moon.colour), ())
+
+    def lamp(name: str, source: PointLight):
+        point = look.PointLight(LAMP_POSITION, source.colour, source.radius * RIG_PER_WORLD)
+        return dark._replace(name=name, points=(point,))
+
+    return {light.name: light for light in
+            (neutral, day, dark, lamp("torch", torch((0.0, 0.0, 0.0))), lamp("brazier", brazier((0.0, 0.0, 0.0))))}
 
 
 def material(kind: str):
-    raise NotImplementedError("material")
+    """The row of the material table in actor_asset.json."""
+    rows = _asset_contract()["materials"]
+    if not isinstance(kind, str) or kind not in rows:
+        raise ValueError(f"unknown material: {kind!r}")
+    row = rows[kind]
+    albedo = None if row["albedo"] is None else tuple(float(x) for x in row["albedo"])
+    low, high = row["roughnessRange"] or (row["roughness"], row["roughness"])
+    return look.Material(kind, albedo, float(row["metal"]), float(row["roughness"]), (float(low), float(high)),
+                         float(row["trim"]))
 
 
 def tint(tier: str | None):
-    raise NotImplementedError("tint")
+    """The row under `tints`; None = NEUTRAL (body, villagers, drops)."""
+    if tier is None:
+        return look.NEUTRAL
+    rows = _asset_contract()["tints"]
+    if not isinstance(tier, str) or tier not in rows:
+        raise ValueError(f"unknown tier: {tier!r}")
+    return look.Tint(*(tuple(float(x) for x in rows[tier][part]) for part in ("primary", "accent")))
 
 
 def tinted(albedo, trim, tint) -> np.ndarray:
-    raise NotImplementedError("tinted")
+    """The albedo with the tint and its ceiling (actorSurface.glsl dreamActorAlbedo)."""
+    base = _finite(albedo, "albedo")
+    if base.ndim != 2 or base.shape[1] != 3:
+        raise ValueError(f"albedo: shape {base.shape}, (N, 3) wanted")
+    share = _shaped(trim, (len(base),), "trim")[:, None]
+    primary, accent = _shaped(tint.primary, (3,), "tint"), _shaped(tint.accent, (3,), "tint")
+    return np.minimum(base * (primary * (1.0 - share) + accent * share), ALBEDO_CEILING)
 
 
-def shade(surface, view, light, *, tint=None, flash: float = 0.0, rim=(0, 0, 0), sun_visibility=1.0):
-    raise NotImplementedError("shade")
+def _dot(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return (a * b).sum(-1, keepdims=True)
 
 
-def ground(light, albedo=(0.20, 0.19, 0.15)) -> tuple:
-    raise NotImplementedError("ground")
+def _normalised(a: np.ndarray) -> np.ndarray:
+    return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-12)
+
+
+def _ramp(e0, e1, x: np.ndarray) -> np.ndarray:
+    """GLSL smoothstep, over arrays."""
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _lobe(n, v, to_light, shininess, f0) -> np.ndarray:
+    """surface.glsl dreamEquipLobe; the light's colour is not in it."""
+    ndl = np.maximum(_dot(n, to_light), 0.0)
+    half = to_light + v
+    h = _normalised(half)
+    spec = np.maximum(_dot(n, h), 0.0) ** shininess * ((shininess + 8.0) / (8.0 * 3.14159265))
+    fresnel = f0 + (1.0 - f0) * (1.0 - np.maximum(_dot(h, v), 0.0)) ** 5.0
+    return np.where((ndl > 0.0) & (_dot(half, half) >= 1e-8), fresnel * (ndl * spec), 0.0)
+
+
+def _points(light, n, v, position, shininess, f0) -> tuple[np.ndarray, np.ndarray]:
+    """pointLights.glsl: the diffuse sum of dreamPointLights and the highlights of dreamPointSpecular."""
+    diffuse, spec = np.zeros_like(n), np.zeros_like(n)
+    for point in light.points:
+        colour = _shaped(point.colour, (3,), "point colour")
+        to = _shaped(point.position, (3,), "point position")[None, :] - position
+        d2 = _dot(to, to)
+        s = d2 / (float(point.radius) ** 2)
+        w = np.clip(1.0 - s * s, 0.0, 1.0)
+        f = POINT_PEAK * w * w / (1.0 + POINT_CORE * s)
+        towards = to / np.sqrt(np.maximum(d2, 1e-4))
+        ndl = np.maximum(_dot(n, towards), 0.0)
+        diffuse += colour * (f * (0.25 + 0.75 * ndl))
+        h = _normalised(towards + v)
+        lobe = np.maximum(_dot(n, h), 0.0) ** shininess * ((shininess + 8.0) / (8.0 * 3.14159265))
+        fresnel = f0 + (1.0 - f0) * (1.0 - np.maximum(_dot(h, v), 0.0)) ** 5.0
+        spec += np.where((f > 0.0) & (ndl > 0.0), colour * fresnel * (f * ndl * lobe), 0.0)
+    return diffuse, spec
+
+
+def _screen(colour: np.ndarray) -> np.ndarray:
+    """postTone.glsl: the shoulder on the max channel, then the neutralisation of the darkest pixels."""
+    top = colour.max(-1, keepdims=True)
+    over = np.maximum(top - TONE_KNEE, 0.0)
+    head = 1.0 - TONE_KNEE
+    mapped = TONE_KNEE + head * (over / (over + head))
+    colour = np.where(top > TONE_KNEE, colour * (mapped / np.maximum(top, TONE_KNEE)), colour)
+    top = colour.max(-1, keepdims=True)
+    weight = (1.0 - _ramp(0.0, NEUTRALISE_EDGE, top)) * NEUTRALISE_STRENGTH
+    return np.clip(colour + (top - colour) * weight, 0.0, 1.0)
+
+
+def shade(surface, view, light, *, tint=look.NEUTRAL, flash: float = 0.0, rim=(0, 0, 0), sun_visibility=1.0):
+    """(N,3), what the screen shows, 0..1. `view` points from the surface to the eye, (3,) or (N,3). Pure;
+    ValueError for shapes that do not match, numbers that are not finite and a light that is none."""
+    if not isinstance(light, look.Light):
+        raise ValueError(f"unknown light: {light!r}")
+    albedo = _finite(surface.albedo, "albedo")
+    if albedo.ndim != 2 or albedo.shape[1] != 3:
+        raise ValueError(f"albedo: shape {albedo.shape}, (N, 3) wanted")
+    count = len(albedo)
+    n = _normalised(_shaped(surface.normal, (count, 3), "normal"))
+    position = _shaped(surface.position, (count, 3), "position")
+    o, r, m = (_shaped(getattr(surface, name), (count,), name)[:, None]
+               for name in ("occlusion", "roughness", "metal"))
+    glow = 0.0 if surface.glow is None else _shaped(surface.glow, (count, 3), "glow")
+    v = _finite(view, "view")
+    v = _normalised(_shaped(np.broadcast_to(v, (count, 3)) if v.shape == (3,) else v, (count, 3), "view"))
+    visible = _finite(sun_visibility, "sun_visibility")
+    visible = np.broadcast_to(visible, (count,)) if visible.ndim == 0 else _shaped(visible, (count,), "sun_visibility")
+    visible = visible[:, None]
+    flash = float(_shaped(flash, (), "flash"))
+    hover = _shaped(rim, (3,), "rim")
+
+    a = tinted(albedo, surface.trim, tint) * np.maximum(1.0 + flash * _v(FLASH_OFFSET), 0.0)
+
+    sky, ground_light = _v(light.ambient_sky), _v(light.ambient_ground)
+    sun_to, moon_to = _v(light.sun_direction)[None, :], _v(light.moon_direction)[None, :]
+    sun, moon = _v(light.sun_colour), _v(light.moon_colour)
+    map_is_sun = float(_v(LUMA) @ sun) >= float(_v(LUMA) @ moon)
+    sun_share, moon_share = (visible, 1.0) if map_is_sun else (1.0, visible)
+
+    shininess = np.clip(2.0 / np.maximum(r, MIN_ROUGHNESS) ** 4 - 2.0, 2.0, MAX_SHININESS)
+    f0 = 0.04 + (a * 2.2 - 0.04) * m
+    point_diffuse, point_spec = _points(light, n, v, position, shininess, f0)
+    direct = (np.maximum(_dot(n, sun_to), 0.0) * sun * sun_share
+              + np.maximum(_dot(n, moon_to), 0.0) * moon * moon_share + point_diffuse) * ACTOR_DIRECT_SCALE
+
+    ambient = ground_light + (sky - ground_light) * (n[:, 1:2] * 0.5 + 0.5)
+    occluded = 0.45 + 0.55 * o
+    falling = ambient * light.ambient_scale * o + direct * occluded
+    body = a * (1.0 - 0.60 * m)
+    lit = np.maximum(body * falling, body * light.floor * o)
+
+    facing = _dot(n, v)
+    edge = np.maximum(1.0 - np.maximum(facing, 0.0), 0.0)
+    cloth = _ramp(0.84, 0.94, r) * (1.0 - m)
+    lit = lit + 0.60 * cloth * a * edge * edge * falling
+
+    width = 0.12 + 0.90 * r
+    reflected = 2.0 * facing * n - v
+    up = _ramp(-width, width, reflected[:, 1:2] - 0.15)
+    mirror = ((ground_light * 0.45 * (1.0 - up) + sky * 0.80 * up) * light.ambient_scale * o
+              + direct * 0.55 * occluded)
+    fresnel = f0 + (np.maximum(1.0 - r, f0) - f0) * edge ** 5.0
+    lit = lit + mirror * fresnel / max(light.exposure, 1.0)
+
+    lobes = (_lobe(n, v, sun_to, shininess, f0) * sun * sun_share
+             + _lobe(n, v, moon_to, shininess, f0) * moon * moon_share + point_spec)
+    lit = lit + lobes * 0.30 * occluded
+
+    rim_colour = sky * (1.0 + (a * 2.4 - 1.0) * m) * (0.06 + 0.70 * m * (1.0 - r))
+    lit = lit + (rim_colour + sky * light.ambient_scale * 0.10 + moon * 1.10) * edge * edge * edge * o
+
+    if hover.sum() > 0.0:
+        hovered = hover * (1.0 - np.clip(facing, 0.0, 1.0)) ** HOVER_RIM_POWER * (facing > 0.0)
+        room = np.maximum(1.0 / max(light.exposure, 0.01) - lit.max(-1, keepdims=True), 0.0)
+        peak = hovered.max(-1, keepdims=True)
+        lit = lit + hovered * np.where(peak > room, room / np.maximum(peak, 1e-12), 1.0)
+
+    return _screen(lit * light.exposure + glow)
+
+
+def ground(light, albedo=GROUND_ALBEDO) -> tuple:
+    """The terrain under the figure's feet as the screen shows it: up-facing, without the actors' scale and floor."""
+    a = _shaped(albedo, (3,), "albedo")
+    up = np.array([[0.0, 1.0, 0.0]])
+    falling = _v(light.ambient_sky)[None, :] + np.zeros((1, 3))
+    for towards, colour in ((light.sun_direction, light.sun_colour), (light.moon_direction, light.moon_colour)):
+        falling = falling + max(float(_v(towards)[1]), 0.0) * _v(colour)
+    falling = falling + _points(light, up, up, np.zeros((1, 3)), 2.0, 0.04)[0]
+    return tuple(float(x) for x in _screen(falling * a * light.exposure)[0])
+
+
+LAB_WHITE = (0.95047, 1.0, 1.08883)
+REPORT_KINDS = ("steel", "iron", "gold", "leather", "cloth", "wood", "bone", "lacquer")
+METAL_SLACK, ROUGHNESS_SLACK = 0.1, 0.02    # painting moves metalness a little and keeps roughness in the range
+CREASE_OCCLUSION, OPEN_OCCLUSION = 0.70, 0.90
+
+
+def _lab(rgb) -> np.ndarray:
+    """CIE Lab (D65) of a colour the screen shows, read as sRGB."""
+    c = np.clip(_v(rgb), 0.0, 1.0)
+    linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = _v(((0.4124, 0.3576, 0.1805), (0.2126, 0.7152, 0.0722), (0.0193, 0.1192, 0.9505))) @ linear / _v(LAB_WHITE)
+    f = np.where(xyz > (6 / 29) ** 3, np.cbrt(xyz), xyz / (3 * (6 / 29) ** 2) + 4 / 29)
+    return _v((116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])))
+
+
+def _kinds(albedo: np.ndarray, metal: np.ndarray, roughness: np.ndarray) -> np.ndarray:
+    """(N,) number in REPORT_KINDS, -1 for none: the row whose metalness, roughness and albedo fit, of several the
+    one with the nearest albedo."""
+    contract = _asset_contract()
+    tolerance = contract["limits"]["plateAlbedoMeanTolerance"]
+    luma = albedo @ _v(LUMA)
+    away = np.full((len(REPORT_KINDS), len(albedo)), np.inf)
+    for i, kind in enumerate(REPORT_KINDS):
+        row = material(kind)
+        low, high = row.roughness_range
+        fits = ((np.abs(metal - row.metal) <= METAL_SLACK)
+                & (roughness >= low - ROUGHNESS_SLACK) & (roughness <= high + ROUGHNESS_SLACK))
+        if row.albedo is None:
+            away[i] = np.where(fits, 1.0, np.inf)    # a row with its own albedo wins over one that takes any
+        else:
+            own = float(_v(LUMA) @ _v(row.albedo))
+            fits &= np.abs(luma - own) <= tolerance * own
+            away[i] = np.where(fits, np.linalg.norm(albedo - _v(row.albedo), axis=1), np.inf)
+    return np.where(np.isfinite(away.min(axis=0)), away.argmin(axis=0), -1)
 
 
 def material_report(surface, rgb, *, ground, edge) -> dict:
-    raise NotImplementedError("material_report")
+    """The numbers of rendering 5 for one picture, under the names of `look` in actor_asset.json. A number that the
+    picture has nothing to measure for is left out.
+
+    setKinds       the smallest Lab distance between the median colours of two kinds in the picture
+    steelContrast  the upper over the lower percentile of the steel's brightness
+    glare          the share of the pixels brighter than the glare limit
+    crease         the median brightness of the occluded pixels over that of the open ones
+    outline        the share of the edge pixels that stand off the ground, brighter or darker, by the ratio
+    """
+    albedo = _finite(surface.albedo, "albedo")
+    if albedo.ndim != 2 or albedo.shape[1] != 3:
+        raise ValueError(f"albedo: shape {albedo.shape}, (N, 3) wanted")
+    count = len(albedo)
+    colour = _shaped(rgb, (count, 3), "rgb")
+    occlusion, roughness, metal = (_shaped(getattr(surface, name), (count,), name)
+                                   for name in ("occlusion", "roughness", "metal"))
+    floor_luma = float(_v(LUMA) @ _shaped(ground, (3,), "ground"))
+    touches = np.asarray(edge)
+    if touches.shape != (count,) or touches.dtype != bool:
+        raise ValueError(f"edge: ({count},) of bool wanted")
+
+    limits = _asset_contract()["look"]
+    luma = colour @ _v(LUMA)
+    kinds = _kinds(albedo, metal, roughness)
+    report = {}
+    medians = [_lab(np.median(colour[kinds == i], axis=0)) for i in range(len(REPORT_KINDS)) if (kinds == i).any()]
+    if len(medians) > 1:
+        report["setKinds"] = min(float(np.linalg.norm(a - b)) for i, a in enumerate(medians) for b in medians[i + 1:])
+    steel = luma[kinds == REPORT_KINDS.index("steel")]
+    if len(steel):
+        high, low = np.percentile(steel, limits["steelContrast"]["percentiles"])
+        report["steelContrast"] = float(high / max(low, 1e-6))
+    if count:
+        report["glare"] = float(np.mean(luma > limits["glare"]["above"]))
+    folds, open_ = luma[occlusion <= CREASE_OCCLUSION], luma[occlusion >= OPEN_OCCLUSION]
+    if len(folds) and len(open_):
+        report["crease"] = float(np.median(folds) / max(float(np.median(open_)), 1e-6))
+    if touches.any():
+        seen = luma[touches]
+        ratio = np.maximum(seen, floor_luma) / np.maximum(np.minimum(seen, floor_luma), 1e-6)
+        report["outline"] = float(np.mean(ratio >= limits["outline"]["ratio"]))
+    return report
 
 
 # --------------------------------------------------------------------------- the contract check
@@ -542,6 +841,33 @@ CONTRACT = (
     ("pointLights.glsl", "const float PointPeak = 1.27;"),
     ("pointLights.glsl", "const float PointCore = 8.0;"),
     ("pointLights.glsl", "sum += uPointLightColor[i].rgb * (f * (0.25 + 0.75 * lambert)) * visibility;"),
+    ("actorSurface.glsl", 'return min(base * mix(uItemTintPrimary, uItemTintAccent, trim), vec3(0.42));'),
+    ("actorSurface.glsl", 'float oD = mix(0.45, 1.0, o);'),
+    ("actorSurface.glsl", 'vec3 body = a * (1.0 - 0.60 * m);'),
+    ("actorSurface.glsl", 'float edge = max(1.0 - max(dot(n, v), 0.0), 0.0);'),
+    ("actorSurface.glsl", 'float cloth = smoothstep(0.84, 0.94, r) * (1.0 - m);'),
+    ("actorSurface.glsl", 'lit += 0.60 * cloth * a * edge * edge * light;'),
+    ("actorSurface.glsl", 'float w = 0.12 + 0.90 * r;'),
+    ("actorSurface.glsl", 'float up = smoothstep(-w, w, reflect(-v, n).y - 0.15);'),
+    ("actorSurface.glsl", 'vec3 mirror = mix(uAmbientGround.rgb * 0.45, uAmbientSky.rgb * 0.80, up) * uLightingParams.z * o + direct * 0.55 * oD;'),
+    ("actorSurface.glsl", 'vec3 fres = f0 + (max(vec3(1.0 - r), f0) - f0) * pow(edge, 5.0);'),
+    ("actorSurface.glsl", 'lit += mirror * fres / max(uLightingParams.x, 1.0);'),
+    ("actorSurface.glsl", 'vec3 lobes = dreamEquipLobe(n, v, uSunDirection.xyz, shin, f0) * uSunDirection.w * uSunColor.rgb * (mapIsSun ? mapV : 1.0);'),
+    ("actorSurface.glsl", 'lobes += dreamEquipLobe(n, v, uMoonDirection.xyz, shin, f0) * uMoonDirection.w * uMoonColor.rgb * (mapIsSun ? 1.0 : mapV);'),
+    ("actorSurface.glsl", 'lit += lobes * 0.30 * oD;'),
+    ("actorSurface.glsl", 'vec3 rimColour = uAmbientSky.rgb * mix(vec3(1.0), a * 2.4, m) * (0.06 + 0.70 * m * (1.0 - r));'),
+    ("actorSurface.glsl", 'lit += (rimColour + uAmbientSky.rgb * uLightingParams.z * 0.10 + moon * 1.10) * edge * edge * edge * o;'),
+    ("postTone.glsl", "const float DreamToneKnee = 0.80;"),
+    ("postTone.glsl", "float mapped = DreamToneKnee + (DreamToneHead * (t / (t + DreamToneHead)));"),
+    ("postTone.glsl", "const float DreamShadowNeutraliseEdge = 0.08;"),
+    ("postTone.glsl", "float w = (1.0 - smoothstep(0.0, DreamShadowNeutraliseEdge, m)) * clamp(strength, 0.0, 1.0);"),
+    ("surface.glsl", "const float EquipMinRoughness = 0.18;"),
+    ("surface.glsl", "const float EquipMaxShininess = 512.0;"),
+    ("surface.glsl", "float spec = pow(max(dot(n, h), 0.0), shininess) * ((shininess + 8.0) * EquipLobeNormalisation);"),
+    ("surface.glsl", "return clamp(2.0 / (a * a * a * a) - 2.0, 2.0, EquipMaxShininess);"),
+    ("surface.glsl", "return mix(vec3(0.04), albedo * 2.2, metallic);"),
+    ("pointLights.glsl", "float lambert = max(dot(n, toLight * inversesqrt(max(d2, 1e-4))), 0.0);"),
+    ("enemyFragment.glsl", "const float ActorRimPower = 2.0;"),
 )
 
 # The header's own spelling of the same contract, as it appears in the docstring above (math notation, not GLSL).
