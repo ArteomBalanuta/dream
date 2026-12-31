@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from contracts import artkit, clip_player  # noqa: E402
 
-REQUIREMENTS = ("R172", "R173", "R177")
+REQUIREMENTS = ("R172", "R173", "R174", "R177")
 
 ROOT = Path(__file__).resolve().parents[5]
 FORMAT = json.loads((ROOT / "tools/ui-assets/contracts/clip_format.json").read_text(encoding="utf-8"))["enemies"]
@@ -154,5 +154,45 @@ def r173_r177_the_feet_follow_the_ground_and_slide_at_most_half_as_much():
     assert not refused, "\n".join(refused)
 
 
+def r174_a_hit_moves_the_body_standing_and_running_and_is_no_death():
+    refused = []
+    seen = 2 * measure.PIXEL  # REQ-4: a movement of 2 px or more is visible
+    for name, clips in NAMES.items():
+        found = hit_clips(name)
+        model = model_of(name)
+        scale = measure.scale_of(model, FORMAT[name]["size"])
+        standing = measure.skin(model, poses(name, clips["idle"], [0.0]))
+        died = measure.skin(model, poses(name, clips["die"], [seconds_of(model, clips["die"])]))
+        fall = measure.sink(died, standing, scale)
+        assert fall > seen, f"{name}: death lowers the body by only {fall:.3f}, so it cannot be told from a hit"
+        full = max(gait["speed"] for gait in FORMAT[name]["gaits"].values())
+        for clip in found:
+            length = seconds_of(model, clip)
+            since = np.arange(0.0, length, measure.FRAME)
+            for base, speed in (("idle", None), ("full", full)):
+                case = f"{name} {clip} on {base}"
+                plain = measure.skin(model, poses(name, clips[base], 1.0 + since, speed=speed))
+                struck = measure.skin(model, np.array([clip_player.enemy_pose_at(
+                    name, clips[base], float(1.0 + at), speed=speed, hit=clip, hit_seconds=float(at)).joints
+                    for at in since]))
+                moved = measure.farthest_move(struck, plain, scale)
+                if moved < seen:
+                    refused.append(f"{case}: the body moves {moved:.3f}, visible from {seen}")
+                # half of the fall of death: a reaction that goes deeper reads as the beginning of one
+                sunk = measure.sink(struck, plain, scale)
+                if sunk > fall / 2:
+                    refused.append(f"{case}: the body comes down {sunk:.3f}, limit {fall / 2:.3f} (half of its death)")
+                after = 1.0 + length + 0.25
+                left = measure.farthest_move(
+                    measure.skin(model, poses(name, clips[base], [after], speed=speed, hit=clip,
+                                              hit_seconds=length + 0.25)),
+                    measure.skin(model, poses(name, clips[base], [after], speed=speed)), scale)
+                if left > measure.PIXEL:
+                    refused.append(f"{case}: .25 s after the hit the body is still {left:.3f} away, "
+                                   f"limit {measure.PIXEL}")
+    assert not refused, "\n".join(refused)
+
+
 run(r172_r177_no_joint_turns_more_than_12_degrees_because_of_a_change_of_clip,
-    r173_r177_the_feet_follow_the_ground_and_slide_at_most_half_as_much)
+    r173_r177_the_feet_follow_the_ground_and_slide_at_most_half_as_much,
+    r174_a_hit_moves_the_body_standing_and_running_and_is_no_death)
