@@ -21,8 +21,10 @@ def pieces_of_any_two_slots_do_not_cross():
     shared = (prepared, _fit.skin_matrices(joints, body.rest), np.arange(len(prepared.points)))
     results = [h for h, _ in _fit.pool_map(_fit.piece_heights, shared, pieces)]
     welded = _fit.welded_faces(body.mesh.positions, body.mesh.faces)
-    area = [prepared.at.area[h[0] > -_fit.REACH_OUT].sum() for h in results]
-    problems, measured = [], 0
+    area = [prepared.at.area[np.isfinite(h[0])].sum() for h in results]  # at rest
+    problems = [f"R100: {p.name} covers none of the body at rest, a worn piece was expected over it"
+                for p, a in zip(pieces, area) if a <= 0 and _fit.slot_of(p.name) != "companion"]
+    measured = 0
     for i, j in pairs:
         measured += 1
         smaller = min(area[i], area[j])

@@ -378,15 +378,17 @@ def piece_heights(shared, piece: Piece) -> tuple[np.ndarray, np.ndarray]:
 
 
 def through_of_piece(shared, piece: Piece) -> tuple[float, int, float]:
-    """R098 for one piece: the worst share over the poses, that pose, and the covered area."""
+    """R098 for one piece: the worst share over the poses, that pose, and the area of body it lies over at rest,
+    hidden or not."""
     prepared, matrices = shared
     body, at = prepared.body, prepared.at
     height, on = heights(prepared.points, prepared.normals, prepared.limb, piece.positions[piece.faces],
                          piece.limb)
     hidden = np.isin(body.region[at.face], list(piece.hides))
+    under = float(at.area[on >= 0].sum())
     bound = np.flatnonzero((on >= 0) & ~hidden)
     if not len(bound):
-        return 0.0, 0, 0.0
+        return 0.0, 0, under
     side = outward_side(prepared.normals[bound], piece.positions[piece.faces[on[bound]]])
     used, corners = np.unique(piece.faces[on[bound]], return_inverse=True)
     corners = corners.reshape(-1, 3)
@@ -406,7 +408,7 @@ def through_of_piece(shared, piece: Piece) -> tuple[float, int, float]:
         share = shows_through(points, triangles, side, few.area, counted)
         if share.max() > worst:
             worst, pose = float(share.max()), first + int(share.argmax())
-    return worst, pose, float(few.area.sum())
+    return worst, pose, under
 
 
 # the places where two pieces meet ---------------------------------------------------------------

@@ -59,11 +59,18 @@ def pieces_of_any_two_slots_leave_no_gap():
         if slots == ("head", "body") and first.name not in HELMS:
             continue
         for limb in meeting.get(slots, []):
+            # both pieces of a junction reach into it; one that does not is not where it is worn
+            absent = [pieces[k].name for k in (i, j) if not covers[k][0][limb.index].any()]
+            if absent:
+                problems += [f"R099: {name}: covers nothing at the {limb.name}, where it meets the {other} piece"
+                             for name, other in zip((first.name, second.name), slots[::-1]) if name in absent]
+                continue
             worst, pose = max((_fit.widest_gap(limb, covers[i][p], covers[j][p], normals[p], matrices[p, :, :, :3]), p)
                               for p in range(len(names)))
             if worst > _fit.GAP_LIMIT_PX:
                 problems.append(f"R099: {first.name} + {second.name}: a gap of {worst:.1f} px at the {limb.name} "
                                 f"in {names[pose]}, limit {_fit.GAP_LIMIT_PX:.0f} px")
+    problems = list(dict.fromkeys(problems))  # a piece that is absent is named once
     assert measured == _fit.PAIR_COUNT, f"R099: {measured} of {_fit.PAIR_COUNT} pairs measured"
     _fit.report(problems)
 
