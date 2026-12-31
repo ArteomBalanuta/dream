@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 import _pictures_read as read
 from _accept import run
 
-REQUIREMENTS = ("R000", "R237", "R238", "R239", "R240")
+REQUIREMENTS = ("R000", "R237", "R238", "R239", "R240", "R241", "R242", "R243")
 
 # The 27 worn and 23 held ids of the game's catalogues (D-22).
 WORN = [f"worn.{slot}.{name}" for slot, names in (
@@ -218,6 +218,67 @@ def r240_any_clip_is_drawn_at_any_moment():
     assert not read.differ(at, by_phase), "--at and --phase give different pictures of one moment"
 
 
+def _bare(yaw, size, extra=()):
+    return read.picture(["clip", "idle", "--at", "0", "--look", "neutral", "--yaw", str(yaw), *extra], size=size)
+
+
+def r241_the_camera_is_the_games():
+    """Pitch 50, field of view 35, yaw 45: the posed body and its grips fall where the game's camera puts them."""
+    read.need_tool()
+    points, faces, grips = read.posed("idle", 0.0)
+    for yaw in (45, 225):
+        projected = read.project(points, yaw)
+        enlarged = read.figure(_bare(yaw, "enlarged"))
+        scale = read.height(enlarged) / float(np.ptp(projected[:, 1]))
+        expected = read.silhouette(projected, faces, scale)
+        common = read.overlap(enlarged, expected)
+        # 5 degrees of pitch change the figure's height by 7 %, which leaves less than .9 in common
+        assert common >= .9, f"yaw {yaw}: only {common:.0%} in common with the body seen by the game's camera"
+
+        # A known point: what a sword in a hand adds lies at that hand's grip, not at the other one.
+        bare = _bare(yaw, "real")
+        shape = read.figure(bare)
+        top, _, left, _ = read.box(shape)
+        offset = np.array([left, top]) - projected.min(axis=0)
+        where = {socket: read.project([point], yaw)[0] + offset for socket, point in grips.items()}
+        for entry, mine, other in (("held.weapon.sword", "grip-r", "grip-l"),
+                                   ("off.held.weapon.sword", "grip-l", "grip-r")):
+            armed = _bare(yaw, "real", ["--wear", entry, "--allow-missing"])
+            ys, xs = np.nonzero(read.changed(bare, armed, read.figure(armed) | shape))
+            assert len(ys), f"yaw {yaw}: {entry} adds nothing to the picture"
+            added = np.stack([xs, ys], 1)
+            near = {s: float(np.linalg.norm(added - where[s], axis=1).min()) for s in (mine, other)}
+            # the grip lies inside the fist; its pommel and guard show within a tenth of a unit, 4 px
+            assert near[mine] <= 4 < near[other], (
+                f"yaw {yaw}: {entry} shows {near[mine]:.0f} px from {mine} and {near[other]:.0f} px from {other}")
+
+
+def r242_pictures_at_the_real_size():
+    """The figure is as high as in the game at 1440x1024 and 18 m, about 91 px (D-69), within 2 px (REQ-4)."""
+    read.need_tool()
+    points, _, _ = read.posed("idle", 0.0)
+    for yaw in (45, 225):
+        got = read.height(read.figure(_bare(yaw, "real")))
+        expected = float(np.ptp(read.project(points, yaw)[:, 1]))
+        assert abs(got - expected) <= read.VISIBLE, f"yaw {yaw}: {got} px high, the game shows {expected:.0f} px"
+
+
+def r243_enlarged_pictures():
+    """The same camera with the figure 900 px high (contract PictureTool); 2 % for how the idle stands."""
+    read.need_tool()
+    out = read.render(["clip", "idle", "--at", "0", *ONE, "--size", "both"])
+    sizes = {size: read.load(read.pictures(out, size)[0]) for size in ("real", "enlarged")}
+    shapes = {size: read.figure(picture) for size, picture in sizes.items()}
+    got = read.height(shapes["enlarged"])
+    assert abs(got - 900) <= 18, f"enlarged: the figure is {got} px high, not 900"
+    points, faces, _ = read.posed("idle", 0.0)
+    projected = read.project(points, 45)
+    expected = read.silhouette(projected, faces, got / float(np.ptp(projected[:, 1])))
+    common = read.overlap(shapes["enlarged"], expected)
+    assert common >= .9, f"enlarged: only {common:.0%} in common with the game's view of the body"
+    assert got >= 5 * read.height(shapes["real"]), "the enlarged picture is not larger than the real one"
+
+
 run(r000_the_figure_is_found_beside_its_label,
     r000_a_change_of_the_figure_is_seen_and_of_the_label_is_not,
     r000_an_outline_differs_by_shape_and_not_by_colour_or_place,
@@ -226,4 +287,7 @@ run(r000_the_figure_is_found_beside_its_label,
     r237_equipment_is_drawn_on_the_real_skeleton_without_a_window,
     r238_any_single_item_is_drawn,
     r239_any_full_set_is_drawn,
-    r240_any_clip_is_drawn_at_any_moment)
+    r240_any_clip_is_drawn_at_any_moment,
+    r241_the_camera_is_the_games,
+    r242_pictures_at_the_real_size,
+    r243_enlarged_pictures)
