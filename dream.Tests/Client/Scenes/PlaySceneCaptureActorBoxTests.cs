@@ -1,6 +1,9 @@
 using Dream.Client.Scenes;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Models;
+using Dream.Simulation.Inventory;
+using Dream.Tests.Support.Figure;
 using OpenTK.Mathematics;
 using SharpGLTF.Schema2;
 using Xunit;
@@ -107,5 +110,111 @@ public class PlaySceneCaptureActorBoxTests
             new Vector3(10f, 0f, 0f), 0f, PlayerModelAssetDefinition.Normalization.ResolveScaledDimensions(), equipment, new Vector3(4f, 0f, 0f));
 
         Assert.Equal(new Vector3(7f, 2f, 3f), points[^1]);
+    }
+
+    private static readonly ActorKey LocalActor = new(ActorKind.LocalPlayer, 0);
+
+    private static StandInDrawFacts DrawnFigure(ActorKey actor, Matrix4 modelMatrix)
+    {
+        StandInDrawFacts facts = new();
+        ActorAnimationReport report = new("forward-walk", 0.25f, 1.5f, null, 0f, MathHelper.DegreesToRadians(30f));
+        facts.Draw(actor, in modelMatrix, in report, new Box3(new Vector3(-0.5f, 0f, -0.25f), new Vector3(0.5f, 2f, 0.25f)));
+        return facts;
+    }
+
+    [Fact]
+    public void NewFigure_PointsAreItsDrawnBoxes_UnderItsModelMatrix()
+    {
+        StandInDrawFacts facts = DrawnFigure(LocalActor, Matrix4.CreateScale(2f) * Matrix4.CreateTranslation(10f, 1f, -3f));
+        List<Vector3> points = [];
+
+        Assert.True(PlayScene.TryFigurePoints(facts, points));
+
+        Assert.Equal(8, points.Count);
+        Assert.Equal(new Vector3(9f, 1f, -3.5f), new Vector3(points.Min(p => p.X), points.Min(p => p.Y), points.Min(p => p.Z)));
+        Assert.Equal(new Vector3(11f, 5f, -2.5f), new Vector3(points.Max(p => p.X), points.Max(p => p.Y), points.Max(p => p.Z)));
+    }
+
+    [Fact]
+    public void NewFigure_NotDrawn_GivesNoPointsAndNoClip()
+    {
+        StandInDrawFacts facts = DrawnFigure(new ActorKey(ActorKind.RemotePlayer, 7), Matrix4.Identity);
+        List<Vector3> points = [];
+
+        Assert.False(PlayScene.TryFigurePoints(facts, points));
+        Assert.Empty(points);
+        Assert.StartsWith("[hud-capture] actorclip none: ", PlayScene.FigureActorClipLine(facts));
+    }
+
+    [Fact]
+    public void NewFigure_ClipIsThatOfItsAnimationReport()
+    {
+        string line = PlayScene.FigureActorClipLine(DrawnFigure(LocalActor, Matrix4.Identity));
+
+        Assert.Equal(
+            "[hud-capture] actorclip forward-walk phase 0.25 playbackSpeed 1.50 upper none 0.00 strideTurnDeg 30.0", line);
+    }
+
+    [Theory]
+    [InlineData(true, " figure new")]
+    [InlineData(false, " figure old")]
+    public void BoxLine_HoldsTheProjectedPoints_AndEndsWithTheFigure(bool newFigure, string end)
+    {
+        List<Vector3> points = [new(-0.5f, 0f, 0f), new(0.5f, 2f, 0f)];
+        PlayScene.ProjectBounds(points, ViewProjection(), Viewport, out float x0, out float y0, out float x1, out float y1, out _);
+
+        string line = PlayScene.ActorBoxLine(points, ViewProjection(), Viewport, barTop: 700f, newFigure);
+
+        Assert.StartsWith(
+            $"[hud-capture] actorbox {(int)MathF.Floor(x0)},{(int)MathF.Floor(y0)},{(int)MathF.Ceiling(x1)},{(int)MathF.Ceiling(y1)} (",
+            line);
+        Assert.EndsWith(")" + end, line);
+    }
+
+    [Fact]
+    public void BoxLine_SaysWhyThereIsNoBox()
+    {
+        List<Vector3> behind = [new(12f, 14f, 12f)];
+        List<Vector3> seen = [new(-0.5f, 0f, 0f), new(0.5f, 2f, 0f)];
+
+        Assert.Equal(
+            "[hud-capture] actorbox none: the player is behind the camera",
+            PlayScene.ActorBoxLine(behind, ViewProjection(), Viewport, barTop: 700f, newFigure: true));
+        Assert.StartsWith(
+            "[hud-capture] actorbox none: nothing of the figure is on screen above the bar",
+            PlayScene.ActorBoxLine(seen, ViewProjection(), Viewport, barTop: 0f, newFigure: true));
+    }
+
+    [Fact]
+    public void WearStep_ShowsTheItemOnThePreview_AndOffTakesItAway()
+    {
+        GearPreview preview = new();
+        StandInEquipmentCatalog catalog = new();
+
+        string worn = PlayScene.ApplyWearStep(preview, "wear:held.tool.torch", catalog, _ => HeldLightKind.Torch);
+
+        Assert.Equal("[hud-capture] wear held.tool.torch| light Torch", worn);
+        Assert.True(preview.HasGear);
+        Assert.Equal(new PlayerEquipmentVisuals(MainHand: "held.tool.torch"), preview.Gear);
+        Assert.Equal(HeldLightKind.Torch, preview.HeldLight);
+
+        string off = PlayScene.ApplyWearStep(preview, "wear:off", catalog, _ => HeldLightKind.None);
+
+        Assert.Equal("[hud-capture] wear off light None", off);
+        Assert.False(preview.HasGear);
+    }
+
+    [Fact]
+    public void WearStep_Refused_ChangesNothing()
+    {
+        GearPreview preview = new();
+        StandInEquipmentCatalog catalog = new();
+        PlayScene.ApplyWearStep(preview, "wear:held.shield.kite", catalog, _ => HeldLightKind.None);
+
+        string line = PlayScene.ApplyWearStep(preview, "wear:no.such", catalog, _ => HeldLightKind.None);
+
+        Assert.StartsWith("[hud-capture] wear failed: ", line);
+        Assert.Contains("no.such", line);
+        Assert.Equal(new PlayerEquipmentVisuals(OffHand: "held.shield.kite"), preview.Gear);
     }
 }

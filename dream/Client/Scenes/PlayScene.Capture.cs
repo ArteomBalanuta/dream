@@ -5,7 +5,9 @@ using Dream.Application;
 using Dream.Client.Input;
 using Dream.Client.Presentation;
 using Dream.Multiplayer.Protocol;
+using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
+using Dream.Rendering.Equipment;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Models;
 using Dream.Rendering.Ui;
@@ -66,6 +68,8 @@ namespace Dream.Client.Scenes;
 //   dev:<sub>[:<arg>...][;<sub>...]  send "/dev <sub> <arg>...; ..." as a Command chat line (the server's
 //                             staging commands; needs dev commands on and a loopback connection), then idle
 //                             until one [dev] reply per subcommand arrives or the timeout ends; no PNG
+//   wear:<id>|off            show that item alone on the local player, or the own gear again; drawn only, the
+//                             inventory and the server do not see it; no PNG
 //   tod:<hours>|off          set this client's visual time of day override (decimal hours, [0,24)), or turn
 //                             it off; the server clock is untouched; no PNG
 // <slot> is 0..63 for a bag anchor (row * 8 + col; the drag target is where the item's anchor lands, with the
@@ -591,6 +595,12 @@ public partial class PlayScene
                 }
 
                 break;
+            case HudCaptureVerb.Wear:
+                _captureWritesPng = false;
+                _capturePhase = CapturePhase.Idle;
+                _captureIdleFrames = 1;
+                Console.WriteLine(ApplyWearStep(_gearPreview, name, EquipmentCatalog.Shipped, GalleryHeldLight));
+                break;
             case HudCaptureVerb.TimeOfDay:
                 _captureWritesPng = false;
                 _capturePhase = CapturePhase.Idle;
@@ -982,6 +992,12 @@ public partial class PlayScene
     // the same line, which is exactly contract C2's table: clip, raw |delta|, residual.
     private void LogCaptureActorClip()
     {
+        if (FigureSwitch.UseNew)
+        {
+            Console.WriteLine(FigureActorClipLine(_render.ActorFacts));
+            return;
+        }
+
         if (_render.LocalPlayers.LastAnimationFrame is not { } frame)
         {
             Console.WriteLine(
@@ -999,6 +1015,7 @@ public partial class PlayScene
 
     // The local player's projected screen bbox, so an actor crop is the renderer's own number instead of
     // a hand-typed guess at where the figure is (acceptance M7; check_look.py --actor-from-log reads it).
+    // The new figure's box holds what Render.ActorFacts says was drawn. For the old figure:
     //
     // The box is the UNION of two things, so it is never smaller than the figure drawn:
     //  1. the player model's authored bounds under the same model matrix the renderer builds
@@ -1032,6 +1049,21 @@ public partial class PlayScene
             return;
         }
 
+        Matrix4 viewProjection = camera.GetViewMatrix() * _render.ProjectionMatrix;
+        Vector2i viewport = _render.ViewportSize;
+        // The bar is opaque and drawn over the world, so anything under its top edge is not the figure.
+        float barTop = CaptureLayout().Bar.Y;
+
+        // The new figure is measured by what its renderer drew; the old model's size says nothing about it.
+        if (FigureSwitch.UseNew)
+        {
+            List<Vector3> drawn = new(64);
+            Console.WriteLine(TryFigurePoints(_render.ActorFacts, drawn)
+                ? ActorBoxLine(drawn, viewProjection, viewport, barTop, newFigure: true)
+                : "[hud-capture] actorbox none: the local player's figure has not been drawn");
+            return;
+        }
+
         WorldAssetDimensions size = PlayerModelAssetDefinition.Normalization.ResolveScaledDimensions();
         if (size.Height <= 0f)
         {
@@ -1052,39 +1084,10 @@ public partial class PlayScene
         }
 
         List<Vector3> points = BuildActorPoints(feet, yaw, size, equipment, drawnFeet);
-        int equipmentCorners = equipment.Count;
-
-        Matrix4 viewProjection = camera.GetViewMatrix() * _render.ProjectionMatrix;
-        Vector2i viewport = _render.ViewportSize;
-        ProjectBounds(points, viewProjection, viewport, out float x0, out float y0, out float x1, out float y1, out int behind);
-
-        if (behind == points.Count)
-        {
-            Console.WriteLine("[hud-capture] actorbox none: the player is behind the camera");
-            return;
-        }
-
-        // The bar is opaque and drawn over the world, so anything under its top edge is not the figure.
-        UiLayout layout = CaptureLayout();
-        float barTop = layout.Bar.Y;
-        int cx0 = (int)MathF.Floor(Math.Clamp(x0, 0f, viewport.X));
-        int cy0 = (int)MathF.Floor(Math.Clamp(y0, 0f, viewport.Y));
-        int cx1 = (int)MathF.Ceiling(Math.Clamp(x1, 0f, viewport.X));
-        int cy1 = (int)MathF.Ceiling(Math.Clamp(y1, 0f, MathF.Min(viewport.Y, barTop)));
-        if (cx1 - cx0 < 2 || cy1 - cy0 < 2)
-        {
-            Console.WriteLine(
-                $"[hud-capture] actorbox none: nothing of the figure is on screen above the bar " +
-                $"(projected {x0:0},{y0:0},{x1:0},{y1:0} in {viewport.X}x{viewport.Y}, bar top {barTop:0})");
-            return;
-        }
-
-        bool clipped = x0 < 0f || y0 < 0f || x1 > viewport.X || y1 > viewport.Y;
-        bool underBar = y1 > barTop;
-        Console.WriteLine(
-            $"[hud-capture] actorbox {cx0},{cy0},{cx1},{cy1} (viewport {viewport.X}x{viewport.Y}, bar top {barTop:0}, " +
-            $"{cx1 - cx0}x{cy1 - cy0} px, cornersBehindCamera {behind}/{points.Count}, equipmentCorners {equipmentCorners}, clippedByViewport {clipped}, clippedByBar {underBar}, " +
-            $"feet {feet.X:0.00},{feet.Y:0.00},{feet.Z:0.00}, model {size.Width:0.00}x{size.Height:0.00}x{size.Depth:0.00} m, yaw {MathHelper.RadiansToDegrees(yaw):0})");
+        Console.WriteLine(ActorBoxLine(
+            points, viewProjection, viewport, barTop, newFigure: false,
+            corners: $", equipmentCorners {equipment.Count}",
+            model: $", feet {feet.X:0.00},{feet.Y:0.00},{feet.Z:0.00}, model {size.Width:0.00}x{size.Height:0.00}x{size.Depth:0.00} m, yaw {MathHelper.RadiansToDegrees(yaw):0}"));
     }
 
     private const float CaptureWalkReachMetres = 1.5f;
@@ -1194,6 +1197,82 @@ public partial class PlayScene
         at = playerScreen + (d * t);
         return true;
     }
+
+    // The local player is always actor 0 of its kind.
+    private static readonly ActorKey CaptureLocalActor = new(ActorKind.LocalPlayer, 0);
+
+    // Runs a wear: step on the preview and returns its log line. A refused step changes nothing.
+    internal static string ApplyWearStep(
+        GearPreview preview, string step, IEquipmentCatalog catalog, Func<string, HeldLightKind> lightOf)
+    {
+        if (!HudCaptureWearStep.TryRead(
+            step, catalog, lightOf, out bool off, out PlayerEquipmentVisuals gear, out HeldLightKind light, out string why))
+        {
+            return $"[hud-capture] wear failed: {why}";
+        }
+
+        if (off)
+        {
+            preview.ClearGear();
+            return $"[hud-capture] wear off light {HeldLightKind.None}";
+        }
+
+        preview.ShowGear(in gear, light);
+        return $"[hud-capture] wear {PlayerEquipmentVisuals.Format(in gear)} light {light}";
+    }
+
+    // The corners of the new figure as drawn last, as world points; false, and nothing added, when it was not.
+    internal static bool TryFigurePoints(IActorDrawFacts facts, List<Vector3> points)
+    {
+        int first = points.Count;
+        if (!facts.TryAppendBounds(CaptureLocalActor, points, out Matrix4 modelMatrix))
+        {
+            return false;
+        }
+
+        for (int i = first; i < points.Count; i++)
+        {
+            points[i] = Vector3.TransformPosition(points[i], modelMatrix);
+        }
+
+        return true;
+    }
+
+    // The actorbox line for these world points, or why there is no box. corners and model are the old
+    // figure's extra facts; check_look.py reads only the four numbers.
+    internal static string ActorBoxLine(
+        IReadOnlyList<Vector3> points, Matrix4 viewProjection, Vector2i viewport, float barTop, bool newFigure,
+        string corners = "", string model = "")
+    {
+        ProjectBounds(points, viewProjection, viewport, out float x0, out float y0, out float x1, out float y1, out int behind);
+        if (behind == points.Count)
+        {
+            return "[hud-capture] actorbox none: the player is behind the camera";
+        }
+
+        int cx0 = (int)MathF.Floor(Math.Clamp(x0, 0f, viewport.X));
+        int cy0 = (int)MathF.Floor(Math.Clamp(y0, 0f, viewport.Y));
+        int cx1 = (int)MathF.Ceiling(Math.Clamp(x1, 0f, viewport.X));
+        int cy1 = (int)MathF.Ceiling(Math.Clamp(y1, 0f, MathF.Min(viewport.Y, barTop)));
+        if (cx1 - cx0 < 2 || cy1 - cy0 < 2)
+        {
+            return "[hud-capture] actorbox none: nothing of the figure is on screen above the bar " +
+                $"(projected {x0:0},{y0:0},{x1:0},{y1:0} in {viewport.X}x{viewport.Y}, bar top {barTop:0})";
+        }
+
+        bool clipped = x0 < 0f || y0 < 0f || x1 > viewport.X || y1 > viewport.Y;
+        bool underBar = y1 > barTop;
+        return $"[hud-capture] actorbox {cx0},{cy0},{cx1},{cy1} (viewport {viewport.X}x{viewport.Y}, bar top {barTop:0}, " +
+            $"{cx1 - cx0}x{cy1 - cy0} px, cornersBehindCamera {behind}/{points.Count}{corners}, clippedByViewport {clipped}, clippedByBar {underBar}" +
+            $"{model}) figure {(newFigure ? "new" : "old")}";
+    }
+
+    // The actorclip line of the new figure: what motion reported for the pose drawn last.
+    internal static string FigureActorClipLine(IActorDrawFacts facts) =>
+        facts.TryGetAnimation(CaptureLocalActor, out ActorAnimationReport report)
+            ? $"[hud-capture] actorclip {report.Clip} phase {report.Phase:0.00} playbackSpeed {report.PlaybackRate:0.00} " +
+              $"upper {report.UpperClip ?? "none"} {report.UpperSeconds:0.00} strideTurnDeg {MathHelper.RadiansToDegrees(report.StrideTurnRadians):0.0}"
+            : "[hud-capture] actorclip none: the local player's figure has not been drawn";
 
     // Everything the actor draws, as world points: the authored box's eight corners, then every worn and
     // held box corner the renderer placed last draw (nothing extra for an unequipped actor). The equipment
