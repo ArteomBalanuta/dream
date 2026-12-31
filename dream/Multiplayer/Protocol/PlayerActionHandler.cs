@@ -75,6 +75,14 @@ public sealed class PlayerActionHandler : IServerMessageHandler
                 actionMessage,
                 serverTick: 0,
                 "Too many pending player actions for this session; wait for the next tick to drain them.")));
+            return;
+        }
+
+        // Told now, before the command can arrive, so that the inbox does not skip it. The skill is
+        // not looked up: the inbox keeps only a few numbers.
+        if (actionMessage.Payload is SkillUseIntent { StartCommand: ulong startCommand })
+        {
+            context.CommandInbox?.KeepStart(actionMessage.SessionId, startCommand);
         }
     }
 

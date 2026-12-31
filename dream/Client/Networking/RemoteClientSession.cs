@@ -555,13 +555,12 @@ public sealed class RemoteClientSession : IAsyncDisposable
                 _sending = true;
                 try
                 {
-                    while (_pendingMessages.TryDequeue(out IClientToServerMessage? message))
-                    {
-                        await SendMessageAsync(message, cancellationToken);
-                    }
-
+                    await SendPendingMessagesAsync(cancellationToken);
                     while (_pendingCommands.TryDequeue(out PlayerCommandFrame command))
                     {
+                        // A command must not overtake a message queued before it: a skill request
+                        // names the command its cast starts with.
+                        await SendPendingMessagesAsync(cancellationToken);
                         await SendMessageAsync(new PlayerCommandMessage(command), cancellationToken);
                         Interlocked.Increment(ref _sentCommandCount);
                     }
@@ -593,6 +592,14 @@ public sealed class RemoteClientSession : IAsyncDisposable
             NetworkDiagnosticsLog.Write(
                 "client.send.error",
                 $"endpoint={Options.EndpointLabel} session={Options.SessionId} error={ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private async ValueTask SendPendingMessagesAsync(CancellationToken cancellationToken)
+    {
+        while (_pendingMessages.TryDequeue(out IClientToServerMessage? message))
+        {
+            await SendMessageAsync(message, cancellationToken);
         }
     }
 
