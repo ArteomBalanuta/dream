@@ -388,6 +388,20 @@ def case_plate_layers_on_body(full):
     expect(not found, "crossings: " + "; ".join(found))
 
 
+def case_plate_layers_thickness(full):
+    """A plate of its own thickness over a standard one."""
+    torso = kit.body_field(kit.load_body_form(), ["torso"])
+    found = []
+    for label, base in (("on the torso", torso), ("without a base", None)):
+        options = {"plate_rows": BREAST, "weights": bone("spine2"), "base": base, "clear": 0. if base is None else .01}
+        below = make(**options)
+        for thick in (.008, .03):
+            count = crossings(below, make(layer=1, thick=thick, **options))
+            if count:
+                found.append(f"{label}, {thick} thick: {count}")
+    expect(not found, "crossings: " + "; ".join(found))
+
+
 def case_plate_outer_in_second_body(full):
     post, knob = Cylinder(.1), Sphere((.215, 0, 0), .02)
 
