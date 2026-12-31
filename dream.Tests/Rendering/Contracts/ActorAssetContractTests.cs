@@ -1,7 +1,9 @@
 using System.Linq;
 using System.Text.Json;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Outfit;
 using Dream.Tests.Integration;
+using Dream.Tests.Rendering.Outfit;
 using OpenTK.Mathematics;
 using Xunit;
 
@@ -149,6 +151,38 @@ public class ActorAssetContractTests
                 "Weights", "Region", "Primitives", "Texture", "Limit",
             ],
             Strings("rules"));
+    }
+
+    [Fact]
+    public void Reader_HoldsTheNumbersOfTheContract()
+    {
+        Assert.Equal(At("version").GetInt32(), ActorAssetReader.Version);
+        Assert.Equal(At("marker/key").GetString(), ActorAssetReader.MarkerKey);
+        Assert.Equal(At("regionsExtra").GetString(), ActorAssetReader.RegionsKey);
+        Assert.Equal(At("limits/fileBytes").GetInt32(), ActorAssetReader.MaxFileBytes);
+        Assert.Equal(At("limits/vertices").GetInt32(), ActorAssetReader.MaxVertices);
+        Assert.Equal(At("limits/triangles").GetInt32(), ActorAssetReader.MaxTriangles);
+        Assert.Equal(At("limits/texturePixels").GetInt32(), ActorAssetReader.MaxTexturePixels);
+        Assert.Equal(At("limits/textures").GetInt32(), ActorAssetReader.MaxTextures);
+        Assert.Equal(At("limits/glowMaps").GetInt32(), ActorAssetReader.MaxGlowMaps);
+        Assert.Equal(At("limits/joints").GetInt32(), ActorAssetReader.MaxJoints);
+        Assert.Equal(At("limits/regions").GetInt32(), ActorAssetReader.MaxRegions);
+        Assert.Equal((float)At("inverseBindTolerance").GetDouble(), ActorAssetReader.InverseBindTolerance);
+        Assert.Equal((float)At("weightSumTolerance").GetDouble(), ActorAssetReader.WeightSumTolerance);
+        Assert.Equal(
+            Names("kinds").Select(kind => (
+                kind,
+                At($"kinds/{kind}/skin").GetBoolean(),
+                At($"kinds/{kind}/maxPrimitives").GetInt32(),
+                At($"kinds/{kind}/regions").GetBoolean())),
+            ActorAssetReader.Kinds);
+    }
+
+    [Fact]
+    public void Rules_AreThoseOfTheReaderAndEachHasABadFile()
+    {
+        Assert.Equal(Strings("rules"), Enum.GetNames<ActorAssetRule>());
+        Assert.Equal(Enum.GetValues<ActorAssetRule>(), MadeUpGlb.Bad.Values.Select(bad => bad.Rule).Distinct().Order());
     }
 
     [Theory]
