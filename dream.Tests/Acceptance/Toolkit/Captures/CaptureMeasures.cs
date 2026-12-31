@@ -17,6 +17,7 @@ internal static partial class CaptureMeasures
     /// The last <c>tod:</c> step wins over the scene's <c>timeOfDay</c>. "noon" and "night" are the two names the
     /// shipped scenes use; an hour counts as day from 8 to 16 and as night from 21 to 4, clear of dawn and dusk.
     /// Moving is a gait moment or a picture taken with a movement key held. Resting is neither that nor an action.
+    /// <c>case_of</c> in tools/ui-assets/tests/acceptance/toolkit/accept_build_guards.py reads a scene by the same rules.
     /// </summary>
     public static SceneContent Classify(string? timeOfDay, IReadOnlyList<string> steps)
     {

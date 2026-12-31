@@ -22,18 +22,35 @@ COMMANDS = {
     "justfile": r"(?m)^perf\b.*:",
 }
 TIMES = {"noon": "day", "night": "night"}
-# Steps of a capture script during which the figure moves.
-MOVING = re.compile(r"^(?:walkto:|fight:|act:(?:walk|run|sprint|attack|runattack|skill)\b)")
+MOVES = ("walk", "run", "sprint", "runattack")
+# An action of a figure that stands: neither at rest nor in motion.
+ACTIONS = ("attack", "runattack", "skill")
 CASES = [(time, motion) for time in ("day", "night") for motion in ("at rest", "in motion")]
 
 
 def case_of(scene: dict) -> tuple | None:
-    """(day or night, at rest or in motion) of a scene that snaps a geared figure, else None."""
-    steps = [s.strip().lower() for s in str(scene.get("script", "")).split(",")]
-    time = TIMES.get(str(scene.get("timeOfDay", "")).lower())
-    if time is None or not any(re.match(r"wear:\S", s) for s in steps) or "snap" not in steps:
+    """(day or night, at rest or in motion) of a scene that pictures a geared figure, else None.
+
+    CaptureMeasures.Classify in dream.Tests/Acceptance/Toolkit/Captures reads a scene by the same rules."""
+    steps = [s.strip().lower().split(":") for s in str(scene.get("script", "")).split(",")]
+    time = TIMES.get(scene.get("timeOfDay"))
+    geared = pictured = moving = acting = False
+    for step, *rest in steps:
+        value = rest[0] if rest else ""
+        if step == "tod":
+            try:
+                hour = float(value)
+            except ValueError:
+                continue
+            time = "day" if 8 <= hour <= 16 else "night" if hour >= 21 or hour <= 4 else None
+        geared |= step == "wear" and value != ""
+        pictured |= (step == "snap" and not rest) or (step == "keysnap" and bool(rest))
+        moving |= step == "act" and value in MOVES
+        moving |= step == "keysnap" and any(key in ("w", "a", "s", "d") for key in value.split("+"))
+        acting |= step == "act" and value in ACTIONS
+    if time is None or not geared or not pictured or (acting and not moving):
         return None
-    return time, "in motion" if any(MOVING.match(s) for s in steps) else "at rest"
+    return time, "in motion" if moving else "at rest"
 
 
 def r000_a_scene_counts_by_its_content():
