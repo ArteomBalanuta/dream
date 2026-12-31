@@ -193,6 +193,16 @@ def _edges_through(edged, faces):
     return int((inside & ~flat).sum())
 
 
+def inward(chart, base):
+    """How many normals and how many triangles of a chart do not face away from `base`."""
+    points = chart.points.reshape(-1, 3)
+    normals = np.einsum("ij,ij->i", chart.normals.reshape(-1, 3), kit.gradient(base, points))
+    faces = triangles(chart)
+    flat = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
+    dots = np.einsum("ij,ij->i", flat, kit.gradient(base, faces.mean(axis=1)))
+    return int((normals <= 0).sum()), int((dots <= 0).sum())
+
+
 # curve and limb ------------------------------------------------------------------------------
 
 def case_curve_points(full):
@@ -376,16 +386,23 @@ def case_plate_layers_on_body(full):
         "greave": (["shin-l"], "shin-l", greave_rows(), {}),
         "fine breastplate": (["torso"], "spine2", BREAST, {"arc": FRONT, "nu": 40, "nv": 12}),
     }
-    found = []
+    found, folded = [], []
     for label, (parts, joint, plate_rows, options) in plates.items():
         base, build = on_body(parts, joint, plate_rows, **options)
         layers = [build(layer) for layer in range(3)]
+        for layer, charts in enumerate(layers):
+            normals, faces = inward(charts[0], base)
+            if normals or faces:
+                folded.append(f"{label}, layer {layer}: {normals} normals, {faces} triangles")
+            else:
+                normals_agree(charts[:1])
         for layer in (1, 2):
             count = crossings(layers[layer - 1], layers[layer])
             if count:
                 found.append(f"{label}, layers {layer - 1} and {layer}: {count}")
             keeps(layers[layer], base, .01 + layer * STEP)
     expect(not found, "crossings: " + "; ".join(found))
+    expect(not folded, "outer faces turned to the body: " + "; ".join(folded))
 
 
 def case_plate_layers_thickness(full):
@@ -484,6 +501,17 @@ def case_plate_narrow_radii(full):
         refused(ShapeError, lambda: narrow(.008, 1, **options))
     closed_outward(narrow(.008, 0))
     closed_outward(narrow(.013, 1))
+
+
+def case_plate_narrow_on_thin_post(full):
+    plate_rows = [(0, -.05, 0, .0121, .0121), (0, .05, 0, .0121, .0121)]
+    base = Cylinder(.002)
+    try:
+        outer = make(plate_rows=plate_rows, arc=(-60, 60), nu=12, nv=3, base=base, clear=.001)[0]
+    except ShapeError:
+        return
+    normals, faces = inward(outer, base)
+    expect(not normals and not faces, f"turned to the post: {normals} normals, {faces} triangles")
 
 
 def case_plate_bad_options(full):
