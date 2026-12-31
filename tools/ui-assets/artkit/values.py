@@ -139,7 +139,8 @@ def _pictures(a: np.ndarray, b: np.ndarray, at: str) -> str | None:
 def _layout_free(doc: dict) -> dict:
     """The JSON part without where the data lies: a texture that compresses otherwise moves everything after it."""
     out = {key: value for key, value in doc.items() if key not in ("buffers", "bufferViews", "accessors")}
-    out["accessors"] = [{k: v for k, v in accessor.items() if k != "byteOffset"} for accessor in doc.get("accessors", ())]
+    out["accessors"] = [{key: value for key, value in accessor.items() if key != "byteOffset"}
+                        for accessor in doc.get("accessors", ())]
     out["targets"] = [view.get("target") for view in doc.get("bufferViews", ())]
     return out
 
