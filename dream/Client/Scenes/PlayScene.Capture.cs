@@ -1195,6 +1195,20 @@ public partial class PlayScene
         return true;
     }
 
+    internal static string ApplyWearStep(
+        GearPreview preview, string step, IEquipmentCatalog catalog, Func<string, HeldLightKind> lightOf) =>
+        throw new NotImplementedException();
+
+    internal static bool TryFigurePoints(IActorDrawFacts facts, List<Vector3> points) =>
+        throw new NotImplementedException();
+
+    internal static string ActorBoxLine(
+        IReadOnlyList<Vector3> points, Matrix4 viewProjection, Vector2i viewport, float barTop, bool newFigure,
+        string corners = "", string model = "") =>
+        throw new NotImplementedException();
+
+    internal static string FigureActorClipLine(IActorDrawFacts facts) => throw new NotImplementedException();
+
     // Everything the actor draws, as world points: the authored box's eight corners, then every worn and
     // held box corner the renderer placed last draw (nothing extra for an unequipped actor). The equipment
     // corners were placed under the last drawn model matrix, so they move by however far the feet have

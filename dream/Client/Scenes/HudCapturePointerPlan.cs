@@ -59,7 +59,9 @@ internal enum HudCaptureVerb : byte
     // cam:free, cam:follow set the anchor mode; cam:reset puts the camera back on the default pose.
     CamFree,
     CamFollow,
-    CamReset
+    CamReset,
+    // wear:<id>|off shows one item on the local player, on screen only; HudCaptureWearStep reads the text.
+    Wear
 }
 
 // Keys a capture script can hold, by name (keys:w+space:30).
