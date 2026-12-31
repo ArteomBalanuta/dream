@@ -1,5 +1,6 @@
 using Dream.Simulation.Content;
 using Dream.Simulation.Inventory;
+using Dream.Simulation.SkillContracts;
 using Xunit;
 
 namespace Dream.Tests.Simulation.Content;
@@ -22,8 +23,12 @@ public sealed class SkillContentTests
     private static string Skills(string skill, string bar = "") =>
         "{\"version\":1,\"skills\":[" + skill + "],\"defaultQuickbar\":[" + bar + "]}";
 
+    private const string Marks =
+        "\"marks\":[{\"at\":8,\"is\":\"StrikeBegin\"},{\"at\":14,\"is\":\"StrikeEnd\"},{\"at\":30,\"is\":\"End\"}]";
+
     private const string Cleave =
-        "{\"key\":\"skill.cleave\",\"displayName\":\"Cleave\",\"description\":\"d\",\"iconKey\":\"skill.cleave\",\"kind\":\"MeleeArc\",\"manaCost\":8,\"cooldownTicks\":96,\"range\":3.5,\"arcDegrees\":120,\"maxTargets\":4,\"damagePercent\":80}";
+        "{\"key\":\"skill.cleave\",\"displayName\":\"Cleave\",\"description\":\"d\",\"iconKey\":\"skill.cleave\",\"kind\":\"MeleeArc\",\"manaCost\":8,\"cooldownTicks\":96,\"range\":3.5,\"arcDegrees\":120,\"maxTargets\":4,\"damagePercent\":80,"
+        + Marks + "}";
 
     [Fact]
     public void TheShippedSkills_AreCleaveBoltAndMend_WithTheSpecifiedNumbers()
@@ -34,7 +39,11 @@ public sealed class SkillContentTests
         Assert.True(catalog.TryGetSkill("SKILL.CLEAVE", out SkillDefinition cleave));
         Assert.Equal(new SkillDefinition(
             "skill.cleave", "Cleave", "A wide swing that hits everything in front of you.", "skill.cleave",
-            SkillKind.MeleeArc, 5, 96, 3.5f, 120f, SkillDefinition.AllTargets, 80, 0), cleave);
+            SkillKind.MeleeArc, 5, 96, 3.5f, 120f, SkillDefinition.AllTargets, 80, 0) { Timing = cleave.Timing }, cleave);
+        Assert.Equal(
+            [new(SkillMarkKind.StrikeBegin, 8), new(SkillMarkKind.StrikeEnd, 14), new SkillMark(SkillMarkKind.End, 30)],
+            cleave.Timing.Marks.ToArray());
+        Assert.Equal(0, cleave.Timing.LockTicks);
         Assert.True(catalog.TryGetSkill("skill.bolt", out SkillDefinition bolt));
         Assert.Equal((SkillKind.RangedBolt, 10, 64, 18f, 1, 120), (bolt.Kind, bolt.ManaCost, bolt.CooldownTicks, bolt.Range, bolt.MaxTargets, bolt.DamagePercent));
         Assert.True(catalog.TryGetSkill("skill.mend", out SkillDefinition mend));
@@ -52,7 +61,8 @@ public sealed class SkillContentTests
         Assert.Throws<ContentValidationException>(() => LoadWith(Skills(Cleave.Replace("\"maxTargets\":4", "\"maxTargets\":17", StringComparison.Ordinal))));
         Assert.Throws<ContentValidationException>(() => LoadWith(Skills(Cleave.Replace("\"maxTargets\":4", "\"maxTargets\":0", StringComparison.Ordinal))));
 
-        string bolt = noCap.Replace("\"kind\":\"MeleeArc\"", "\"kind\":\"RangedBolt\"", StringComparison.Ordinal);
+        string bolt = noCap.Replace("\"kind\":\"MeleeArc\"", "\"kind\":\"RangedBolt\"", StringComparison.Ordinal)
+            .Replace("," + Marks, string.Empty, StringComparison.Ordinal);
         Assert.Equal(1, LoadWith(Skills(bolt)).Skills.Single().MaxTargets);
     }
 
