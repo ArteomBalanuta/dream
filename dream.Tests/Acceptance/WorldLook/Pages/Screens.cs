@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Dream.Application;
 using Dream.Client.Menu;
@@ -84,11 +85,16 @@ internal static class Screens
             Assert.True(renderer != null, $"{id}: the menu renderer cannot be created: {late.LastArguments.FirstOrDefault()}");
             using IDisposable owned = (IDisposable)renderer!;
             Action<MenuWidgets> build = widgets => late.Call(typeof(OptionsPanel), "Build", widgets, rows, false);
+            bool Draw()
+            {
+                Clear(Width, Height);
+                return (bool)late.Call(renderer, "Draw", Width, Height, 0f, default(UiPointer), build)!;
+            }
+
             bool drawn = false;
             for (int i = 0; i < 2000 && !drawn; i++)
             {
-                Clear(Width, Height);
-                drawn = (bool)late.Call(renderer, "Draw", Width, Height, 0f, default(UiPointer), build)!;
+                drawn = Draw();
                 if (!drawn)
                 {
                     Thread.Sleep(2);
@@ -96,6 +102,7 @@ internal static class Screens
             }
 
             Assert.True(drawn, $"{id}: the Options screen was not drawn");
+            KeepDrawing(TimeSpan.FromSeconds(0.5), () => drawn = Draw());
             frame = new OptionsFrame(Picture(), labels);
         });
         return frame!;
@@ -169,11 +176,7 @@ internal static class Screens
                 }
 
                 Assert.True(late.Get<bool>(renderer, "IsReady"), $"{id}: the main menu was not drawn");
-                for (int i = 0; i < 30; i++)
-                {
-                    Step(default);
-                }
-
+                KeepDrawing(TimeSpan.FromSeconds(0.5), () => Step(default));
                 Shot picture = Picture();
                 string[] windows = ImGuiWindows.Drawn();
                 HudReader reader = new(late, late.Get<UiBatch>(renderer, "_batch"), late.Get<UiAtlasStore>(renderer, "_atlas").Table!);
@@ -188,6 +191,18 @@ internal static class Screens
             }
         });
         return frame!;
+    }
+
+    // A page fades and slides in, and one step counts for little time: draw frame after frame until the time has passed.
+    private static void KeepDrawing(TimeSpan time, Action draw)
+    {
+        Stopwatch watch = Stopwatch.StartNew();
+        do
+        {
+            Thread.Sleep(2);
+            draw();
+        }
+        while (watch.Elapsed < time);
     }
 
     private static bool LeadsToRoot(Late late, object scene, Action<UiPointer> step)
@@ -247,11 +262,8 @@ internal static class Screens
                 late.Call(scene, "Render", new FrameEventArgs(1d / 60d), true, mouse, keys);
             }
 
-            for (int i = 0; i < 30; i++)
-            {
-                Step();
-                Thread.Sleep(2);
-            }
+            // This scene says nothing about art that is still loading, so it gets longer than a fade takes.
+            KeepDrawing(TimeSpan.FromSeconds(2), Step);
 
             Shot picture = Picture();
             string[] windows = ImGuiWindows.Drawn();
