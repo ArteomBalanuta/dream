@@ -47,8 +47,7 @@ internal sealed class SkillsWindow(Stage stage)
 
         while (keys.Length > 1)
         {
-            // The same keys again close what they opened.
-            Press(keys);
+            Shut(keys);
             Keys[] half = keys[..(keys.Length / 2)];
             if (Opens(half))
             {
@@ -76,7 +75,7 @@ internal sealed class SkillsWindow(Stage stage)
     {
         if (Key is Keys key && Shown())
         {
-            Press(key);
+            Shut(key);
         }
     }
 
@@ -261,6 +260,16 @@ internal sealed class SkillsWindow(Stage stage)
     {
         stage.Press(1, keys);
         stage.Step(2);
+    }
+
+    // The keys that opened the window close it again, or else Esc does, which is all that is promised.
+    private void Shut(params Keys[] keys)
+    {
+        Press(keys);
+        if (Shown())
+        {
+            Press(Keys.Escape);
+        }
     }
 
     private bool Opens(Keys[] keys)
