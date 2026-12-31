@@ -58,6 +58,8 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
     internal const int MaxMeasuredRuns = 5;
     private const int RepeatWindowTicks = 16;
     private const int StallIdleToleranceTicks = 8;
+    // Half a second: well above the few ticks a short late answer costs, well below the ticks after the stall.
+    private const int MaxTrailingIdleTicks = 32;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(40);
 
     // The mechanism behind the fix: the stall still overflows the outbound queue and the wire still
@@ -75,14 +77,18 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
         Assert.True(report.LargestSequenceJump > 16, $"largest wire sequence jump {report.LargestSequenceJump}");
         // The stall's real length (64 ticks, more when one frame catches up several) minus the
         // 16-tick repeat window, give or take the send loop's timing. The whole run is held to the
-        // same range, so a client that goes on idling after the stall is caught too.
+        // same range without the ticks only the ack lag idled: a late answer after the stall rightly
+        // costs a few of those. A client that never walks again is caught by how the run ends.
         long expected = report.StallLengthTicks - RepeatWindowTicks;
         Assert.True(
             Math.Abs(report.StallIdleTicks - expected) <= StallIdleToleranceTicks,
             report.Describe($"idle ticks in the stall, expected {expected} +/- {StallIdleToleranceTicks}"));
         Assert.True(
-            Math.Abs(report.SendStallIdleTicks - expected) <= StallIdleToleranceTicks,
-            report.Describe($"idle ticks of the whole run, expected {expected} +/- {StallIdleToleranceTicks}"));
+            Math.Abs(report.SendStallIdleTicks - report.AckStallIdleTicks - expected) <= StallIdleToleranceTicks,
+            report.Describe($"idle ticks of the whole run without the ack lag's own, expected {expected} +/- {StallIdleToleranceTicks}"));
+        Assert.True(
+            report.TrailingIdleTicks < MaxTrailingIdleTicks,
+            report.Describe($"the client did not walk again after the stall, expected under {MaxTrailingIdleTicks} idle ticks at the end"));
         Assert.True(report.MaxCorrectionAfter < 0.5f, report.Describe("send"));
         Assert.Equal(0, report.SnapsAfter);
     }
@@ -434,7 +440,9 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
         long StallLengthTicks = 0,
         // Ticks each side dropped after the join hitch: it could not keep real time.
         long ClientDroppedInWindow = 0,
-        long ServerDroppedInWindow = 0)
+        long ServerDroppedInWindow = 0,
+        // Ticks in a row, up to the last one, in which the client did not move.
+        int TrailingIdleTicks = 0)
     {
         public bool KeptRealTime => ClientDroppedInWindow == 0 && ServerDroppedInWindow == 0;
 
@@ -446,7 +454,8 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
             $"largest sequence jump {LargestSequenceJump}, commands sent {CommandsSent}, server walked {ServerWalked:F2} m since stall start, " +
             $"client walked {ClientWalked:F2} m since stall start, client height at end {ClientEndHeight:F2} m, " +
             $"idle ticks in the stall {StallIdleTicks} of {StallLengthTicks}, " +
-            $"dropped after the join: client {ClientDroppedInWindow}, server {ServerDroppedInWindow}";
+            $"dropped after the join: client {ClientDroppedInWindow}, server {ServerDroppedInWindow}, " +
+            $"idle ticks at the end {TrailingIdleTicks}";
     }
 
     private sealed class HeadlessClient : IDisposable
@@ -485,6 +494,8 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
 
         public int MaxPendingDuringStall { get; set; }
 
+        private int _trailingIdleTicks;
+
         public ClientCommandTickStream Ticks { get; }
 
         public bool SelfSeen { get; private set; }
@@ -514,6 +525,7 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
 
         private void Tick(PlayerCommandFrame command, float fixedDeltaSeconds)
         {
+            _trailingIdleTicks = command.MoveIntent.ForwardAxis == 0f ? _trailingIdleTicks + 1 : 0;
             _session.QueueCommandFrame(RemotePlayerCommandRelay.CreateRelayCommand(command, _remoteSessionId, _world.Player.Camera.Front));
             _world.AdvancePredictionTick(
                 command.Sequence,
@@ -620,7 +632,8 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
                 MaxPendingDuringStall,
                 _correctionSamples == 0 ? 0f : (float)(_correctionSum / _correctionSamples),
                 _correctionSamples,
-                _clientAtEnd.Y);
+                _clientAtEnd.Y,
+                TrailingIdleTicks: _trailingIdleTicks);
         }
     }
 
