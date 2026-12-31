@@ -47,6 +47,11 @@ public static class ModelAssets
 
     private static AsyncResourceLoader<AnimatedModelData, AnimatedModel> Loader => Volatile.Read(ref _loader);
 
+    // The other files that load beside the models (the actor files of a scene). Replaced whole on every
+    // change, so it is read and walked without a lock.
+    private static readonly object QueueSync = new();
+    private static IUploadQueue[] _queues = [];
+
     // Requests the model if needed and returns it once uploaded. Never blocks.
     public static bool TryGet(string path, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AnimatedModel? model)
     {
@@ -62,8 +67,21 @@ public static class ModelAssets
 
     public static bool IsFailed(string path) => Loader.IsFailed(path);
 
-    // Decodes not uploaded yet, shared and per-instance (what the loading screen waits for).
-    public static int PendingCount => Loader.PendingCount;
+    // Decodes not uploaded yet, shared and per-instance, with those of the attached queues (what the loading
+    // screen waits for).
+    public static int PendingCount
+    {
+        get
+        {
+            int pending = Loader.PendingCount;
+            foreach (IUploadQueue queue in Volatile.Read(ref _queues))
+            {
+                pending += queue.PendingCount;
+            }
+
+            return pending;
+        }
+    }
 
     // Starts the background decodes so the models are usually ready by the first draw.
     public static void Preload(params string[] paths)
@@ -76,16 +94,39 @@ public static class ModelAssets
         }
     }
 
+    // Attaching a queue a second time changes nothing.
     internal static void Attach(IUploadQueue queue)
     {
+        ArgumentNullException.ThrowIfNull(queue);
+        lock (QueueSync)
+        {
+            if (Array.IndexOf(_queues, queue) < 0)
+            {
+                Volatile.Write(ref _queues, [.. _queues, queue]);
+            }
+        }
     }
 
     internal static void Detach(IUploadQueue queue)
     {
+        lock (QueueSync)
+        {
+            Volatile.Write(ref _queues, Array.FindAll(_queues, attached => !ReferenceEquals(attached, queue)));
+        }
     }
 
-    // Render thread only, once per frame before drawing.
-    public static int PumpUploads(int maxPerFrame) => Loader.PumpUploads(maxPerFrame);
+    // Render thread only, once per frame before drawing. Every attached queue has a budget of its own, of
+    // two at most: an actor file is large.
+    public static int PumpUploads(int maxPerFrame)
+    {
+        int uploaded = Loader.PumpUploads(maxPerFrame);
+        foreach (IUploadQueue queue in Volatile.Read(ref _queues))
+        {
+            uploaded += queue.Pump(Math.Min(2, maxPerFrame));
+        }
+
+        return uploaded;
+    }
 
     // A player's own animation instance over the shared player model, which is decoded and
     // uploaded once for every player. The caller owns the handle and must dispose it.
