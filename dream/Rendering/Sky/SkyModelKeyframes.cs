@@ -70,9 +70,9 @@ internal readonly struct SkyKeyframe
 //                                     brazier pools (PlacedLightIndex) carry the bright tail.
 //   06:00                  Sunrise    warm orange horizon, low orange sun on side faces, warm ground bounce.
 //   07:30                  Morning    pale peach horizon settling to day, sun slightly warm.
-//   10:00 - 14:00          Day        Noon: a high (60 degree) near-white sun, cool sky / warm bounce ambient,
-//                                     0.62/0.74/0.88 fog. Up-facing light about 0.92; a -Z wall gets less than
-//                                     the ground. (T1 used FrameLighting.ReferenceNoon, a 25 degree sun that made
+//   10:00 - 14:00          Day        Noon: a high (50 degree) near-white sun, cool sky / warm bounce ambient,
+//                                     0.62/0.74/0.88 fog. Up-facing light about 0.92 before exposure; the walls the
+//                                     play camera sees, +X and +Z, are both in the sun. (T1 used FrameLighting.ReferenceNoon, a 25 degree sun that made
 //                                     every day look like late afternoon; ReferenceNoon is now the frozen legacy look.)
 //   16:30                  Afternoon  slightly warmer and hazier.
 //   18:00                  Sunset     saturated orange horizon, red-orange sun, warm bounce.
@@ -89,7 +89,7 @@ internal static class SkyModelKeyframes
     // Clouds (FrameLighting.CloudParams, shaders/clouds.glsl). Coverage is per keyframe: 0.35 by day,
     // 0.45 at dusk and sunset (0.45), 0.30 at night, where clouds crossing the stars are the grim look.
     public const float CloudSoftness = 0.35f;
-    public const float CloudShadowStrength = 0.55f;
+    public const float CloudShadowStrength = 0.35f;
     public const float CloudScrollSpeed = 0.9f; // world units per second
     public const float DuskCloudCoverage = 0.45f;
     public const float NightCloudCoverage = 0.30f;
@@ -97,14 +97,19 @@ internal static class SkyModelKeyframes
     public static readonly Vector3 NoonZenith = new(0.25f, 0.45f, 0.85f);
     public static readonly Vector3 NoonHorizon = new(0.62f, 0.74f, 0.88f);
 
-    // The noon sun: NoonSunElevationDegrees above the horizon, on ReferenceNoon's azimuth (the old light
-    // seen from spawn), so the sun still rises in the same east and sets in the same west.
-    public const float NoonSunElevationDegrees = 60f;
+    // The noon sun, NoonSunElevationDegrees high. Its azimuth is measured from +X towards +Z. The play camera
+    // looks from +X +Z (azimuth 45), so the walls it sees face +X and +Z: at 15 degrees the sun lights both, the
+    // +X one more. The sun then rises over +Z (azimuth 105) and sets over -Z (azimuth -75).
+    public const float NoonSunElevationDegrees = 50f;
+    public const float NoonSunAzimuthDegrees = 15f;
     public static readonly Vector3 NoonSunDirection = ComputeNoonSunDirection();
 
     public static readonly Vector3 DaySunColor = new(1.00f, 0.98f, 0.94f);
-    public const float DaySunIntensity = 0.82f;
-    public const float DayExposure = 1f;
+    public const float DaySunIntensity = 0.93f;
+
+    // Exposure by day. 1 from sunset to sunrise, so the night is not lifted with it.
+    public const float DayExposure = 1.45f;
+    public const float SlopeExposure = 1.25f; // 07:30 and 16:30
     public static readonly Vector3 DayAmbientSky = new(0.20f, 0.22f, 0.26f);
     public static readonly Vector3 DayAmbientGround = new(0.17f, 0.16f, 0.14f);
     public const float DayFogDensity = 0.066f;
@@ -149,7 +154,7 @@ internal static class SkyModelKeyframes
         AmbientGround = new Vector4(DayAmbientGround, 0f),
         FogColor = new Vector4(NoonHorizon, DayFogDensity),
         CameraPosition = new Vector4(0f, 0f, 0f, DayFogStart),
-        Params = new Vector4(1f, DayActorFloor, DayActorAmbientScale, 0f),
+        Params = new Vector4(DayExposure, DayActorFloor, DayActorAmbientScale, 0f),
         CloudParams = new Vector4(SkyKeyframe.DefaultCloudCoverage, CloudSoftness, CloudShadowStrength, CloudScrollSpeed),
     };
 
@@ -158,10 +163,10 @@ internal static class SkyModelKeyframes
 
     private static Vector3 ComputeNoonSunDirection()
     {
-        Vector3 legacy = FrameLighting.ReferenceNoon.SunDirection.Xyz;
-        Vector3 azimuth = Vector3.Normalize(new Vector3(legacy.X, 0f, legacy.Z));
+        float azimuth = MathHelper.DegreesToRadians(NoonSunAzimuthDegrees);
         float elevation = MathHelper.DegreesToRadians(NoonSunElevationDegrees);
-        return Vector3.Normalize(azimuth * MathF.Cos(elevation) + Vector3.UnitY * MathF.Sin(elevation));
+        return Vector3.Normalize(new Vector3(
+            MathF.Cos(elevation) * MathF.Cos(azimuth), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Sin(azimuth)));
     }
 
     private static float ComputeNightMoonIntensity()
@@ -186,7 +191,7 @@ internal static class SkyModelKeyframes
         sunColor: DaySunColor, sunIntensity: DaySunIntensity, sunDisc: new Vector3(1.00f, 0.95f, 0.85f),
         moonColor: MoonTint, moonIntensity: 0f,
         ambientSky: DayAmbientSky, ambientGround: DayAmbientGround,
-        exposure: 1f, actorFloor: DayActorFloor, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f);
+        exposure: DayExposure, actorFloor: DayActorFloor, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f);
 
     private static SkyKeyframe[] BuildTable() =>
     [
@@ -197,38 +202,38 @@ internal static class SkyModelKeyframes
             fogDensity: 0.060f, fogStart: 14f,
             sunColor: new Vector3(1.00f, 0.45f, 0.20f), sunIntensity: 0f, sunDisc: new Vector3(1.00f, 0.50f, 0.25f),
             moonColor: MoonTint, moonIntensity: NightMoonIntensity * 0.6f,
-            ambientSky: new Vector3(0.048f, 0.048f, 0.068f), ambientGround: new Vector3(0.021f, 0.020f, 0.032f),
+            ambientSky: new Vector3(0.046f, 0.052f, 0.070f), ambientGround: new Vector3(0.021f, 0.021f, 0.032f),
             exposure: 1f, actorFloor: 0.10f, actorAmbientScale: TwilightActorAmbientScale, stars: 0.4f, nightScaled: 0f,
             cloudCoverage: NightCloudCoverage),
         new(6f, // sunrise
             zenith: new Vector3(0.220f, 0.320f, 0.560f), horizon: new Vector3(0.950f, 0.540f, 0.270f),
             fogDensity: 0.062f, fogStart: 16f,
-            sunColor: new Vector3(1.00f, 0.58f, 0.30f), sunIntensity: 0.85f, sunDisc: new Vector3(1.00f, 0.62f, 0.32f),
+            sunColor: new Vector3(1.00f, 0.62f, 0.38f), sunIntensity: 0.85f, sunDisc: new Vector3(1.00f, 0.62f, 0.32f),
             moonColor: MoonTint, moonIntensity: 0f,
-            ambientSky: new Vector3(0.170f, 0.145f, 0.140f), ambientGround: new Vector3(0.105f, 0.080f, 0.065f),
+            ambientSky: new Vector3(0.165f, 0.150f, 0.160f), ambientGround: new Vector3(0.100f, 0.080f, 0.072f),
             exposure: 1f, actorFloor: 0.22f, actorAmbientScale: SunHorizonActorAmbientScale, stars: 0f, nightScaled: 0f),
         new(7.5f, // morning
             zenith: new Vector3(0.250f, 0.430f, 0.780f), horizon: new Vector3(0.800f, 0.760f, 0.760f),
             fogDensity: 0.064f, fogStart: 17f,
-            sunColor: new Vector3(1.00f, 0.90f, 0.78f), sunIntensity: 0.80f, sunDisc: new Vector3(1.00f, 0.88f, 0.72f),
+            sunColor: new Vector3(1.00f, 0.88f, 0.72f), sunIntensity: 0.84f, sunDisc: new Vector3(1.00f, 0.88f, 0.72f),
             moonColor: MoonTint, moonIntensity: 0f,
-            ambientSky: new Vector3(0.195f, 0.190f, 0.190f), ambientGround: new Vector3(0.180f, 0.170f, 0.160f),
-            exposure: 1f, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f),
+            ambientSky: new Vector3(0.195f, 0.195f, 0.205f), ambientGround: new Vector3(0.175f, 0.165f, 0.150f),
+            exposure: SlopeExposure, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f),
         Day(10f),
         Day(14f),
         new(16.5f, // afternoon
             zenith: new Vector3(0.260f, 0.430f, 0.780f), horizon: new Vector3(0.740f, 0.740f, 0.760f),
             fogDensity: 0.065f, fogStart: 17f,
-            sunColor: new Vector3(1.00f, 0.88f, 0.72f), sunIntensity: 0.80f, sunDisc: new Vector3(1.00f, 0.86f, 0.68f),
+            sunColor: new Vector3(1.00f, 0.86f, 0.66f), sunIntensity: 0.86f, sunDisc: new Vector3(1.00f, 0.86f, 0.68f),
             moonColor: MoonTint, moonIntensity: 0f,
             ambientSky: new Vector3(0.200f, 0.190f, 0.180f), ambientGround: new Vector3(0.190f, 0.175f, 0.160f),
-            exposure: 1f, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f),
+            exposure: SlopeExposure, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f),
         new(18f, // sunset
             zenith: new Vector3(0.200f, 0.250f, 0.480f), horizon: new Vector3(0.980f, 0.470f, 0.200f),
             fogDensity: 0.062f, fogStart: 16f,
-            sunColor: new Vector3(1.00f, 0.50f, 0.24f), sunIntensity: 0.85f, sunDisc: new Vector3(1.00f, 0.55f, 0.25f),
+            sunColor: new Vector3(1.00f, 0.46f, 0.20f), sunIntensity: 0.90f, sunDisc: new Vector3(1.00f, 0.55f, 0.25f),
             moonColor: MoonTint, moonIntensity: 0f,
-            ambientSky: new Vector3(0.170f, 0.130f, 0.130f), ambientGround: new Vector3(0.110f, 0.075f, 0.060f),
+            ambientSky: new Vector3(0.160f, 0.125f, 0.150f), ambientGround: new Vector3(0.115f, 0.075f, 0.060f),
             exposure: 1f, actorFloor: 0.22f, actorAmbientScale: SunHorizonActorAmbientScale, stars: 0f, nightScaled: 0f,
             cloudCoverage: DuskCloudCoverage),
         new(19f, // dusk
@@ -236,7 +241,7 @@ internal static class SkyModelKeyframes
             fogDensity: 0.060f, fogStart: 14f,
             sunColor: new Vector3(1.00f, 0.45f, 0.20f), sunIntensity: 0f, sunDisc: new Vector3(1.00f, 0.50f, 0.25f),
             moonColor: MoonTint, moonIntensity: NightMoonIntensity * 0.6f,
-            ambientSky: new Vector3(0.048f, 0.047f, 0.068f), ambientGround: new Vector3(0.021f, 0.019f, 0.032f),
+            ambientSky: new Vector3(0.056f, 0.044f, 0.072f), ambientGround: new Vector3(0.026f, 0.018f, 0.032f),
             exposure: 1f, actorFloor: 0.10f, actorAmbientScale: TwilightActorAmbientScale, stars: 0.4f, nightScaled: 0f,
             cloudCoverage: DuskCloudCoverage),
         Night(20f),
