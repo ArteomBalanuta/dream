@@ -171,6 +171,10 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
         }
     }
 
+    public void KeepStart(PlayerSessionId sessionId, ulong sequence)
+    {
+    }
+
     public IReadOnlyList<PlayerCommandFrame> Drain(IEnumerable<PlayerSessionId> sessionIds)
     {
         ArgumentNullException.ThrowIfNull(sessionIds);
