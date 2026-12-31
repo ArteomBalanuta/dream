@@ -60,7 +60,11 @@ RAYS_AT_ONCE = 8192
 POSES_AT_ONCE = 64
 # chosen: rest height in rig units above which a back piece hangs on the shoulders, the place it must not float off
 SHOULDERS = 1.75
-CLOTH_SHARE = .5  # a triangle with more of its weight than this on cloth joints hangs as cloth
+# A triangle with more of its weight than this on cloth joints hangs as cloth. R098 and R100 judge cloth at the rest
+# pose only, rigid parts in every pose: ClipPlayer's pose_at holds cloth at rest by contract while the game swings it,
+# so cloth against a moving limb is a picture the game never shows. Cloth through the legs in motion is R112, which has
+# its own test. R099 counts cloth in every pose.
+CLOTH_SHARE = .5
 MAX_LINES = 20
 
 TRUNK, ARM_L, ARM_R, LEG_L, LEG_R = range(5)
@@ -556,6 +560,11 @@ def self_check() -> None:
 def report(problems: list[str]) -> None:
     more = [f"... and {len(problems) - MAX_LINES} more"] if len(problems) > MAX_LINES else []
     assert not problems, "\n" + "\n".join(problems[:MAX_LINES] + more)
+
+
+def empty_pieces(requirement: str, pieces) -> list[str]:
+    """A piece without a triangle, rigid or cloth, gives nothing to judge and must not pass for that."""
+    return [f"{requirement}: {p.name} has no triangle to judge, rigid or cloth" for p in pieces if not len(p.faces)]
 
 
 def require_files(requirement: str, clips: bool) -> None:

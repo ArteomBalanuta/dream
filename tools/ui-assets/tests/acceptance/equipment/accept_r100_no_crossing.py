@@ -2,7 +2,8 @@
 
 Along the rays of the body, each piece has an outer height. Over a patch that two pieces both cover one of them is on
 top; where the other is on top by more than 1 px, it has come through. That area is at most .5% of what the smaller
-piece covers, in every pose of fit_poses("quick"). Cloth swings in the game, so it is judged at rest only.
+piece covers, in every pose of fit_poses("quick"). Cloth is at rest in those poses and swings in the game, so it is
+judged at rest only: moving cloth is shown here in part, and cloth through the legs in motion is R112.
 """
 import numpy as np
 
@@ -16,6 +17,7 @@ def pieces_of_any_two_slots_do_not_cross():
     _fit.require_files("R100", clips=False)
     pairs = _fit.worn_pairs()
     body, pieces = _fit.load()
+    _fit.report(_fit.empty_pieces("R100", pieces))
     names, joints = _fit.with_rest(body, _fit.quick_poses())
     prepared = _fit.prepare(body, _fit.SPACING)
     shared = (prepared, _fit.skin_matrices(joints, body.rest), np.arange(len(prepared.points)))
