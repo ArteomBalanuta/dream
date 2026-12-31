@@ -76,6 +76,14 @@ public static class ModelAssets
         }
     }
 
+    internal static void Attach(IUploadQueue queue)
+    {
+    }
+
+    internal static void Detach(IUploadQueue queue)
+    {
+    }
+
     // Render thread only, once per frame before drawing.
     public static int PumpUploads(int maxPerFrame) => Loader.PumpUploads(maxPerFrame);
 
