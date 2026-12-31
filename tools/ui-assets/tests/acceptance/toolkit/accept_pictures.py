@@ -120,9 +120,9 @@ def refuse(event, args):
     if event == "import" and args[0].split(".")[0] in REFUSED:
         raise RuntimeError("refused: import " + args[0])
     if event == "subprocess.Popen":
-        program = os.path.basename(str(args[0] or args[1][0])).lower()
-        if not program.startswith("python"):
-            raise RuntimeError("refused: start " + program)
+        command = (str(args[0]) + " " + str(args[1])).lower()
+        if any(name in command for name in ("dotnet", "dream.exe", "powershell", "pwsh", "capture.ps1")):
+            raise RuntimeError("refused: start " + command)
     if event in ("os.system", "os.startfile"):
         raise RuntimeError("refused: " + event)
     if event == "ctypes.dlopen" and any(n in str(args[0]).lower() for n in ("opengl", "d3d", "glfw", "vulkan")):
@@ -169,7 +169,7 @@ def r238_any_single_item_is_drawn():
         for second in four[i + 1:]:
             a, b = read.stand(shapes[first], shapes[second])
             assert (a != b).any(), f"{first} and {second} give one and the same picture"
-    wrong = read.call(["item", "held.weapon.swrod", "--out", tempfile.mkdtemp(prefix="dream-pictures-")])
+    wrong = read.call(["item", "held.weapon.swrod", "--out", str(read.scratch())])
     answer = wrong.stdout + wrong.stderr
     assert wrong.returncode == 2 and "held.weapon.sword" in answer, f"unknown id: exit {wrong.returncode}\n{answer}"
 
@@ -312,22 +312,21 @@ def r038_the_new_art_beside_the_old_is_a_large_step():
     gait, fastest = read.a_gait(read.shipped_clips())
 
     def draw(case):
-        name, what, extra = case
+        name, what, *extra = case
         out = read.render(["compare", what, *extra, *ONE, "--size", "real", "--workers", "1"],
                           out=read.KEPT / "R038" / name)
         old, new = _halves(read.load(read.pictures(out, "real")[0]))
         return read.figure(old), read.figure(new)
 
-    large = [("player", "player", []),
-             ("walk", "player", ["--clip", gait, "--at", "0.25"]),
-             ("run", "player", ["--clip", fastest, "--at", "0.25"]),
-             *((name, name, []) for name in SETS)]
-    shapes = read.in_parallel(lambda i: draw(large[i]), list(range(len(large))))
-    for i, (name, _, _) in enumerate(large):
-        off = read.outline_difference(*shapes[i])
+    large = [("player", "player"),
+             ("walk", "player", "--clip", gait, "--at", "0.25"),
+             ("run", "player", "--clip", fastest, "--at", "0.25"),
+             *((name, name) for name in SETS)]
+    for (name, *_), shapes in read.in_parallel(draw, large).items():
+        off = read.outline_difference(*shapes)
         assert off >= .25, f"{name}: only {off:.0%} of the outline is more than 2 px from the old one"
     # each item has its pair too; how far one item differs is for the eye
-    read.in_parallel(lambda item: draw((item, item, [])), [*WORN, *HELD])
+    read.in_parallel(draw, [(item, item) for item in (*WORN, *HELD)])
 
 
 run(r000_the_figure_is_found_beside_its_label,

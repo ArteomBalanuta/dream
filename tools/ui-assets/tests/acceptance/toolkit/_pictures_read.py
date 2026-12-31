@@ -3,6 +3,7 @@
 Contract PictureTool fixes the command line, not the layout of a picture or the keys of pictures.json. So a figure is
 found by its pixels: the background is what the border of the picture is made of, and the figure is what is left.
 """
+import atexit
 import json
 import math
 import os
@@ -48,6 +49,13 @@ def need_tool():
     assert (TOOL / "__main__.py").is_file(), f"no picture tool: {TOOL.relative_to(ROOT).as_posix()}/__main__.py"
 
 
+def scratch():
+    """A new empty folder that is removed when the test file ends."""
+    folder = Path(tempfile.mkdtemp(prefix="dream-pictures-"))
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    return folder
+
+
 def call(args, env=None, timeout=900):
     need_tool()
     return subprocess.run([sys.executable, "-B", str(TOOL), *args], cwd=ROOT, env=env, capture_output=True,
@@ -58,7 +66,7 @@ def render(args, out=None, env=None, timeout=900):
     """Runs one command into an empty folder and gives that folder; red with the tool's answer if it fails."""
     need_tool()
     if out is None:
-        out = Path(tempfile.mkdtemp(prefix="dream-pictures-"))
+        out = scratch()
     elif out.exists():
         shutil.rmtree(out)                                 # a picture of an earlier run proves nothing
     done = call([*args, "--out", str(out)], env=env, timeout=timeout)
@@ -246,8 +254,8 @@ def frames(image):
     assert parts, "nothing in the strip"
     tallest = max(p[1][1] - p[1][0] for p in parts)
     largest = parts[0][0]
-    # a figure that lies down is lower and one seen from the side narrower, but none is a third of the largest
-    figures = [p for p in parts if p[0] >= .35 * largest and p[1][1] - p[1][0] >= .35 * tallest]
+    # a figure that lies down or is seen from the side still covers more than a third of the largest; text does not
+    figures = [p for p in parts if p[0] >= .35 * largest]
     out = []
     for part in sorted(figures, key=lambda p: (p[1][0] + p[1][1]) // (2 * max(tallest, 1)) * 10 ** 6 + p[1][2]):
         y0, y1, x0, x1 = part[1]
