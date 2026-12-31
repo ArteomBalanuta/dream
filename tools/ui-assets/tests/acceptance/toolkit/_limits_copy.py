@@ -3,6 +3,9 @@
 A broken example and its harmless sibling change the same thing of the same file. A check refuses the broken one
 only if it reports a problem there that it does not report for the sibling. Problem lines are compared with every
 number taken out, so a comparison of bytes, or of a manifest with a build, says the same for both and counts for nothing.
+
+A check has to print its refusal, not let an exception escape: one that ends in a traceback has crashed. Its FAIL
+lines from before the traceback still count; when nothing else tells a refusal, the test fails and names the crash.
 """
 from __future__ import annotations
 
@@ -31,6 +34,7 @@ TESTS = "tools/ui-assets/tests"
 # The longest one check may take. check_items.py alone has needed 11 minutes on a busy machine, and a check ended
 # early would read as a broken test, not as a missing limit.
 CHECK_SECONDS = 3600
+TRACEBACK = "Traceback (most recent call last)"
 SOURCES = "tools/ui-assets/tests/check_sources.py"
 GLTF = "tools/ui-assets/gltfwrite.py"
 # check_loader.py's budget of dream/ui at 1fbfac0d.
@@ -156,17 +160,26 @@ def run_check(root: Path, check: Check, env: dict[str, str]) -> subprocess.Compl
     child = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     child.update(env)
     child["PYTHONIOENCODING"] = "utf-8"
+    child["PYTHONUNBUFFERED"] = "1"  # so that what a check printed before a crash stands before the traceback
     script = str(root / check.args[0].replace("\\", "/"))
     return subprocess.run([sys.executable, "-B", script, *check.args[1:]], cwd=root, env=child, text=True,
                           encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           timeout=CHECK_SECONDS)
 
 
+def crashed(output: str, returncode: int) -> bool:
+    return returncode != 0 and TRACEBACK in output
+
+
 def problem_lines(output: str, returncode: int) -> list[str]:
-    """The lines that report a problem. A check that fails without saying FAIL reports with all its lines."""
+    """The lines that report a problem. A check that fails without saying FAIL reports with all its lines, unless it
+    crashed: then only the FAIL lines before the traceback count."""
+    crash = crashed(output, returncode)
+    if crash:
+        output = output[:output.index(TRACEBACK)]
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     failed = [line for line in lines if re.search(r"\bFAIL\b", line)]
-    return failed if failed or returncode == 0 else lines
+    return failed if failed or returncode == 0 or crash else lines
 
 
 def template(line: str) -> str:
@@ -191,26 +204,33 @@ class Judged(NamedTuple):
 
 def judged(results: dict[str, tuple[str, int]]) -> Judged:
     """What each check told, from its output and return code."""
-    raise NotImplementedError("judged")
+    return Judged({name: problem_lines(*result) for name, result in results.items()},
+                  {name: result[0].strip().splitlines()[-1].strip()
+                   for name, result in results.items() if crashed(*result)})
 
 
 def differences(broken: Judged, sibling: Judged) -> tuple[list[str], dict[str, str]]:
     """The new problems of the broken example, and the checks that crashed on either side."""
-    raise NotImplementedError("differences")
+    # A check that crashed on the sibling gives nothing to compare with.
+    compared = {name: lines for name, lines in broken.lines.items() if name not in sibling.crashes}
+    crashes = {**broken.crashes, **{f"{name} on the sibling": why for name, why in sibling.crashes.items()}}
+    return new_problems(compared, sibling.lines), crashes
 
 
 def settle(found: list[str], crashes: dict[str, str]) -> list[str]:
     """The refusals; an AssertionError when there are none and a check crashed, since that tells nothing."""
-    raise NotImplementedError("settle")
+    if found or not crashes:
+        return found
+    raise AssertionError("crashed, so nothing is told: " + "; ".join(f"{n}: {why}" for n, why in crashes.items()))
 
 
 def judge(root: Path, checks: list[Check], files: dict[str, bytes], appended: dict[str, str] | None = None,
-          env: dict[str, str] | None = None) -> dict[str, list[str]]:
-    """The problem lines of every check while the copy holds these changes."""
+          env: dict[str, str] | None = None) -> Judged:
+    """What every check tells while the copy holds these changes."""
     with changed(root, files, appended), ThreadPoolExecutor(max_workers=4) as pool:
         done = pool.map(lambda c: (c.name, run_check(root, c, env or {})), checks)
         # The copy's own path differs from run to run, so it must not make two lines differ.
-        return {name: problem_lines(without(result.stdout, root), result.returncode) for name, result in done}
+        return judged({name: (without(result.stdout, root), result.returncode) for name, result in done})
 
 
 def without(output: str, root: Path) -> str:
@@ -220,12 +240,12 @@ def without(output: str, root: Path) -> str:
     return output
 
 
-def compare(checks: list[Check], broken: dict, sibling: dict) -> list[str]:
-    """What the checks report for the broken example and not for the sibling, both checked at once."""
+def compare(checks: list[Check], broken: dict, sibling: dict) -> tuple[list[str], dict[str, str]]:
+    """The differences of the broken example and the sibling, both checked at once."""
     with ThreadPoolExecutor(max_workers=2) as pool:
         bad = pool.submit(judge, copy(), checks, **broken)
         good = pool.submit(judge, copy("sibling"), checks, **sibling)
-        return new_problems(bad.result(), good.result())
+        return differences(bad.result(), good.result())
 
 
 def reading(root: Path, checks: list[Check], words: tuple[str, ...]) -> list[Check]:
@@ -262,12 +282,14 @@ def refusals(words: tuple[str, ...], broken: dict, sibling: dict, older: tuple[s
     first = reading(root, art, words)
     groups = [first + older_checks(root, older), [c for c in art if c not in first]]
     assert any(groups), "no check to run"
+    crashes = {}
     for checks in groups:
         if checks:
-            found = compare(checks, broken, sibling)
+            found, failed = compare(checks, broken, sibling)
             if found:
                 return found
-    return []
+            crashes |= failed
+    return settle([], crashes)
 
 
 # outside imports ------------------------------------------------------------
@@ -280,7 +302,7 @@ def source_probe(source: str) -> list[str]:
 def source_refusals(broken: dict, sibling: dict) -> list[str]:
     checks = older_checks(copy(), ("check_sources",))
     assert checks, "tools/ui-assets/tests/check_sources.py is not there"
-    return compare(checks, broken, sibling)
+    return settle(*compare(checks, broken, sibling))
 
 
 # the interface's byte budget -----------------------------------------------
@@ -351,7 +373,7 @@ def actors() -> dict[str, int]:
     return out
 
 
-def actor_problems(sizes: dict[str, int]) -> dict:
+def actor_problems(sizes: dict[str, int]) -> Judged:
     root = copy()
     checks = older_checks(root, ("check_actors",))
     assert checks, "tools/ui-assets/tests/check_actors.py is not there"
@@ -359,13 +381,15 @@ def actor_problems(sizes: dict[str, int]) -> dict:
 
 
 @cache
-def actor_sibling() -> dict:
+def actor_sibling() -> Judged:
     return actor_problems({name: room(name) for name in actors()})
 
 
 def refused_actors(sizes: dict[str, int]) -> set[str]:
     """The files of `sizes` that check_actors.py refuses at these sizes."""
-    found = new_problems(actor_problems(sizes), actor_sibling())
+    found, crashes = differences(actor_problems(sizes), actor_sibling())
+    if crashes:  # it judges each file by itself, so a crash leaves the files after it unjudged
+        settle([], crashes)
     return {name for name in sizes if any(Path(name).stem in line for line in found)}
 
 
