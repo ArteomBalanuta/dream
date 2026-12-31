@@ -20,18 +20,28 @@ public partial class R140_TheArtChecksPassTests
         "check_particles", "check_manifest", "check_menu", "check_fx"
     ];
 
-    // What the base already reports and the slices need not repair ("no failure that the base does not have"), each as
-    // the start of its line without line numbers. check_manifest is red at the base too, but the work has to stand on the
+    // What the base already reports and the slices need not repair ("no failure that the base does not have"): each line
+    // whole, without its line number, and allowed once. A further one or another text is new. check_manifest is red at the base too, but the work has to stand on the
     // build that repairs it, so nothing of it is allowed.
+    private const string BoneClips = "Bone albedo (0.4, 0.36, 0.29) x peak gain 2.59 = 1.03 reaches 1.0";
+
+    private static string Read(string call) =>
+        $"FAIL enginelook.py: reads '{call}' - not a classified read of generated output or a sibling tool file "
+        + "(add it to READ_ALLOW with the reason, or stop reading it)";
+
     private static readonly Dictionary<string, string[]> Known = new()
     {
         ["check_sources"] =
         [
-            "FAIL enginelook.py: reads '(_shader_dir() / name).read_text",
-            "FAIL enginelook.py: reads '(_shader_dir() / \"clouds.glsl\").read_text",
-            "FAIL enginelook.py: reads '(root / name).read_text"
+            Read("(_shader_dir() / name).read_text(encoding=\"utf-8\")"),
+            Read("(_shader_dir() / \"clouds.glsl\").read_text(encoding=\"utf-8\")"),
+            Read("(root / name).read_text(encoding=\"utf-8\")")
         ],
-        ["check_char"] = ["FAIL clipping: palette: Bone albedo", "FAIL clipping: held palette: Bone albedo"]
+        ["check_char"] =
+        [
+            "FAIL clipping: palette: " + BoneClips,
+            "FAIL clipping: held palette: " + BoneClips
+        ]
     };
 
     [WorldLookFact("R140")]
@@ -57,13 +67,19 @@ public partial class R140_TheArtChecksPassTests
     [WorldLookFact("R140")]
     public void The_Measure_Allows_Only_What_The_Base_Reports()
     {
-        const string Old = "FAIL enginelook.py:700: reads '(root / name).read_text(encoding=\"utf-8\")' - not a classified read";
+        const string Old = "FAIL enginelook.py:700: reads '(root / name).read_text(encoding=\"utf-8\")' - not a classified read "
+            + "of generated output or a sibling tool file (add it to READ_ALLOW with the reason, or stop reading it)";
+        const string Bone = "  FAIL clipping: palette: " + BoneClips;
         static ToolRun Ran(int code, string output) => new(code, false, TimeSpan.Zero, output);
 
         Assert.Empty(Problem("check_hud", Ran(0, "0 errors")));
         Assert.Empty(Problem("check_sources", Ran(1, Old + "\nsources: 1 problems")));
         Assert.NotEmpty(Problem("check_sources", Ran(1, Old + "\nFAIL gen_hud.py:3: imports scipy")));
         Assert.NotEmpty(Problem("check_hud", Ran(1, Old)));
+        Assert.Empty(Problem("check_char", Ran(1, Bone)));
+        Assert.NotEmpty(Problem("check_char", Ran(1, Bone + "\n" + Bone)));
+        Assert.NotEmpty(Problem("check_char", Ran(1, Bone.Replace("1.03", "1.20"))));
+        Assert.NotEmpty(Problem("check_char", Ran(1, Bone.Replace("Bone", "Skin"))));
         Assert.NotEmpty(Problem("check_sources", Ran(1, "Traceback (most recent call last):")));
         Assert.NotEmpty(Problem("check_sources", Ran(1, Old + "\nTraceback (most recent call last):")));
         Assert.NotEmpty(Problem("check_hud", new ToolRun(0, true, Deadline, "")));
@@ -84,8 +100,9 @@ public partial class R140_TheArtChecksPassTests
 
         string[] failures = [.. run.Output.Split('\n').Select(line => LineNumber().Replace(line.Trim(), ":"))
             .Where(line => line.StartsWith("FAIL", StringComparison.Ordinal))];
-        string[] known = Known.GetValueOrDefault(name, []);
-        string[] news = [.. failures.Where(line => !known.Any(start => line.StartsWith(start, StringComparison.Ordinal)))];
+        List<string> known = [.. Known.GetValueOrDefault(name, [])];
+        // Each known line is used up by the first failure that equals it.
+        string[] news = [.. failures.Where(line => !known.Remove(line))];
         bool onlyKnown = failures.Length > 0 && news.Length == 0 && !run.Output.Contains("Traceback", StringComparison.Ordinal);
         return onlyKnown ? ""
             : $"{name} ({run.ExitCode}): {(news.Length > 0 ? string.Join(" | ", news.Take(3)) : run.Tail(300))}";

@@ -1,16 +1,24 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Dream.Tests.Acceptance.WorldLook.Files;
 
-public partial class R124_NothingUnusedShipsInUiTests
+public partial class R124_NothingUnusedShipsInUiTests(ITestOutputHelper output)
 {
     private static readonly string[] Sheets = ["dream/ui/hud/hud.json", "dream/ui/window/window.json"];
 
-    // The sheet art of the chat box. A requirement of its own (R121, chat uses the shipped art) asks for it to be drawn,
-    // so it waits for its box and is not moved out: the author's own, lenient reading.
-    private const string Reserved = "chat.";
+    // The sheet art of the chat box as it shipped at the base. A requirement of its own (R121, chat uses the shipped art,
+    // brought by slice S10) gives it a use, so it is not moved out before that. Written out name by name, so that a new
+    // chat sprite nothing names is still found; the list can shrink once the chat box draws them.
+    private static readonly string[] Reserved =
+    [
+        "chat.bracket", "chat.btn.hover", "chat.btn.normal", "chat.btn.pressed", "chat.field.main", "chat.field.whisper",
+        "chat.input.frame", "chat.post.left", "chat.post.right", "chat.postbar", "chat.rail", "chat.rock",
+        "chat.scroll.down.hover", "chat.scroll.down.normal", "chat.scroll.down.pressed", "chat.scroll.thumb",
+        "chat.scroll.track", "chat.scroll.up.hover", "chat.scroll.up.normal", "chat.scroll.up.pressed"
+    ];
 
     [WorldLookFact("R124")]
     public void Every_Sprite_And_File_Of_The_Ui_Is_Named_By_Code_Or_Data_That_Ships()
@@ -27,13 +35,15 @@ public partial class R124_NothingUnusedShipsInUiTests
         Assert.True(sprites.Count > 0 && files.Count > 0 && names.Count > 0,
             $"R124: looked for sprites, files and names in code, found {sprites.Count}, {files.Count} and {names.Count}");
 
-        List<string> unusedSprites = [.. sprites.Where(sprite => !sprite.StartsWith(Reserved, StringComparison.Ordinal) && !names.Holds(sprite))];
+        List<string> unusedSprites = UnusedSprites(sprites, names);
+        string waiting = string.Join(' ', Reserved.Where(sprite => sprites.Contains(sprite) && !names.Holds(sprite)));
+        output.WriteLine($"Not counted, still unused until the chat box draws them: {waiting}");
         List<string> unusedFiles = Unused(files, names, file => ImageOf(Repository.Read("dream/ui/" + file)));
 
         Assert.True(unusedSprites.Count == 0 && unusedFiles.Count == 0,
             $"R124: looked for a use of every sprite of the HUD and window sheets and of every file of dream/ui; "
             + $"measured {unusedSprites.Count} sprites that nothing names ({string.Join(' ', unusedSprites)}) and "
-            + $"{unusedFiles.Count} files that nothing loads ({string.Join(' ', unusedFiles)})");
+            + $"{unusedFiles.Count} files that nothing loads ({string.Join(' ', unusedFiles)}); not counted, waiting for the chat box: {waiting}");
     }
 
     [WorldLookFact("R124")]
@@ -51,9 +61,13 @@ public partial class R124_NothingUnusedShipsInUiTests
             """)]);
         Assert.All(new[] { "item.tool.torch", "dmg.7", "btn.close", "btn.close.hover" }, sprite => Assert.True(names.Holds(sprite), sprite));
         Assert.False(names.Holds("hud.left.over"));
+        Assert.Equal(["chat.new"], UnusedSprites(["chat.rail", "chat.new", "btn.close"], names));
         Assert.Empty(Unused(["hud/hud.json", "hud/hud.png"], names, _ => null));
         Assert.Equal(["hud/old.png", "hud/old.json"], Unused(["hud/hud.png", "hud/old.png", "hud/old.json"], names, _ => null));
     }
+
+    private static List<string> UnusedSprites(IEnumerable<string> sprites, Names names) =>
+        [.. sprites.Where(sprite => !Reserved.Contains(sprite) && !names.Holds(sprite))];
 
     private static IEnumerable<string> SpriteNames(string sheet)
     {
