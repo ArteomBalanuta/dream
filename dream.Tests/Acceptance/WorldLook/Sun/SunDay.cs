@@ -44,6 +44,9 @@ internal sealed class SunDay
     // Fire lights that were still there when that picture was taken.
     public int FireLightsLeft { get; private set; }
 
+    // Why the fires could not be put out; only R021 needs that, so it fails no other test.
+    public string? FiresNotPutOut { get; private set; }
+
     // A failure of the shared look carries the id of the test that asked.
     public static SunDay For(string id)
     {
@@ -91,7 +94,14 @@ internal sealed class SunDay
             Minutes[minute] = stage.Lighting;
         }
 
-        LookAwayFromFires(stage);
+        try
+        {
+            LookAwayFromFires(stage);
+        }
+        catch (Xunit.Sdk.XunitException ex)
+        {
+            FiresNotPutOut = ex.Message;
+        }
     }
 
     private static PointLight[] Held(Stage stage) => [.. stage.Lights.Where(light => light.CarrierActorId != 0)];

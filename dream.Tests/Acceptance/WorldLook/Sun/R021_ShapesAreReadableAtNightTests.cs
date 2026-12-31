@@ -37,6 +37,7 @@ public sealed class R021_ShapesAreReadableAtNightTests
                 + $"measured {Wall(day.AtNight, wall):0.0000} and {Wall(day.AtNight, -wall):0.0000}");
         }
 
+        Assert.True(day.FiresNotPutOut == null, $"R021: looked for a picture outside every fire, but the fires could not be put out: {day.FiresNotPutOut}");
         Assert.True(day.FireLightsLeft == 0, $"R021: looked for a picture outside every fire; {day.FireLightsLeft} fire lights were still there");
         Assert.True(day.MidnightWithoutFires.Length > 0, "R021: looked for a midnight picture and got none");
         float[] sorted = [.. day.MidnightWithoutFires.Order()];
