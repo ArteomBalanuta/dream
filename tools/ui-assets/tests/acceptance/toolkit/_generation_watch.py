@@ -34,11 +34,15 @@ LOG = os.environ.get("GENERATION_WATCH_LOG")
 ROOT = os.path.normcase(os.environ.get("GENERATION_WATCH_TOOLS", ""))
 FOLDERS = %(folders)r
 STRETCH = float(os.environ.get("GENERATION_WATCH_STRETCH", "0"))
+# A process id is given out again once a process has ended, so each process also carries its start.
+STARTED = time.time_ns()
 
+# A file for each process: lines that several append to one file can be lost.
 def record(asset, what):
-    line = json.dumps({"pid": os.getpid(), "asset": asset, "what": what, "at": time.time()}) + "\\n"
-    with open(LOG, "a", encoding="utf-8") as log:
-        log.write(line)
+    line = {"pid": os.getpid(), "process": [os.getpid(), STARTED], "asset": asset, "what": what, "at": time.time()}
+    os.makedirs(LOG, exist_ok=True)
+    with open(os.path.join(LOG, "%%d-%%d.jsonl" %% (os.getpid(), STARTED)), "a", encoding="utf-8") as log:
+        log.write(json.dumps(line) + "\\n")
 
 def watch(event, args):
     if event != "exec" or getattr(args[0], "co_name", "") != "<module>":
@@ -59,15 +63,19 @@ if LOG and ROOT:
 # Installed into the bare environment of the gates: refuses the optional packages and every connection that leaves
 # the machine, and notes both, so that a gate which catches the error and goes on is still seen.
 GATE_WATCH = '''
-import importlib.abc, json, os, sys
+import importlib.abc, json, os, sys, time
 
 LOG = %(log)r
 OPTIONAL = %(optional)r
 WATCHED = {os.path.normcase(path) for path in %(watched)r}
 LOCAL = ("", "localhost", "127.0.0.1", "::1", "0.0.0.0", "::")
 
+OWN = os.path.join(LOG, "%%d-%%d.jsonl" %% (os.getpid(), time.time_ns()))
+
+# A file for each process: lines that several append to one file can be lost.
 def record(kind, what):
-    with open(LOG, "a", encoding="utf-8") as log:
+    os.makedirs(LOG, exist_ok=True)
+    with open(OWN, "a", encoding="utf-8") as log:
         log.write(json.dumps({"kind": kind, "what": what}) + "\\n")
 
 class Refuse(importlib.abc.MetaPathFinder):
@@ -135,10 +143,10 @@ def checkout_unchanged():
     assert after == before, f"the checkout changed: {sorted(set(after) ^ set(before))}"
 
 
-def records(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+def records(folder: Path) -> list[dict]:
+    """The lines of every process, those of one process in their order."""
+    return [json.loads(line) for path in sorted(folder.glob("*.jsonl"))
+            for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 # new art --------------------------------------------------------------------------------------
@@ -183,13 +191,13 @@ class Build:
     def __init__(self, folder: Path, workers: int | None, stretch: float = 0.):
         self.out = folder / "dream"
         self.out.mkdir(parents=True)
-        log = folder / "watch.jsonl"
+        log = folder / "watch"
         (folder / "sitecustomize.py").write_text(BUILD_WATCH, encoding="utf-8")
         env = dict(os.environ, PYTHONPATH=str(folder), PYTHONDONTWRITEBYTECODE="1",
                    GENERATION_WATCH_LOG=str(log), GENERATION_WATCH_TOOLS=str(TOOLS),
                    GENERATION_WATCH_STRETCH=str(stretch))
         code, output = run([sys.executable, "-B", Path(__file__).resolve(), self.out,
-                            "default" if workers is None else workers], env=env)
+                            "default" if workers is None else workers], env=env, seconds=3600)
         lines = [line for line in output.splitlines() if line.startswith("RESULT ")]
         assert code == 0 and lines, f"the build with {workers or 'the default'} workers ended with {code}:\n{output[-3000:]}"
         result = json.loads(lines[-1].removeprefix("RESULT "))
@@ -219,16 +227,20 @@ def drive(out: str, workers: str) -> dict:
     return {"driver": os.getpid(), "jobs": [list(job) for job in jobs], "failed": dict(report.failed)}
 
 
+def _process(line: dict):
+    return tuple(line.get("process", (line["pid"],)))
+
+
 def process_problems(seen: list[dict], driver: int, assets: list[str]) -> list[str]:
     """R206: every asset is built in a process of its own, and more than one of them runs at once."""
     if len(assets) < 2:
         return [f"{len(assets)} assets to build: separate processes cannot be told apart below two"]
-    ran: dict[int, set[str]] = {}
+    ran: dict[tuple, set[str]] = {}
     for line in seen:
         if line["pid"] != driver:
-            ran.setdefault(line["pid"], set()).add(line["asset"])
-    problems = [f"process {pid} built more than one asset: {sorted(names)}"
-                for pid, names in sorted(ran.items()) if len(names) > 1]
+            ran.setdefault(_process(line), set()).add(line["asset"])
+    problems = [f"process {process[0]} built more than one asset: {sorted(names)}"
+                for process, names in sorted(ran.items()) if len(names) > 1]
     elsewhere = set().union(*ran.values()) if ran else set()
     problems += [f"{asset}: not built in a process of its own" for asset in assets if asset not in elsewhere]
     if most_at_once(seen, driver) < 2:
@@ -238,12 +250,12 @@ def process_problems(seen: list[dict], driver: int, assets: list[str]) -> list[s
 
 def most_at_once(seen: list[dict], driver: int) -> int:
     """The largest number of processes other than the driver that were inside an asset at the same time."""
-    inside: dict[int, int] = {}
+    inside: dict[tuple, int] = {}
     most = 0
     for line in sorted(seen, key=lambda line: (line["at"], line["what"] == "enter")):
         if line["pid"] == driver:
             continue
-        inside[line["pid"]] = inside.get(line["pid"], 0) + (1 if line["what"] == "enter" else -1)
+        inside[_process(line)] = inside.get(_process(line), 0) + (1 if line["what"] == "enter" else -1)
         most = max(most, sum(1 for depth in inside.values() if depth > 0))
     return most
 
@@ -284,6 +296,11 @@ def constant_name(source: str) -> str | None:
     return None
 
 
+def _plain(name: str) -> str:
+    """A file name without what two spellings of it differ in: SkeletonWarrior ships as skeleton_warrior.glb."""
+    return "".join(c for c in name.lower() if c.isalnum())
+
+
 def optional_outputs(sources: dict[str, str], tracked: list[str]) -> tuple[dict[str, list[str]], list[str]]:
     """Of the generators that use an optional package: the tracked files each one made, and what is not committed.
 
@@ -298,7 +315,7 @@ def optional_outputs(sources: dict[str, str], tracked: list[str]) -> tuple[dict[
         if name is None:
             problems.append(f"{path}: uses an optional package, and no NAME says which file it makes")
             continue
-        outputs[path] = [file for file in tracked if Path(file).name.lower() == f"{name}.glb".lower()]
+        outputs[path] = [file for file in tracked if file.endswith(".glb") and _plain(Path(file).stem) == _plain(name)]
         if not outputs[path]:
             problems.append(f"{path}: {name}.glb is not tracked by git")
     return outputs, problems
@@ -323,7 +340,7 @@ class BareGates:
         assert code == 0, f"the new environment does not start: {output}"
         self.site = Path(output.strip())
         self._copy_packages()
-        self.log = folder / "gates.jsonl"
+        self.log = folder / "gates"
         (self.site / "sitecustomize.py").write_text(
             GATE_WATCH % {"log": str(self.log), "optional": OPTIONAL, "watched": [str(path) for path in watched]},
             encoding="utf-8")

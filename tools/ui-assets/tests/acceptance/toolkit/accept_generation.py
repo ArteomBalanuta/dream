@@ -112,6 +112,9 @@ def r000_processes_are_judged():
     inside = _seen((1, "equipment/a", 0., 2.), (1, "equipment/b", 1., 3.))
     assert any("process of its own" in p for p in watch.process_problems(inside, 1, assets))
     assert watch.process_problems(good, 1, ["equipment/a"]), "one asset shows nothing"
+    reused = [dict(line, process=[2, start]) for start, line in zip((7, 7, 8, 8), _seen(
+        (2, "equipment/a", 0., 2.), (2, "equipment/b", 1., 3.)))]
+    assert watch.process_problems(reused, 1, assets) == [], "a process id that was given out again"
 
 
 def r000_the_watch_sees_which_process_runs_an_asset():
@@ -121,7 +124,7 @@ def r000_the_watch_sees_which_process_runs_an_asset():
         (tools / "equipment" / "made_up.py").write_text("VALUE = 1\n", encoding="utf-8")
         (tools / "equipment" / "_shared.py").write_text("VALUE = 2\n", encoding="utf-8")
         (folder / "sitecustomize.py").write_text(watch.BUILD_WATCH, encoding="utf-8")
-        log = folder / "watch.jsonl"
+        log = folder / "watch"
         env = dict(watch.os.environ, PYTHONPATH=watch.os.pathsep.join((str(folder), str(tools))),
                    GENERATION_WATCH_LOG=str(log), GENERATION_WATCH_TOOLS=str(tools))
         code, output = watch.run([sys.executable, "-B", "-c", "from equipment import made_up, _shared"], env=env)
