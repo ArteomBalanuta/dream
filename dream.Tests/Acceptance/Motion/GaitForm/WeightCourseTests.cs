@@ -5,7 +5,7 @@ namespace Dream.Tests.Acceptance.Motion.GaitForm;
 public sealed class WeightCourseTests
 {
     private const string ForTheEye =
-        "For the eye: with DREAM_NEW_FIGURE=1 the user runs tools/dev/capture.ps1 with the steps keysnap:w:40 (run), "
+        "For the eye: with DREAM_NEW_FIGURE=1 the user runs skills/capturing-dream-screenshots/scripts/capture.ps1 with the steps keysnap:w:40 (run), "
         + "keysnap:w+shift:40 (sprint) and keysnap:w+z:40 (walk), then plays start, turn, stop and a death, and judges whether "
         + "the figure moves with weight and whether the fall is heavy.";
 
