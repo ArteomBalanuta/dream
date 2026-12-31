@@ -4,6 +4,7 @@ import ast
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from _accept import run
@@ -150,6 +151,13 @@ def imported(source: str, family: str) -> set[str]:
             if parts and not parts[0].startswith("_"):
                 found.add(parts[0])
     return found
+
+
+def cut_problems(jobs: dict[str, list[str]], sources_of: Callable[[str, str], list[str]],
+                 outputs_of: Callable[[str, str], list[str]]) -> list[str]:
+    """`jobs`: family -> its assets. `sources_of`: the text of every module named like an asset. `outputs_of`: the
+    paths an asset writes."""
+    raise NotImplementedError("cut_problems")
 
 
 def files_per_item(paths: list[str], manifests: dict[str, dict], id_pattern: str) -> list[str]:
@@ -336,6 +344,29 @@ def r000_a_shared_file_an_empty_build_and_a_borrowed_module_are_found():
         assert len(shared_files(built, {"equipment/vest": imported(source, "equipment")})) == 3, source
 
 
+def _cut(jobs: dict[str, list[str]], modules: tuple[str, ...], outputs: dict[str, str] | None = None) -> list[str]:
+    """The judgement on made-up assets: `modules` have one of their name, each writes its own file unless told."""
+    return cut_problems(jobs, lambda family, name: ["import math"] if f"{family}/{name}" in modules else [],
+                        lambda family, name: [(outputs or {}).get(name, f"{family}/{name}.glb")])
+
+
+FIGURES = {"figure": ["human", "human-vendor", "human-smith", "human-warden"]}
+
+
+def r000_figures_of_one_module_pass_with_a_file_each():
+    assert _cut(FIGURES, ()) == []
+
+
+def r000_figures_that_write_one_path_are_refused():
+    found = _cut(FIGURES, (), {"human-smith": "figure/human.glb"})
+    assert len(found) == 1 and "figure/human.glb" in found[0], found
+
+
+def r000_an_equipment_asset_without_its_module_is_refused():
+    found = _cut({"equipment": ["cap", "vest"]}, ("equipment/cap",))
+    assert len(found) == 1 and "equipment/vest" in found[0], found
+
+
 def r000_one_file_per_item_passes():
     files = made_up_item("worn.head.cap", None)
     manifests = {"worn.head.cap": json.loads(files[ITEMS + "worn.head.cap.json"])}
@@ -356,7 +387,9 @@ def r000_a_shared_and_a_missing_item_file_are_found():
 run(r025_the_contracts_that_the_work_is_cut_along_are_in_the_history,
     r030_the_seams_of_motion_were_settled_before_any_art, r032_assets_are_built_by_files_that_no_two_share,
     r033_every_item_has_generated_files_of_its_own, r000_assets_with_files_of_their_own_pass,
-    r000_a_shared_file_an_empty_build_and_a_borrowed_module_are_found, r000_one_file_per_item_passes,
+    r000_a_shared_file_an_empty_build_and_a_borrowed_module_are_found, r000_figures_of_one_module_pass_with_a_file_each,
+    r000_figures_that_write_one_path_are_refused, r000_an_equipment_asset_without_its_module_is_refused,
+    r000_one_file_per_item_passes,
     r000_a_shared_and_a_missing_item_file_are_found, r031_contracts_then_the_plate_set_then_other_art,
     r256_the_other_sets_came_after_the_first_set, r272_weapons_and_villagers_waited_but_clips_need_not,
     r000_the_right_order_passes, r000_art_before_the_contracts_is_found,

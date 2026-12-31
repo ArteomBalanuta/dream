@@ -184,6 +184,26 @@ def new_problems(broken: dict[str, list[str]], sibling: dict[str, list[str]]) ->
     return out
 
 
+class Judged(NamedTuple):
+    lines: dict[str, list[str]]  # check -> its problem lines
+    crashes: dict[str, str]  # check that crashed -> the last line of its traceback
+
+
+def judged(results: dict[str, tuple[str, int]]) -> Judged:
+    """What each check told, from its output and return code."""
+    raise NotImplementedError("judged")
+
+
+def differences(broken: Judged, sibling: Judged) -> tuple[list[str], dict[str, str]]:
+    """The new problems of the broken example, and the checks that crashed on either side."""
+    raise NotImplementedError("differences")
+
+
+def settle(found: list[str], crashes: dict[str, str]) -> list[str]:
+    """The refusals; an AssertionError when there are none and a check crashed, since that tells nothing."""
+    raise NotImplementedError("settle")
+
+
 def judge(root: Path, checks: list[Check], files: dict[str, bytes], appended: dict[str, str] | None = None,
           env: dict[str, str] | None = None) -> dict[str, list[str]]:
     """The problem lines of every check while the copy holds these changes."""

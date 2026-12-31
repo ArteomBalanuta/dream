@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 
 from _accept import run
-from _limits_copy import (Check, changed, copy, new_problems, problem_lines, reading, refusals, template,
-                          temporary_copy, without)
+from _limits_copy import (Check, changed, copy, differences, judged, new_problems, problem_lines, reading, refusals,
+                          settle, template, temporary_copy, without)
 from _limits_glb import (PAD_HOOK, about, channel, item_files, item_glb, pad_glb, raised, read_glb,
                          split_primitives, turned, values, write_glb)
 
@@ -193,6 +193,45 @@ def r000_a_check_that_fails_without_fail_reports_with_all_its_lines():
     assert problem_lines("12 assets, FAILSAFE\n", 0) == []
 
 
+CRASH = 'Traceback (most recent call last):\n  File "c.py", line 3, in <module>\n    ceiling[9]\nIndexError: out of range\n'
+FINE = ("12 assets, ok\n", 0)
+
+
+def _told(broken: dict, sibling: dict) -> list[str]:
+    return settle(*differences(judged(broken), judged(sibling)))
+
+
+def _raised(broken: dict, sibling: dict) -> str:
+    try:
+        found = _told(broken, sibling)
+    except AssertionError as why:
+        return str(why)
+    raise AssertionError(f"a crash was told as {found}")
+
+
+def r000_a_crash_alone_is_no_refusal_and_names_the_check():
+    why = _raised({"sizes": (CRASH, 1)}, {"sizes": FINE})
+    assert "sizes" in why and "IndexError: out of range" in why, why
+
+
+def r000_a_known_fail_before_a_crash_is_no_answer():
+    known = "FAIL hound: 214 bytes on disk\n"
+    why = _raised({"sizes": (known + CRASH, 1)}, {"sizes": (known, 1)})
+    assert "sizes" in why, why
+
+
+def r000_a_new_fail_is_a_refusal_beside_a_crash():
+    fail = "FAIL hound: over the ceiling\n"
+    found = _told({"sizes": (CRASH, 1), "paint": (fail, 1)}, {"sizes": FINE, "paint": FINE})
+    assert found == ["paint: FAIL hound: over the ceiling"], found
+    assert _told({"paint": (fail + CRASH, 1)}, {"paint": FINE}) == found
+
+
+def r000_a_crash_on_the_sibling_leaves_nothing_to_compare_with():
+    why = _raised({"sizes": ("FAIL hound: over the ceiling\n", 1)}, {"sizes": (CRASH, 1)})
+    assert "sizes" in why and "sibling" in why, why
+
+
 def r000_the_copy_leaves_the_library_out_and_is_removed_after_a_failure():
     with tempfile.TemporaryDirectory() as made_up:
         repo = Path(made_up)
@@ -257,6 +296,10 @@ run(
     r000_a_number_alone_is_no_refusal_and_a_new_rule_is,
     r000_the_path_of_a_copy_makes_no_line_differ,
     r000_a_check_that_fails_without_fail_reports_with_all_its_lines,
+    r000_a_crash_alone_is_no_refusal_and_names_the_check,
+    r000_a_known_fail_before_a_crash_is_no_answer,
+    r000_a_new_fail_is_a_refusal_beside_a_crash,
+    r000_a_crash_on_the_sibling_leaves_nothing_to_compare_with,
     r000_the_copy_leaves_the_library_out_and_is_removed_after_a_failure,
     r000_a_change_of_the_copy_is_put_back,
     r000_only_checks_that_read_the_kind_are_picked,

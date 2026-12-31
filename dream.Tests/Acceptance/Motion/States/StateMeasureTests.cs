@@ -33,6 +33,8 @@ public sealed class StateMeasureTests
         Assert.Null(StateMeasures.TakeOff(Stand, [Sunk(Far), Stand]));
         Assert.Contains("no crouch", StateMeasures.TakeOff(Stand, [Stand, Stand]));
         Assert.Contains("no push", StateMeasures.TakeOff(Stand, [Stand, Sunk(Far)]));
+        // A tuck deeper than the crouch comes after the push and takes nothing from it.
+        Assert.Null(StateMeasures.TakeOff(Stand, [Sunk(Far), Stand, Sunk(2 * Far)]));
     }
 
     [Fact]

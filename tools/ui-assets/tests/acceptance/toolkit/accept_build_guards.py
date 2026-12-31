@@ -43,7 +43,18 @@ def r000_a_scene_counts_by_its_content():
     assert case_of(scene("play,wear:set.plate,wait:20,snap")) == ("day", "at rest")
     assert case_of(scene("play,wear:set.plate,act:stand,snap", "night")) == ("night", "at rest")
     assert case_of(scene("play,wear:set.plate,act:walk,snap")) == ("day", "in motion")
-    assert case_of(scene("play,wear:set.plate,walkto:1:2:3,snap", "night")) == ("night", "in motion")
+    assert case_of(scene("play,wear:set.plate,walkto:1:2:3,snap", "night")) == ("night", "at rest")
+    for script, time, expected in (
+            ("keysnap:w:40", "noon", ("day", "in motion")),
+            ("keysnap:w:40,snap", "noon", ("day", "in motion")),
+            ("keysnap:w+shift:40", "noon", ("day", "in motion")),
+            ("tod:23,act:walk,snap", "noon", ("night", "in motion")),
+            ("tod:off,snap", "noon", ("day", "at rest")),
+            ("tod:19,snap", "noon", None),
+            ("act:attack,snap", "noon", None),
+            ("act:skill,snap", "noon", None)):
+        found = case_of(scene(f"play,wear:set.plate,{script}", time))
+        assert found == expected, f"{script} at {time}: {found}, not {expected}"
     for worthless in (scene("play,snap"), scene("play,wear:,snap"), scene("play,wear:set.plate"),
                       scene("play,wear:set.plate,snap", "dusk"), {}):
         assert case_of(worthless) is None, f"{worthless} counts"
