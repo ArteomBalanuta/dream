@@ -161,8 +161,36 @@ def normals_agree(charts):
 
 
 def keeps(charts, base, distance):
-    nearest = base(middles(inner(charts))).min()
-    expect(nearest >= distance - ROUND, f"inner face at {nearest:.6f}, not {distance:.6f} from the base")
+    for chart in charts:
+        nearest = base(middles(chart)).min()
+        expect(nearest >= distance - ROUND, f"{chart.name} at {nearest:.6f}, not {distance:.6f} from the base")
+
+
+def crossings(first, second):
+    """How often an edge of one set of charts passes through a triangle of the other, in both directions."""
+    a, b = (np.concatenate([triangles(c) for c in charts]) for charts in (first, second))
+    return _edges_through(a, b) + _edges_through(b, a)
+
+
+def _edges_through(edged, faces):
+    start = edged.reshape(-1, 3)
+    end = np.roll(edged, -1, axis=1).reshape(-1, 3)
+    low, high = faces.min(axis=1), faces.max(axis=1)
+    near = ((np.minimum(start, end)[:, None] <= high) & (np.maximum(start, end)[:, None] >= low)).all(axis=2)
+    i, j = np.nonzero(near)
+    origin, step = start[i], end[i] - start[i]
+    corner, one, two = faces[j, 0], faces[j, 1] - faces[j, 0], faces[j, 2] - faces[j, 0]
+    across = np.cross(step, two)
+    det = np.einsum("ij,ij->i", across, one)
+    flat = np.abs(det) <= 1e-14
+    scale = 1 / np.where(flat, 1, det)
+    offset = origin - corner
+    u = np.einsum("ij,ij->i", offset, across) * scale
+    turned = np.cross(offset, one)
+    v = np.einsum("ij,ij->i", step, turned) * scale
+    w = np.einsum("ij,ij->i", two, turned) * scale
+    inside = (u > 1e-6) & (v > 1e-6) & (u + v < 1 - 1e-6) & (w > 1e-6) & (w < 1 - 1e-6)
+    return int((inside & ~flat).sum())
 
 
 # curve and limb ------------------------------------------------------------------------------
@@ -322,6 +350,71 @@ def case_plate_layers(full):
     keeps(fine, base, .01)
     far = base(middles(fine[0])).max()
     expect(far < .03, f"rows from deep inside end {far:.6f} from the base, thrown further than they had to go")
+
+
+BREAST = ((0, 1.5, 0, .24, .17), (0, 1.75, 0, .27, .2), (0, 2.05, 0, .27, .2))
+FRONT = (-80, 80)
+
+
+def on_body(parts, joint, plate_rows, **options):
+    """The shipped body's parts as a base, and a maker of plates over them."""
+    base = kit.body_field(kit.load_body_form(), parts)
+    return base, lambda layer: make(plate_rows=plate_rows, weights=bone(joint), base=base, clear=.01, layer=layer,
+                                    **options)
+
+
+def greave_rows():
+    rig = kit.load_rig()
+    at = {name: rig.rest[i][:3, 3] for i, name in enumerate(rig.joints)}
+    return kit.limb(at["shin-l"], at["foot-l"], [(.05, .12, .12), (.95, .08, .08)])
+
+
+def case_plate_layers_on_body(full):
+    plates = {
+        "breastplate": (["torso"], "spine2", BREAST, {"arc": FRONT}),
+        "cuirass": (["torso"], "spine2", BREAST, {}),
+        "greave": (["shin-l"], "shin-l", greave_rows(), {}),
+        "fine breastplate": (["torso"], "spine2", BREAST, {"arc": FRONT, "nu": 40, "nv": 12}),
+    }
+    found = []
+    for label, (parts, joint, plate_rows, options) in plates.items():
+        base, build = on_body(parts, joint, plate_rows, **options)
+        layers = [build(layer) for layer in range(3)]
+        for layer in (1, 2):
+            count = crossings(layers[layer - 1], layers[layer])
+            if count:
+                found.append(f"{label}, layers {layer - 1} and {layer}: {count}")
+            keeps(layers[layer], base, .01 + layer * STEP)
+    expect(not found, "crossings: " + "; ".join(found))
+
+
+def case_plate_outer_in_second_body(full):
+    post, knob = Cylinder(.1), Sphere((.215, 0, 0), .02)
+
+    class Both:
+        def __call__(self, points):
+            return np.minimum(post(points), knob(points))
+
+        def gradient(self, points):
+            return np.where((post(points) < knob(points))[:, None], post.gradient(points), knob.gradient(points))
+
+    base = Both()
+    try:
+        charts = make(base=base, clear=.01)
+    except ShapeError as error:
+        text = str(error)
+        expect(text.startswith("cuirass") and "0.01" in text, f"refused with {text!r}")
+    else:
+        keeps(charts, base, .01)
+
+
+def case_plate_outer_in_shoulder(full):
+    base, build = on_body(["torso", "neck", "shoulder-l", "shoulder-r"], "spine2", BREAST, arc=FRONT)
+    try:
+        charts = build(0)
+    except ShapeError:
+        return
+    keeps(charts, base, .01)
 
 
 def case_plate_lame(full):
