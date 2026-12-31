@@ -5,8 +5,9 @@ namespace Dream.Rendering.Mist;
 
 // What the scene tells the renderer about the boundary mist each frame: the map size, the clock
 // and the switch. The scene sets it before the world pass; Enabled false (DREAM_BOUNDARY_MIST=0)
-// uploads strength 0, which makes every shader skip the mist.
-public readonly record struct BoundaryMistInput(float Width, float Depth, double TimeSeconds, bool Enabled);
+// uploads strength 0, which makes every shader skip the mist. Loudness scales the tongues and embers of the
+// smoke (MistLook); its still base, which hides the end of the map, stays at any value.
+public readonly record struct BoundaryMistInput(float Width, float Depth, double TimeSeconds, bool Enabled, float Loudness = 1f);
 
 // Mirrors the std140 BoundaryMist uniform block in shaders/boundaryMist.glsl member for member.
 [StructLayout(LayoutKind.Explicit, Size = SizeInBytes)]
@@ -21,7 +22,7 @@ public struct BoundaryMistFrame
 
     [FieldOffset(0)] public Vector4 Bounds; // minX, minZ, maxX (map width), maxZ (map depth)
     [FieldOffset(16)] public Vector4 Params; // x strength (1 on, 0 off), y time s (wrapped), z floor top y, w ramp start
-    [FieldOffset(32)] public Vector4 Eye; // xyz the true camera position in world space (not the fog origin), w 0
+    [FieldOffset(32)] public Vector4 Eye; // xyz the true camera position in world space (not the fog origin), w loudness 0..1
 
     // The world range: the map rectangle, the wrapped clock and the true camera position, which
     // makes each fragment's view ray the very ray the void pass shades.
@@ -35,7 +36,7 @@ public struct BoundaryMistFrame
                 BoundaryMistField.WrapTime(input.TimeSeconds),
                 FloorTopY,
                 BoundaryMistField.RampStart),
-            Eye = new Vector4(eye, 0f),
+            Eye = new Vector4(eye, input.Loudness),
         };
     }
 

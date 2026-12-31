@@ -15,12 +15,12 @@ public static class SkyModel
     private const float LightFadeBelow = -0.04f;
     private const float LightFadeAbove = 0.06f;
 
-    // A disc fades in from fully below the horizon over this much elevation (sin of altitude). With the
-    // 60 degree noon sun the bodies cross the horizon about twice as fast as in T1, so the band is wider
+    // A disc fades in from fully below the horizon over this much elevation (sin of altitude). The
+    // bodies cross the horizon fast enough under a high noon sun that the band has to be wider
     // than the discs themselves to keep the fade smooth (no step above 0.01 per 1/10000 of a day).
     private const float DiscFadeBand = 0.1f;
 
-    // The sun at noon: SkyModelKeyframes.NoonSunDirection (about 60 degrees high on ReferenceNoon's azimuth).
+    // The sun at noon: SkyModelKeyframes.NoonSunDirection (50 degrees high, on the camera's side of the world).
     // East is the horizontal unit vector perpendicular to it, so the great circle through east, noon and
     // west rises at 06:00 and sets at 18:00.
     private static readonly Vector3 NoonSun = SkyModelKeyframes.NoonSunDirection;
