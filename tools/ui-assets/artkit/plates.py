@@ -223,16 +223,18 @@ def _closed(grid, wrap):
     return np.concatenate([grid, grid[:, :1]], axis=1) if wrap else grid
 
 
-def _turned(base, grid, wrap, name):
-    """Which points of a closed grid have a normal, or a triangle, that does not face away from `base`."""
+def _turned(asked, grid, wrap, name):
+    """Which points of a closed grid have a normal, or a triangle, turned against the one at the same place of the
+    `asked` grid."""
     rows, cols = grid.shape[:2]
-    points = grid.reshape(-1, 3)
-    normals = _normals(grid, wrap, name).reshape(-1, 3)
-    marked = np.einsum("ij,ij->i", normals, _outward(base, points, name)) <= 0
+    marked = (np.einsum("rci,rci->rc", _normals(grid, wrap, name), _normals(asked, wrap, name)) <= 0).ravel()
     ids = _triangles(np.arange(rows * cols).reshape(rows, cols))
-    a, b, c = points[ids].transpose(1, 0, 2)
-    faces = np.cross(b - a, c - a)
-    marked[ids[np.einsum("ij,ij->i", faces, _outward(base, (a + b + c) / 3, name)) <= 0]] = True
+
+    def faces(points):
+        a, b, c = points.reshape(-1, 3)[ids].transpose(1, 0, 2)
+        return np.cross(b - a, c - a)
+
+    marked[ids[np.einsum("ij,ij->i", faces(grid), faces(asked)) <= 0]] = True
     marked = marked.reshape(rows, cols)
     if wrap:
         marked[:, 0] |= marked[:, -1]
@@ -317,10 +319,11 @@ def _faces_inward(points, offset, base, wrap, name):
     return side < 0
 
 
-def _layers(base, under, outer_chart, *, layer, thick, clear, wrap, name):
+def _layers(base, asked, under, outer_chart, *, layer, thick, clear, wrap, name):
     """The inner face of a plate on layer `layer`, built from `under` (distinct columns) one level at a time.
 
-    Every level is pushed clear of what lies below it, and smoothed where either of its faces folds."""
+    Every level is pushed clear of what lies below it, and smoothed where either of its faces folds: where it turns
+    against the `asked` surface."""
     rows, cols = under.shape[:2]
     samples = _samples(rows, cols, wrap)
     ids = _closed(np.arange(rows * cols).reshape(rows, cols), wrap)
@@ -337,7 +340,7 @@ def _layers(base, under, outer_chart, *, layer, thick, clear, wrap, name):
                 flat = _part(base, flat, numbers, lambda points: shell(points, depth), below, name)
             inner = _closed(flat.reshape(under.shape), wrap)
             outer = inner + _normals(inner, wrap, name) * depth
-            marked = _turned(base, inner, wrap, name) | _turned(base, outer, wrap, name)
+            marked = _turned(asked, inner, wrap, name) | _turned(asked, outer, wrap, name)
             if not marked.any() or round_ == SMOOTHINGS:
                 return flat
             if round_ == 0:
@@ -368,8 +371,8 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     left, None = all round. The inner face is pushed to `clear` from `base`. A higher layer is built over the layers
     below it, made from the same arguments and THICKNESS thick, and lies `layer` times LAYER_STEP further from the
     base or more. A chart that still comes closer to the base than `clear` is refused. Without a `base` there is
-    nothing to clear, so `clear` must be 0. A fold in a face is smoothed out; a plate whose outer face still turns
-    toward the base is refused. Name the body parts the plate covers in `base`: a field of the whole body
+    nothing to clear, so `clear` must be 0. A face turned against the surface the rows ask for is a fold: it is
+    smoothed out, and a plate whose outer face still has one is refused. Name the body parts the plate covers in `base`: a field of the whole body
     pushes it far out.
     """
     for option, value in (("keel", keel), ("hem0", hem0), ("hem1", hem1), ("rim", rim), ("rim_material", rim_material)):
@@ -405,7 +408,7 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
         under = under + _normals(_closed(under, wrap), wrap, name)[:, :cols] * (layer * LAYER_STEP)
     else:
         outer_chart = lambda grid: _chart(name, material, grid, weights, layer, wrap)
-        under = _layers(base, under, outer_chart, layer=layer, thick=thick, clear=float(clear), wrap=wrap, name=name)
+        under = _layers(base, points, under, outer_chart, layer=layer, thick=thick, clear=float(clear), wrap=wrap, name=name)
     under = _closed(under, wrap)
     over = under + _normals(under, wrap, name) * thick
 
@@ -415,8 +418,8 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     charts = [chart(*found) for found in _closed_parts(over, under, wrap)]
     if base is not None:
         _check_clear(base, charts, float(clear))
-        if _turned(base, over, wrap, name).any():
-            raise ShapeError(f"{name}: the outer face folds toward the base")
+        if _turned(points, over, wrap, name).any():
+            raise ShapeError(f"{name}: the outer face folds against the surface of its rows")
     return charts
 
 
