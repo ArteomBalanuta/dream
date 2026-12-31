@@ -38,9 +38,16 @@ internal static class StateMeasures
     public static string? TakeOff(Figure standing, IReadOnlyList<Figure> frames)
     {
         float[] legs = [.. frames.Select(Leg)];
-        int low = Array.IndexOf(legs, legs.Min());
-        float crouch = Leg(standing) - legs[low], push = legs.Skip(low).Max() - legs[low];
-        if (crouch < Figure.Visible) return $"take-off: no crouch, the knees give {crouch:0.####} of {Figure.Visible:0.####}";
+        float stood = Leg(standing), lowest = float.PositiveInfinity, push = 0f;
+        foreach (float leg in legs)
+        {
+            // From any crouched frame before this one: a later, deeper tuck takes nothing from the push.
+            push = MathF.Max(push, leg - lowest);
+            if (stood - leg >= Figure.Visible) lowest = MathF.Min(lowest, leg);
+        }
+
+        if (float.IsPositiveInfinity(lowest))
+            return $"take-off: no crouch, the knees give {stood - legs.Min():0.####} of {Figure.Visible:0.####}";
         return push < Figure.Visible ? $"take-off: no push, the legs stretch {push:0.####} of {Figure.Visible:0.####}" : null;
     }
 
