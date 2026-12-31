@@ -17,7 +17,10 @@ public sealed partial class WorldSessionRuntime
         SkillUseIntent intent)
     {
         if (!ContentCatalog.Shipped.TryGetSkill(intent.SkillKey ?? string.Empty, out SkillDefinition? skill)
-            || skill == null)
+            || skill == null
+            // The content also holds skills that nothing can cast yet. They would pass for attacks below, so only
+            // the kinds with a resolution are taken.
+            || skill.Kind is not (SkillKind.MeleeArc or SkillKind.RangedBolt or SkillKind.SelfHeal))
         {
             return CreateRejectedActionResult(message, "Skill rejected: unknown skill.");
         }
@@ -76,7 +79,7 @@ public sealed partial class WorldSessionRuntime
             SpendSpawnProtection(player);
         }
 
-        // A MeleeArc swings: its hits land in the active window of MeleeArcSwing, not now. The cast is
+        // A MeleeArc swings: its hits land in the strike window of its marks, not now. The cast is
         // accepted and reported with no hits yet; AdvancePendingMeleeSwings resolves the swing.
         AuthoritativeActionResult result;
         if (skill.Kind == SkillKind.MeleeArc)
