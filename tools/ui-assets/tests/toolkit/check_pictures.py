@@ -36,6 +36,13 @@ LANTERN, UNBUILT = "held.gear.lantern", "held.tool.builder"
 LOOKS = ("neutral", "day", "night", "torch")
 STEEL, GOLD, CLOTH = (78, 82, 90), (92, 62, 20), (40, 100, 40)
 
+# The action table of a tree that ships none: the kinds the made-up items are held by.
+ACTIONS = {"schema": "dream.actions/1", "kinds": {
+    "one-hand-blade": {"carry": "one-hand", "hold": "hold-one-hand", "swings": []},
+    "bow": {"carry": "bow", "hold": "hold-bow", "holdFull": "hold-bow-one", "hand": "left", "swings": []},
+    "shield": {"carry": "one-hand", "hold": "hold-shield", "swings": []},
+    "light": {"carry": "one-hand", "hold": "hold-light", "holdHanging": "hold-lantern", "swings": []}}}
+
 # The command under test, run the way its own __main__ runs it, after the fakes are in place. The workers of a pool
 # import this file again, so they get the same fakes.
 DRIVER = '''
@@ -126,6 +133,11 @@ if importlib.util.find_spec("clips.play") is None:
     player = types.ModuleType("clips.play")
     player.clip_names, player.pose_at = clip_names, pose_at
     sys.modules["clips.play"] = player
+else:
+    # the real player knows the clips that have a module; here the made-up game's files are the clips
+    from clips import _family
+
+    _family.assets = lambda: sorted(path.stem for path in (GAME / "animations/clips/human").glob("*.glb"))
 
 import clips_play_seam
 
@@ -275,6 +287,9 @@ def make_game(folder: Path) -> None:
     for place in (equipment, clips, game / "animations/players"):
         place.mkdir(parents=True)
     (game / "animations/players/human.glb").write_bytes(body_glb(rig))
+    shipped = TOOLS.parents[1] / "dream/animations/actions.json"
+    actions = shipped.read_bytes() if shipped.is_file() else json.dumps(ACTIONS).encode("utf-8")
+    (game / "animations/actions.json").write_bytes(actions)
     items = {
         SWORD: (item_glb(rig, SWORD, (-.03, 0, -.03), (.03, 1.0, .03), STEEL, trim=255),
                 manifest(SWORD, "MainHand", tier="Uncommon", grip="Hand", kind="one-hand-blade")),
