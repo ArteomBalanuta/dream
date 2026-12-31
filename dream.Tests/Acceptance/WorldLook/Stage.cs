@@ -24,7 +24,7 @@ using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.WorldLook.Bag;
+namespace Dream.Tests.Acceptance.WorldLook;
 
 // The real game scene without its window: a PlayScene in the hidden context, joined to a server in this process. It is
 // stepped by hand, so nothing waits for a clock, and it makes no sound: what it would play is written to Sounds.
