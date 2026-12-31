@@ -1,3 +1,4 @@
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Ground;
 using Dream.Rendering.Lighting;
 using Dream.Rendering.Models;
@@ -91,6 +92,7 @@ public partial class Render
             _localPlayerRenderer.ClearCasters();
             _remotePlayerRenderer.ClearCasters();
             _npcModelRenderer?.ClearCasters();
+            _figureRenderer.ClearCasters();
         }
 
         targets.BindForSampling();
@@ -167,6 +169,11 @@ public partial class Render
         _enemyRenderer.DrawCasters(in view);
         _localPlayerRenderer.DrawCasters(in view);
         _remotePlayerRenderer.DrawCasters(in view);
+        if (FigureSwitch.UseNew)
+        {
+            _figureRenderer.DrawCasters(GetShader(ShadowDepthShaderName), in view);
+        }
+
         _npcModelRenderer?.DrawCasters(in view);
         DrawShadowGroundItems(in view);
     }

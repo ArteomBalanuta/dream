@@ -108,8 +108,16 @@ public sealed class LocalPlayerRenderer : IDisposable
     {
         _casters.Clear();
         _hasFlame = false;
-        if (_disposed || _newFigure)
+        if (_disposed)
         {
+            return;
+        }
+
+        // The new figure has one renderer for every actor; this one only says who is to be drawn, and how.
+        if (_newFigure)
+        {
+            FigureRequest request = FigureRequestFor(_inputs.Equipment, HeldLightActorId, silhouette);
+            _handOver(camera, in request);
             return;
         }
 
@@ -205,6 +213,11 @@ public sealed class LocalPlayerRenderer : IDisposable
             model.ActorTintOffset = Vector3.Zero;
         }
     }
+
+    private static FigureRequest FigureRequestFor(PlayerEquipmentVisuals equipment, int heldLightActorId, bool silhouette) =>
+        new(
+            new ActorKey(ActorKind.LocalPlayer, LocalActorId), null, HumanFigure.PlayerModelPath, equipment,
+            heldLightActorId, silhouette, Vector3.Zero, Vector3.Zero);
 
     // The corners of every worn and held box the last Draw put on screen, in world space, appended to
     // corners; modelMatrix is the model matrix those boxes were drawn under (returned so the caller can
