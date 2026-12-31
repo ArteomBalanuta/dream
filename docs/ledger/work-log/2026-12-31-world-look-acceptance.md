@@ -14,7 +14,8 @@
 
 One run of the whole folder with `DREAM_ACCEPTANCE=1`: 213 tests, 115 failed and 98 passed, in 8 min 23 s. A
 requirement is red when at least one of its tests fails; each failure message starts with its id. 107 are red and 36
-green. The game code of the run is that of the base.
+green. The game code of the run is that of the base. One test was added after that run, for how R094 reads a letter's ink;
+it passes.
 
 - Red: R007-R017, R023, R026-R040, R046, R048-R050, R053-R060, R063-R085, R087-R097, R101-R121, R124-R128, R130,
   R140, R147, R149-R153.
@@ -97,6 +98,11 @@ Results that need a second look:
 - R046: its test of large shapes passes, perhaps only because of decals and painted patches.
 - R137: the key table says a left click moves; a left click on the ground does not. Both are pinned as they are.
 - R148: ten uses between the areas that exist at the base are allowed, listed in the test.
+
+R112 looks at both screens a session can end on: the connection screen, shown with the menu off, and the main menu,
+which a player normally gets. At the base the connection screen has no shipped panel or button and is an ImGui window.
+In the main menu the buttons, the reason, the absence of ImGui and the way back are green; only the panel is red, as
+the first page of the menu draws none.
 
 ## Tested by the nearest thing
 

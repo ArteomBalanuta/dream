@@ -20,6 +20,21 @@ public sealed class R112_TheSessionEndScreenIsInTheStyleOfTheGameTests
             faults.Add("no click was answered as Back, so there is no way back");
         }
 
+
+        // The screen with the menu off, then the main menu, which is what a player normally gets.
+        MenuFrame menu = Screens.SessionEndMenu("R112");
+        List<string> menuFaults = ScreenMeasure.Faults(ShippedArt.In(menu.Picture), menu.Windows);
+        if (!menu.Words.Contains(HudReader.Squeeze(Screens.SessionEndReason), StringComparison.Ordinal))
+        {
+            menuFaults.Add($"the reason is not on the screen, which reads {menu.Words}");
+        }
+
+        if (!menu.Back)
+        {
+            menuFaults.Add("neither Escape nor a click leads back to the first page");
+        }
+
+        faults.AddRange(menuFaults.Select(fault => $"in the main menu {fault}"));
         Assert.True(faults.Count == 0,
             "R112: looked for a session-end screen of the shipped panel and buttons, without ImGui and with a way back; found: "
             + string.Join("; ", faults));

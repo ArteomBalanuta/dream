@@ -21,6 +21,10 @@ internal sealed record OptionsFrame(Shot Picture, List<string> RowLabels);
 // Windows: the ImGui windows of the screen. Back: whether a click somewhere was answered as "back".
 internal sealed record ConnectionFrame(Shot Picture, string[] Windows, bool Back);
 
+// The main menu after a session ended. Words: its text without spaces, line after line. Back: whether it is, or leads
+// back to, the first page of the menu.
+internal sealed record MenuFrame(Shot Picture, string[] Windows, string Words, bool Back);
+
 // The screens outside a game, drawn once in the hidden context and shared by the tests that look at them.
 internal static class Screens
 {
@@ -32,6 +36,9 @@ internal static class Screens
     private static OptionsFrame? s_options;
     private static ConnectionFrame? s_connect;
     private static ConnectionFrame? s_ended;
+    private static MenuFrame? s_endedMenu;
+
+    public const string SessionEndReason = "The server closed the connection.";
 
     public static OptionsFrame Options(string id)
     {
@@ -53,7 +60,16 @@ internal static class Screens
     {
         lock (Gate)
         {
-            return s_ended ??= DrawConnection(id, "The server closed the connection.");
+            return s_ended ??= DrawConnection(id, SessionEndReason);
+        }
+    }
+
+    // What a player with the menu gets when a session ends.
+    public static MenuFrame SessionEndMenu(string id)
+    {
+        lock (Gate)
+        {
+            return s_endedMenu ??= DrawEndedMenu(id);
         }
     }
 
@@ -63,25 +79,7 @@ internal static class Screens
         HiddenGlContext.Run(() =>
         {
             Resize(Width, Height);
-            DesktopClientConfig config = new() { AudioEnabled = false };
-            Late late = new(id, config);
-            GameSettings settings = (GameSettings)late.Make(typeof(GameSettings), new Vector2i(Width, Height));
-            late = late.With(settings, (Action)(() => { }));
-
-            // Every list of rows the menu can be given, so that rows moved to a page of their own count too.
-            List<MenuOptionRow> rows = [];
-            List<string> labels = [];
-            foreach (string name in typeof(MenuOptionRows).GetMethods(BindingFlags.Static | BindingFlags.Public)
-                         .Where(m => m.ReturnType == typeof(List<MenuOptionRow>)).Select(m => m.Name).Distinct())
-            {
-                List<MenuOptionRow> list = (List<MenuOptionRow>)late.Call(typeof(MenuOptionRows), name)!;
-                labels.AddRange(list.Select(row => late.Get<string>(row, "Label")));
-                if (name == "CreateStandard")
-                {
-                    rows = list;
-                }
-            }
-
+            (Late late, List<MenuOptionRow> rows, List<string> labels) = OptionRows(id);
             object? renderer = late.Call(typeof(MenuUiRenderer), "TryCreate");
             Assert.True(renderer != null, $"{id}: the menu renderer cannot be created: {late.LastArguments.FirstOrDefault()}");
             using IDisposable owned = (IDisposable)renderer!;
@@ -102,6 +100,119 @@ internal static class Screens
         });
         return frame!;
     }
+
+    // Every list of rows the menu can be given, so that rows moved to a page of their own count too: the labels of all,
+    // and the rows of the Options page.
+    private static (Late Late, List<MenuOptionRow> Rows, List<string> Labels) OptionRows(string id)
+    {
+        DesktopClientConfig config = new() { AudioEnabled = false };
+        Late late = new(id, config);
+        GameSettings settings = (GameSettings)late.Make(typeof(GameSettings), new Vector2i(Width, Height));
+        late = late.With(settings, (Action)(() => { }));
+
+        List<MenuOptionRow> rows = [];
+        List<string> labels = [];
+        foreach (string name in typeof(MenuOptionRows).GetMethods(BindingFlags.Static | BindingFlags.Public)
+                     .Where(m => m.ReturnType == typeof(List<MenuOptionRow>)).Select(m => m.Name).Distinct())
+        {
+            List<MenuOptionRow> list = (List<MenuOptionRow>)late.Call(typeof(MenuOptionRows), name)!;
+            labels.AddRange(list.Select(row => late.Get<string>(row, "Label")));
+            if (name == "CreateStandard")
+            {
+                rows = list;
+            }
+        }
+
+        return (late, rows, labels);
+    }
+
+    private static MenuFrame DrawEndedMenu(string id)
+    {
+        MenuFrame? frame = null;
+        HiddenGlContext.Run(() =>
+        {
+            Resize(Width, Height);
+            (Late late, List<MenuOptionRow> rows, _) = OptionRows(id);
+            // Stand-ins: nothing listens, nothing is dialled and no server is started.
+            NetworkSessionCoordinator coordinator = new(
+                (ILocalServerHandle)Late.StandIn(typeof(ILocalServerHandle)),
+                (IRemoteSessionConnector)Late.StandIn(typeof(IRemoteSessionConnector)));
+            SinglePlayerLauncher launcher = new(
+                coordinator, (ILocalServerHandle)Late.StandIn(typeof(ILocalServerHandle)), null, () => "tester");
+
+            object? renderer = late.Call(typeof(MenuUiRenderer), "TryCreate");
+            Assert.True(renderer != null, $"{id}: the menu renderer cannot be created: {late.LastArguments.FirstOrDefault()}");
+            using IDisposable owned = (IDisposable)renderer!;
+            object scene = late.Make(late.Type(nameof(MainMenuScene)), launcher, rows, SessionEndReason);
+
+            // A context of this screen's own, so that no window of an earlier scene is counted and one of this screen is.
+            IntPtr before = ImGui.GetCurrentContext();
+            IntPtr context = ImGui.CreateContext();
+            try
+            {
+                ImGui.SetCurrentContext(context);
+                ImGui.GetIO().DisplaySize = new System.Numerics.Vector2(Width, Height);
+                ImGui.GetIO().Fonts.GetTexDataAsRGBA32(out IntPtr _, out _, out _, out _);
+                void Step(UiPointer pointer)
+                {
+                    late.Call(scene, "Update");
+                    Clear(Width, Height);
+                    ImGui.NewFrame();
+                    late.Call(scene, "Render", renderer, Width, Height, 0f, pointer);
+                    ImGui.Render();
+                }
+
+                for (int i = 0; i < 2000 && !late.Get<bool>(renderer, "IsReady"); i++)
+                {
+                    Step(default);
+                    Thread.Sleep(2);
+                }
+
+                Assert.True(late.Get<bool>(renderer, "IsReady"), $"{id}: the main menu was not drawn");
+                for (int i = 0; i < 30; i++)
+                {
+                    Step(default);
+                }
+
+                Shot picture = Picture();
+                string[] windows = ImGuiWindows.Drawn();
+                HudReader reader = new(late, late.Get<UiBatch>(renderer, "_batch"), late.Get<UiAtlasStore>(renderer, "_atlas").Table!);
+                string words = string.Concat(reader.Lines().Select(line => line.Text));
+                Step(default);
+                frame = new MenuFrame(picture, windows, words, LeadsToRoot(late, scene, Step));
+            }
+            finally
+            {
+                ImGui.SetCurrentContext(before);
+                ImGui.DestroyContext(context);
+            }
+        });
+        return frame!;
+    }
+
+    private static bool LeadsToRoot(Late late, object scene, Action<UiPointer> step)
+    {
+        bool AtRoot() => late.Get<MenuScreen>(scene, "Screen") == MenuScreen.Root;
+        if (AtRoot())
+        {
+            return true;
+        }
+
+        late.Call(scene, "HandleKey", MenuKey.Escape);
+        for (int y = Height / 5; y < Height && !AtRoot(); y += 12)
+        {
+            for (int x = Width / 5; x < Width * 4 / 5 && !AtRoot(); x += 24)
+            {
+                step(Pointer(x, y, down: false));
+                step(Pointer(x, y, down: true));
+                step(Pointer(x, y, down: false));
+            }
+        }
+
+        return AtRoot();
+    }
+
+    private static UiPointer Pointer(int x, int y, bool down) => new(new Vector2(x, y), down, RightDown: false, Interactive: true);
 
     private static ConnectionFrame DrawConnection(string id, string? sessionEndReason)
     {

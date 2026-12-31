@@ -17,7 +17,7 @@ public sealed class R113_NoPlayerMeetsAPlainDeveloperWindowTests
         Assert.Contains("Settings", play.AdminControl);
         Dictionary<string, string[]> windows = new(play.Windows)
         {
-            ["lost connection"] = Screens.SessionEnd("R113").Windows
+            ["lost connection"] = [.. Screens.SessionEnd("R113").Windows, .. Screens.SessionEndMenu("R113").Windows]
         };
         List<string> faults = Faults(windows);
 
