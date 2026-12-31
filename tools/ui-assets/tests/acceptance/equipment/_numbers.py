@@ -367,11 +367,7 @@ def grow_triangles(glb: Glb, count: int) -> None:
 
 def count_pieces(glb: Glb) -> int:
     """Connected pieces of the surface, vertices at one place counting as one."""
-    corners, offset = [], 0
-    for p in glb.primitives():
-        positions = glb.arrays[p["attributes"]["POSITION"]]
-        corners.append(positions[faces_of(glb, p)].reshape(-1, 3))
-        offset += len(positions)
+    corners = [glb.arrays[p["attributes"]["POSITION"]][faces_of(glb, p)].reshape(-1, 3) for p in glb.primitives()]
     points, inverse = np.unique(np.round(np.concatenate(corners).astype(np.float64), 4), axis=0, return_inverse=True)
     faces = inverse.reshape(-1, 3)
     label = np.arange(len(points))
