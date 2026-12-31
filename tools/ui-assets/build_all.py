@@ -13,6 +13,11 @@ gen_char_beast writes hound.glb beside it without touching it, and gen_char_skel
 import importlib
 import sys
 from pathlib import Path
+from typing import Sequence
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 
 UI_GENERATORS = ("gen_window", "gen_hud", "gen_items", "gen_fx", "gen_particles", "gen_menu")
 
@@ -29,19 +34,13 @@ ASSET_GENERATORS = (
 )
 
 
-def main() -> None:
-    here = Path(__file__).resolve().parent
-    sys.path.insert(0, str(here))
-    out_root = Path(sys.argv[1]) if len(sys.argv) > 1 else here.parents[1] / "dream" / "ui"
-    for name in UI_GENERATORS:
-        print(name)
-        importlib.import_module(name).main(out_root)
-    # The asset root is dream/, i.e. the ui root's parent when it is the default dream/ui.
-    asset_root = out_root.parent if out_root.name == "ui" else out_root
-    for name, run in ASSET_GENERATORS:
-        print(name)
-        run(importlib.import_module(name), asset_root)
+def run_old(out_root: Path, names: Sequence[str] | None = None) -> None:
+    raise NotImplementedError("artkit: run_old")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raise NotImplementedError("artkit: main")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
