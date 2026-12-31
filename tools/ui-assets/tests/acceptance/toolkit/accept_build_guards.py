@@ -1,0 +1,74 @@
+"""R267: what needs the game's window is the user's to run, so the scenes and commands for it must be there.
+
+The window stays closed to the agents that build. This test only reads files. What the user runs afterwards, from
+the repository root, and looks at:
+  tools/golden/run.ps1 -Scene all        the pictures of the golden scenes
+  skills/capturing-dream-screenshots/scripts/capture.ps1 -Name <n> -Script <steps>   a single picture
+  just perf                              the frame rate
+"""
+import json
+import re
+
+from _accept import run
+
+from _builds_run import ROOT
+
+REQUIREMENTS = ("R267",)
+
+COMMANDS = {
+    "tools/golden/run.ps1": r"\[string\]\$Scene\b",
+    "skills/capturing-dream-screenshots/scripts/capture.ps1": r"\[string\]\$Script\b",
+    "skills/profiling-dream-multiplayer/scripts/launch-and-summarize.ps1": r"\S",
+    "justfile": r"(?m)^perf\b.*:",
+}
+TIMES = {"noon": "day", "night": "night"}
+# Steps of a capture script during which the figure moves.
+MOVING = re.compile(r"^(?:walkto:|fight:|act:(?:walk|run|sprint|attack|runattack|skill)\b)")
+CASES = [(time, motion) for time in ("day", "night") for motion in ("at rest", "in motion")]
+
+
+def case_of(scene: dict) -> tuple | None:
+    """(day or night, at rest or in motion) of a scene that snaps a geared figure, else None."""
+    steps = [s.strip().lower() for s in str(scene.get("script", "")).split(",")]
+    time = TIMES.get(str(scene.get("timeOfDay", "")).lower())
+    if time is None or not any(re.match(r"wear:\S", s) for s in steps) or "snap" not in steps:
+        return None
+    return time, "in motion" if any(MOVING.match(s) for s in steps) else "at rest"
+
+
+def r000_a_scene_counts_by_its_content():
+    def scene(script: str, time: str = "noon") -> dict:
+        return {"script": script, "timeOfDay": time}
+
+    assert case_of(scene("play,wear:set.plate,wait:20,snap")) == ("day", "at rest")
+    assert case_of(scene("play,wear:set.plate,act:stand,snap", "night")) == ("night", "at rest")
+    assert case_of(scene("play,wear:set.plate,act:walk,snap")) == ("day", "in motion")
+    assert case_of(scene("play,wear:set.plate,walkto:1:2:3,snap", "night")) == ("night", "in motion")
+    for worthless in (scene("play,snap"), scene("play,wear:,snap"), scene("play,wear:set.plate"),
+                      scene("play,wear:set.plate,snap", "dusk"), {}):
+        assert case_of(worthless) is None, f"{worthless} counts"
+
+
+def r267_the_commands_the_user_needs_exist():
+    for name, expected in COMMANDS.items():
+        path = ROOT / name
+        assert path.is_file(), f"{name} is not there"
+        assert re.search(expected, path.read_text(encoding="utf-8-sig")), f"{name} has nothing like {expected!r}"
+
+
+def r267_the_gear_scenes_the_user_needs_exist():
+    files = sorted((ROOT / "tools" / "golden" / "scenes").glob("*.json"))
+    assert files, "tools/golden/scenes holds no scene"
+    found: dict = {}
+    for path in files:
+        case = case_of(json.loads(path.read_text(encoding="utf-8-sig")))
+        if case:
+            found.setdefault(case, []).append(path.stem)
+    missing = [f"by {time}, {motion}" for time, motion in CASES if (time, motion) not in found]
+    assert not missing, (f"no golden scene of a geared figure {'; '.join(missing)} "
+                         f"(read {len(files)} scenes: {', '.join(p.stem for p in files)}; "
+                         f"{sum(map(len, found.values()))} of them wear gear)")
+
+
+run(r000_a_scene_counts_by_its_content, r267_the_commands_the_user_needs_exist,
+    r267_the_gear_scenes_the_user_needs_exist)
