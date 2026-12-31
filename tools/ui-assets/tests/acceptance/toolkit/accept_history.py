@@ -46,6 +46,8 @@ PLATE = ("worn.head.greathelm", "worn.body.plate-cuirass", "worn.hands.plate-gau
 FIRST = PLATE + ("held.weapon.sword", "held.shield.kite")
 OTHER_SETS = ("leather", "iron", "sorcerer")
 SUFFIXES = (".json", ".glb", ".drop.glb")
+# The families in which each asset is a piece of work with a module of its own.
+MODULE_PER_ASSET = ("equipment", "clips")
 FIRST_FILES = tuple(ITEMS + item + suffix for item in FIRST for suffix in SUFFIXES)
 
 
@@ -156,8 +158,23 @@ def imported(source: str, family: str) -> set[str]:
 def cut_problems(jobs: dict[str, list[str]], sources_of: Callable[[str, str], list[str]],
                  outputs_of: Callable[[str, str], list[str]]) -> list[str]:
     """`jobs`: family -> its assets. `sources_of`: the text of every module named like an asset. `outputs_of`: the
-    paths an asset writes."""
-    raise NotImplementedError("cut_problems")
+    paths an asset writes. Equipment and clips have a module for each asset; other families, the figures among them,
+    may build several assets in one. In no family do two assets write one path."""
+    built, uses, problems = {}, {}, []
+    for family, names in jobs.items():
+        if len(names) < 2:
+            continue
+        for name in names:
+            asset = f"{family}/{name}"
+            built[asset] = outputs_of(family, name)
+            if family not in MODULE_PER_ASSET:
+                continue
+            sources = sources_of(family, name)
+            if len(sources) != 1:
+                problems.append(f"{asset}: {len(sources)} modules of that name, not one")
+                continue
+            uses[asset] = imported(sources[0], family)
+    return problems + shared_files(built, uses)
 
 
 def files_per_item(paths: list[str], manifests: dict[str, dict], id_pattern: str) -> list[str]:
@@ -204,18 +221,16 @@ def r032_assets_are_built_by_files_that_no_two_share():
     families: dict[str, list[str]] = {}
     for job in artkit.discover(TOOLS):
         families.setdefault(job.family, []).append(job.name)
-    several = {family: names for family, names in families.items() if len(names) > 1}
-    assert several, f"R032: discover({TOOLS.name}) gives no family with two assets: {families}"
-    built, uses, problems = {}, {}, []
-    for family, names in several.items():
-        for name in names:
-            modules = list((TOOLS / family).rglob(f"{name}.py"))
-            if len(modules) != 1:
-                problems.append(f"{family}/{name}: {len(modules)} modules of that name, not one")
-                continue
-            uses[f"{family}/{name}"] = imported(modules[0].read_text(encoding="utf-8"), family)
-            built[f"{family}/{name}"] = [output.path for output in artkit.fresh(family, name)]
-    none_of(problems + shared_files(built, uses), "R032: pieces of work that share files")
+    assert any(len(families.get(family, [])) > 1 for family in MODULE_PER_ASSET), (
+        f"R032: discover({TOOLS.name}) gives no two assets of {' or '.join(MODULE_PER_ASSET)}: {families}")
+
+    def sources_of(family: str, name: str) -> list[str]:
+        return [path.read_text(encoding="utf-8") for path in (TOOLS / family).rglob(f"{name}.py")]
+
+    def outputs_of(family: str, name: str) -> list[str]:
+        return [output.path for output in artkit.fresh(family, name)]
+
+    none_of(cut_problems(families, sources_of, outputs_of), "R032: pieces of work that share files")
 
 
 def r033_every_item_has_generated_files_of_its_own():
