@@ -302,6 +302,9 @@ internal readonly record struct HudCaptureStepSpec(HudCaptureVerb Verb, int A, i
             case "tod" when parts.Length == 2 && TryParseTimeOfDay(parts[1], out int minutes):
                 spec = new(HudCaptureVerb.TimeOfDay, minutes, 0);
                 return true;
+            case "wear" when HudCaptureWearStep.IsStep(token):
+                spec = new(HudCaptureVerb.Wear, 0, 0);
+                return true;
             case "chat" when parts.Length == 2 && (parts[1] == "open" || parts[1] == "close"):
                 spec = new(HudCaptureVerb.Chat, parts[1] == "open" ? 1 : 0, 0);
                 return true;
