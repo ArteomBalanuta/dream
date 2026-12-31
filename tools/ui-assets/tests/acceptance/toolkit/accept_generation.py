@@ -4,11 +4,42 @@ The build tests ask ArtKit (contracts/artkit.py) for every asset of the families
 r000 tests show on made-up data that each measure used here tells good from bad.
 """
 import sys
+import tempfile
+from pathlib import Path
 
 import _generation_watch as watch
 from _accept import run
 
-REQUIREMENTS = ("R000",)
+REQUIREMENTS = ("R000", "R197", "R198", "R207")
+
+_folder = tempfile.TemporaryDirectory(prefix="generation-", ignore_cleanup_errors=True)
+_builds: dict[str, watch.Build] = {}
+
+
+def _build(label: str, workers: int | None, stretch: float = 0.) -> watch.Build:
+    """One build of every asset into a folder of its own, made once for each label."""
+    if label not in _builds:
+        with watch.checkout_unchanged():
+            _builds[label] = watch.Build(Path(_folder.name) / label, workers, stretch)
+    return _builds[label]
+
+
+def _shipped(paths) -> dict[str, bytes]:
+    dream = watch.REPO / "dream"
+    return {path: (dream / path).read_bytes() for path in paths if (dream / path).is_file()}
+
+
+def _without_generator(new: list[str], built: dict[str, bytes]) -> list[str]:
+    return [path for path in new if path not in built]
+
+
+def _whole_build() -> dict[str, bytes]:
+    """What build_all.py makes, for new art that is not a family asset, such as packed icon pages."""
+    out = Path(_folder.name) / "whole" / "dream"
+    with watch.checkout_unchanged():
+        code, output = watch.run([sys.executable, "-B", watch.TOOLS / "build_all.py", out / "ui"], seconds=3600)
+    assert code == 0, f"build_all.py ended with {code}:\n{output[-3000:]}"
+    return watch.files(out)
 
 
 def r000_art_is_told_from_content():
@@ -61,5 +92,41 @@ def r000_the_watch_sees_which_process_runs_an_asset():
             ("equipment/made_up", "enter"), ("equipment/made_up", "leave")]
 
 
+def r197_every_new_asset_has_a_generator_that_gives_its_bytes():
+    new = watch.new_art()
+    assert new, f"no art below dream/ is new since {watch.BASE}: there is no new generator to ask"
+    built = dict(_build("default", None).files)
+    if _without_generator(new, built):
+        built = {**_whole_build(), **built}
+    left = _without_generator(new, built)
+    assert not left, f"{len(left)} new files that no generator of the repository makes: {left[:20]}"
+    problems = watch.differences({path: built[path] for path in new}, _shipped(new))
+    assert not problems, f"not what is shipped: {problems[:20]}"
+
+
+def r198_generating_again_gives_the_same_art():
+    first, again = _build("default", None), _build("again", None)
+    for build in (first, again):
+        ran = {line["asset"] for line in build.records}
+        assert set(build.modules()) <= ran, f"not generated anew: {sorted(set(build.modules()) - ran)[:20]}"
+    assert first.files.keys() == again.files.keys(), sorted(first.files.keys() ^ again.files.keys())[:20]
+    for other, what in ((first.files, "the first build"), (_shipped(again.files), "what is shipped")):
+        problems = watch.differences(again.files, other)
+        assert not problems, f"against {what}: {problems[:20]}"
+
+
+def r207_one_four_and_sixteen_processes_give_the_same_bytes():
+    builds = {count: _build(f"workers-{count}", count, stretch=.5) for count in (1, 4, 16)}
+    for count, build in builds.items():
+        most = watch.most_at_once(build.records, build.driver)
+        assert most <= count, f"asked for {count} processes, {most} ran at once"
+        assert count == 1 or len(build.modules()) < 2 or most > 1, f"asked for {count} processes, one ran at a time"
+        assert build.files.keys() == builds[1].files.keys(), sorted(build.files.keys() ^ builds[1].files.keys())[:20]
+        for other, what in ((builds[1].files, "1 process"), (_shipped(build.files), "what is shipped")):
+            problems = watch.differences(build.files, other)
+            assert not problems, f"{count} processes against {what}: {problems[:20]}"
+
+
 run(r000_art_is_told_from_content, r000_a_byte_of_difference_is_found, r000_processes_are_judged,
-    r000_the_watch_sees_which_process_runs_an_asset)
+    r000_the_watch_sees_which_process_runs_an_asset, r197_every_new_asset_has_a_generator_that_gives_its_bytes,
+    r198_generating_again_gives_the_same_art, r207_one_four_and_sixteen_processes_give_the_same_bytes)
