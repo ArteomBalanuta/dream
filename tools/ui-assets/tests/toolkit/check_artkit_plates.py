@@ -474,6 +474,18 @@ def case_plate_bad_rows(full):
         refused(ShapeError, lambda: make(plate_rows=bad))
 
 
+def case_plate_narrow_radii(full):
+    def narrow(radius, layer, **options):
+        plate_rows = [(0, -.05, 0, radius, radius), (0, .05, 0, radius, radius)]
+        return make(plate_rows=plate_rows, layer=layer, thick=.005, arc=(-60, 60), **options)
+
+    # a higher layer is inset by the standard thickness, however thin the plate itself is
+    for options in ({}, {"base": Sphere((0, 0, 0), .002), "clear": .001}):
+        refused(ShapeError, lambda: narrow(.008, 1, **options))
+    closed_outward(narrow(.008, 0))
+    closed_outward(narrow(.013, 1))
+
+
 def case_plate_bad_options(full):
     base = Sphere((0, 0, 0), .35)
     bad = [{"nu": 2}, {"nv": 0}, {"nu": 2.5}, {"arc": (10, 10)}, {"arc": (60, -60)}, {"arc": (-180, 180)},
