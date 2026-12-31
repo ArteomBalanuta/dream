@@ -124,8 +124,9 @@ class Glb:
         found: dict[int, list[dict]] = {}
         for primitive in self.primitives():
             material = self.doc["materials"][primitive["material"]]
-            texture = material["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-            found.setdefault(self.doc["textures"][texture]["source"], []).append(primitive)
+            texture = material.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+            assert texture, f"{ITEM}: a part has no base colour texture"
+            found.setdefault(self.doc["textures"][texture["index"]]["source"], []).append(primitive)
         return found
 
     def texture_width(self) -> int:
@@ -233,17 +234,26 @@ def one_triangle_less(glb: Glb) -> None:
 
 
 def standing_off(glb: Glb) -> None:
-    """Every point moves away from the middle axis by STANDOFF, but never past the box."""
+    """Points move away from the middle axis by up to STANDOFF, by at most half their way to the box.
+
+    So the box stays, and the inner and outer face of a plate never land on each other.
+    """
     low, high = glb.box()
     middle = (low + high) / 2
+    farthest = [0.]
 
     def out(points: np.ndarray) -> np.ndarray:
         away = (points - middle) * (1, 0, 1)
         length = np.linalg.norm(away, axis=1, keepdims=True)
         away = np.divide(away, length, out=np.zeros_like(away), where=length > WELD)
-        return np.clip(points + away * STANDOFF, low, high)
+        side = np.where(away > 0, high, low)
+        room = np.divide(side - points, away, out=np.full_like(away, np.inf), where=away != 0).min(1)
+        step = np.where(np.isfinite(room), np.minimum(STANDOFF, room / 2), 0)
+        farthest.append(float(step.max()))
+        return points + away * step[:, None]
 
     glb.move(out)
+    assert max(farthest) >= STANDOFF / 2, f"{ITEM}: no point has room to stand off inside the box"
 
 
 def sized(factor: float) -> Callable[[Glb], None]:
