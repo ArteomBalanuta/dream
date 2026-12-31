@@ -1,3 +1,5 @@
+using Dream.Tests.Support;
+using OpenTK.Graphics.OpenGL4;
 using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Text;
@@ -33,6 +35,37 @@ public sealed class R094_SmallTextIsSharpAtEveryWindowSizeTests
         Assert.Null(Fault([sharp]));
         Assert.NotNull(Fault([sharp with { Rect = new(10f, 20f, 10f, 14f) }]));
         Assert.NotNull(Fault([sharp with { Rect = new(10.5f, 20f, 7f, 9f) }]));
+    }
+
+    [WorldLookFact("R094")]
+    public void The_Ink_Is_Read_From_Red_Without_Alpha_And_From_Alpha_With_It()
+    {
+        HiddenGlContext.Run(() =>
+        {
+            float[] known = [0f, 64f / 255f, 128f / 255f, 1f];
+            int red = Texture(PixelInternalFormat.R8, PixelFormat.Red, [0, 64, 128, 255]);
+            int[] swizzle = [(int)All.One, (int)All.One, (int)All.One, (int)All.Red];
+            GL.BindTexture(TextureTarget.Texture2D, red);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureSwizzleRgba, swizzle);
+            int rgba = Texture(PixelInternalFormat.Rgba8, PixelFormat.Rgba, [255, 255, 255, 0, 255, 255, 255, 64, 255, 255, 255, 128, 255, 255, 255, 255]);
+
+            foreach (int texture in new[] { red, rgba })
+            {
+                Ink ink = HudLetters.ReadInk(texture);
+                Assert.Equal((4, 1), (ink.Width, ink.Height));
+                Assert.Equal(known, Enumerable.Range(0, 4).Select(x => ink[x, 0]));
+                GL.DeleteTexture(texture);
+            }
+        });
+    }
+
+    // One row of four texels.
+    private static int Texture(PixelInternalFormat inside, PixelFormat given, byte[] texels)
+    {
+        int texture = GL.GenTexture();
+        GL.BindTexture(TextureTarget.Texture2D, texture);
+        GL.TexImage2D(TextureTarget.Texture2D, 0, inside, 4, 1, 0, given, PixelType.UnsignedByte, texels);
+        return texture;
     }
 
     // Bar: one texel to one pixel, "drawn at the size it was baked, on whole pixels"; the slack is the rounding of
