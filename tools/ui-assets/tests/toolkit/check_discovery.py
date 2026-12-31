@@ -35,14 +35,20 @@ def add(root: Path, relative: str, text: str) -> Path:
 
 
 def records(path: Path, extra: str = "") -> str:
-    """The body of a made-up check that appends its arguments to a file."""
-    return (f"{extra}import sys\n"
-            f"with open({str(path)!r}, 'a', encoding='utf-8') as out:\n"
+    """The body of a made-up check that writes its arguments to a file of its own, named after `path`. Checks run at
+    the same time, and Windows loses lines that two of them append to one file."""
+    return (f"{extra}import os, sys, time\n"
+            f"with open({str(path)!r} + f'.{{time.time_ns()}}.{{os.getpid()}}', 'w', encoding='utf-8') as out:\n"
             f"    out.write(' '.join(sys.argv[1:]) + '\\n')\n")
 
 
+def written(path: Path) -> list[Path]:
+    """`path` itself and the files the made-up checks named after it, the earliest first."""
+    return sorted(path.parent.glob(f"{path.name}*"))
+
+
 def lines(path: Path) -> list[str]:
-    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return [line for part in written(path) for line in part.read_text(encoding="utf-8").splitlines()]
 
 
 def gates(root: Path, group: str, *more: str) -> tuple[int, str]:
@@ -144,7 +150,7 @@ def since_hands_on_changed_names(root: Path) -> None:
     add(root, f"{TESTS}/toolkit/check_parted.py", records(asked, "PARTS = True\n"))
     add(root, "tools/ui-assets/equipment/foo.py", "")
     add(root, "dream/animations/equipment/bar.drop.glb", "old")
-    add(root, ".gitignore", "asked.txt\nartifacts/\n")
+    add(root, ".gitignore", "asked.txt*\nartifacts/\n")
     git(root, "init", "--quiet")
     git(root, "add", ".")
     git(root, "commit", "--quiet", "-m", "base")
@@ -152,7 +158,8 @@ def since_hands_on_changed_names(root: Path) -> None:
     code, output = gates(root, "art-full", "-Since", "HEAD")
     expect(code == 0 and lines(asked) == ["--parts --changed="], f"nothing changed: {lines(asked)}\n{output}")
 
-    asked.unlink(missing_ok=True)
+    for part in written(asked):
+        part.unlink()
     add(root, "tools/ui-assets/equipment/foo.py", "x = 1\n")
     add(root, "dream/animations/equipment/bar.drop.glb", "new")
     git(root, "commit", "--quiet", "-am", "change")
