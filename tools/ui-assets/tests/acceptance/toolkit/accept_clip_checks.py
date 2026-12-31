@@ -1,4 +1,9 @@
-"""R000: on made-up data, the measures of the limit and clip tests work."""
+"""R290: the checks that the gates run refuse a joint jump, a broken blade path, a hand off the grip and a foot off
+the ground, in swings, casts and stances. One shipped clip is broken in each way in a temporary copy, beside a
+sibling of the same clip with one joint turned by a twentieth of a degree. No clip to break is red.
+
+The other functions (R000) show on made-up data that the measures of accept_limits.py and of this file work.
+"""
 import os
 import tempfile
 from pathlib import Path
@@ -6,11 +11,103 @@ from pathlib import Path
 import numpy as np
 
 from _accept import run
-from _limits_copy import Check, changed, copy, new_problems, problem_lines, reading, template, temporary_copy, without
+from _limits_copy import (Check, changed, copy, new_problems, problem_lines, reading, refusals, template,
+                          temporary_copy, without)
 from _limits_glb import (PAD_HOOK, about, channel, item_files, item_glb, pad_glb, raised, read_glb,
                          split_primitives, turned, values, write_glb)
 
-REQUIREMENTS = ("R000",)
+REQUIREMENTS = ("R000", "R290")
+
+CLIPS = "dream/animations/clips/human"
+# The names of the shipped clips: swings attack-*, casts cast-* and cleave, stances hold-*.
+CATEGORIES = {"swing": ("attack-",), "cast": ("cast-", "cleave"), "stance": ("hold-",)}
+TWO_HANDED = ("two-hand", "spear", "staff")
+NUDGE = .05
+
+
+def _clips(category: str) -> list[str]:
+    folder = copy() / CLIPS
+    found = sorted(p for p in folder.glob("*.glb") if p.stem.startswith(CATEGORIES[category]))
+    assert found, f"no shipped {category} clip under {CLIPS}, so no check of one can refuse a broken sibling"
+    return [p.relative_to(copy()).as_posix() for p in found]
+
+
+def _keyed(name: str, joints: tuple[str, ...], path: str = "rotation") -> tuple[bytes, str] | None:
+    data = (copy() / name).read_bytes()
+    joint = next((j for j in joints if channel(data, j, path) is not None), None)
+    return None if joint is None else (data, joint)
+
+
+def _first(category: str, joints: tuple[str, ...], only=lambda stem: True) -> tuple[str, bytes, str]:
+    for name in _clips(category):
+        found = _keyed(name, joints) if only(Path(name).stem) else None
+        if found:
+            return name, *found
+    raise AssertionError(f"no {category} clip keys any of {', '.join(joints)}")
+
+
+def _keys(data: bytes, joint: str) -> int:
+    doc, binary = read_glb(data)
+    return len(values(doc, binary, channel(data, joint, "rotation"))[0])
+
+
+def _refused(name: str, broken: bytes, sibling: bytes) -> list[str]:
+    return refusals(("clips",), {"files": {name: broken}}, {"files": {name: sibling}})
+
+
+def r290_a_joint_that_jumps_is_refused():
+    missed = []
+    for category in CATEGORIES:
+        name, data, joint = _first(category, ("forearm-r", "upperarm-r", "forearm-l", "upperarm-l"))
+        keys = _keys(data, joint)
+        assert keys >= 3, f"{name}: {keys} keys leave none between the first and the last"
+        broken = turned(data, joint, 1, 90, key=keys // 2)
+        if not _refused(name, broken, turned(data, joint, 1, NUDGE, key=keys // 2)):
+            missed.append(f"{name} ({joint} turned 90 degrees on key {keys // 2} of {keys})")
+    assert not missed, f"no check refuses a joint jump in {'; '.join(missed)}"
+
+
+def r290_a_broken_blade_path_is_refused():
+    # The whole arm turned out of its place: smooth, and the blade cuts another way than the action says.
+    name, data, joint = _first("swing", ("upperarm-r",), lambda stem: "bow" not in stem)
+    found = _refused(name, turned(data, joint, 1, 60), turned(data, joint, 1, NUDGE))
+    assert found, f"no check refuses {name} with its blade path turned by 60 degrees at {joint}"
+
+
+def r290_a_hand_off_the_grip_is_refused():
+    missed = []
+    for category in ("swing", "stance"):
+        name, data, joint = _first(category, ("upperarm-l",),
+                                   lambda stem: any(k in stem for k in TWO_HANDED) and not stem.endswith("-one"))
+        if not _refused(name, turned(data, joint, 0, -40), turned(data, joint, 0, -NUDGE)):
+            missed.append(f"{name} (left arm 40 degrees off)")
+    assert not missed, f"no check refuses a hand off the grip in {'; '.join(missed)}"
+
+
+def _off_ground(data: bytes, up: float, degrees: float) -> bytes | None:
+    """The figure lifted by the pelvis, or else one leg at the hip; None when the clip keys neither."""
+    if channel(data, "pelvis", "translation") is not None:
+        return raised(data, "pelvis", up)
+    if channel(data, "thigh-l", "rotation") is not None:
+        return turned(data, "thigh-l", 0, -degrees)
+    return None
+
+
+def r290_a_foot_off_the_ground_is_refused():
+    missed, tried = [], []
+    for category in CATEGORIES:
+        for name in _clips(category):
+            data = (copy() / name).read_bytes()
+            broken = _off_ground(data, .35, 50)
+            if broken is None:
+                continue  # an upper-body clip takes its feet from the gait
+            tried.append(name)
+            if not _refused(name, broken, _off_ground(data, .0005, NUDGE)):
+                missed.append(name)
+            break
+    assert tried, "no swing, cast or stance clip keys the pelvis or a leg, so no foot can be lifted"
+    assert not missed, f"no check refuses a foot off the ground in {', '.join(missed)}"
+
 
 # self-tests of the measures ------------------------------------------------------------------
 
@@ -164,4 +261,8 @@ run(
     r000_a_change_of_the_copy_is_put_back,
     r000_only_checks_that_read_the_kind_are_picked,
     r000_the_padding_hook_acts_only_on_the_file_it_is_given,
+    r290_a_joint_that_jumps_is_refused,
+    r290_a_broken_blade_path_is_refused,
+    r290_a_hand_off_the_grip_is_refused,
+    r290_a_foot_off_the_ground_is_refused,
 )
