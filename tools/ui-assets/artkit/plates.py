@@ -299,8 +299,11 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     if base is None and clear != 0:
         raise ShapeError(f"{name}: clear without a base")
     rows = _numbers(rows, f"{name}: rows")
-    if rows.ndim != 2 or len(rows) < 2 or rows.shape[1] != 5 or (rows[:, 3:] <= thick).any():
-        raise ShapeError(f"{name}: two or more rows of cx, cy, cz and two radii above thick")
+    # a higher layer is inset by the standard thickness as well
+    if (rows.ndim != 2 or len(rows) < 2 or rows.shape[1] != 5
+            or (rows[:, 3:] <= (max(thick, THICKNESS) if layer else thick)).any()):
+        raise ShapeError(f"{name}: two or more rows of cx, cy, cz and two radii above thick, "
+                         f"above {THICKNESS} too for a higher layer")
     _rigid_weights(weights, name)
 
     angles = _angles(nu, arc, name)
