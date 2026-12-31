@@ -35,6 +35,9 @@ internal sealed class PassesStage : IDisposable
     public const float FacingCamera = 45f;
     public const float FacingAway = 225f;
 
+    // What every frame is cleared to, and so the colour of a wall.
+    public const float WallGrey = .25f;
+
     private const string Identity = "passes";
     private const double LoadSeconds = 20d;
 
@@ -242,7 +245,7 @@ internal sealed class PassesStage : IDisposable
         GL.DepthFunc(DepthFunction.Less);
         GL.DepthMask(true);
         GL.ColorMask(true, true, true, true);
-        GL.ClearColor(.25f, .25f, .25f, 1f);
+        GL.ClearColor(WallGrey, WallGrey, WallGrey, 1f);
         GL.ClearDepth(clearDepth);
         GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
         GL.ClearDepth(1d);
