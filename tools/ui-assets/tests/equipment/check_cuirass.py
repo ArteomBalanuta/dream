@@ -161,6 +161,11 @@ def closed() -> None:
         expect((area > 1e-10).all(), f"{plate}: {(area <= 1e-10).sum()} triangles without area")
 
 
+def covered_by(plate: str) -> list[str]:
+    """The body parts a soft piece covers. The arm is not under the shirt, though it lies close by the armpit."""
+    return ["torso", "neck"] if plate == "under.shirt" else base_of(plate)
+
+
 def binding() -> None:
     rig, form = kit.load_rig(), kit.load_body_form()
     for chart in charts():
@@ -168,10 +173,13 @@ def binding() -> None:
         expect(ids.shape == share.shape and ids.shape[1] == 4, f"{chart.name}: weights of shape {ids.shape}")
         expect(np.allclose(share.sum(1), 1, atol=1e-6), f"{chart.name}: weights that do not sum to 1")
         if chart.name.startswith("under."):
-            body = kit.body_weights(form, chart.points.reshape(-1, 3))
+            # from the whole body a point by the armpit takes the arm's weights, and a raised arm drags the shirt off
+            names = covered_by(plate_of(chart.name))
+            some = kit.BodyForm(form.version, form.rig, {name: form.parts[name] for name in names})
+            body = kit.body_weights(some, chart.points.reshape(-1, 3))
             same = ids.shape == body.joints.shape and np.array_equal(ids, body.joints) and np.allclose(
                 share, body.weights, atol=1e-6)
-            expect(same, f"{chart.name}: not the body's weights at its points")
+            expect(same, f"{chart.name}: not the weights of the body it covers, at its points")
         else:
             expect(len(ids) == 1, f"{chart.name}: a hard plate takes one row of weights")
             used = {rig.joints[j] for j in ids[share > 0]}
