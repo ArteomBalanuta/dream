@@ -203,6 +203,31 @@ def inward(chart, base):
     return int((normals <= 0).sum()), int((dots <= 0).sum())
 
 
+def requested(chart, plate_rows, arc=None, nu=20, nv=6):
+    """The points the rows ask of an outer face, its columns in the order of `chart`'s."""
+    angles = np.radians(np.linspace(*((-180, 180) if arc is None else arc), nu + 1))
+    at = np.linspace(0, 1, nv + 1)
+    r = artkit_plates().curve(np.linspace(0, 1, len(plate_rows)), plate_rows, at)
+    points = np.repeat(r[:, None, :3], nu + 1, axis=1)
+    points[..., 0] += r[:, 3:4] * np.sin(angles)
+    points[..., 2] += r[:, 4:5] * np.cos(angles)
+    return min((points, points[:, ::-1]), key=lambda grid: np.linalg.norm(chart.points - grid, axis=-1).sum())
+
+
+def turned_from(chart, want):
+    """How many normals and how many triangles of a chart do not face the way the requested surface does."""
+    if chart.wrap:
+        around = np.concatenate([want[:, -2:-1], want, want[:, 1:2]], axis=1)
+        across = around[:, 2:] - around[:, :-2]
+    else:
+        across = np.gradient(want, axis=1)
+    normals = np.einsum("rci,rci->rc", chart.normals, np.cross(across, np.gradient(want, axis=0)))
+    mine, asked = triangles(chart), triangles(dataclasses.replace(chart, points=want))
+    dots = np.einsum("ij,ij->i", np.cross(mine[:, 1] - mine[:, 0], mine[:, 2] - mine[:, 0]),
+                     np.cross(asked[:, 1] - asked[:, 0], asked[:, 2] - asked[:, 0]))
+    return int((normals <= 0).sum()), int((dots <= 0).sum())
+
+
 # curve and limb ------------------------------------------------------------------------------
 
 def case_curve_points(full):
@@ -391,7 +416,7 @@ def case_plate_layers_on_body(full):
         base, build = on_body(parts, joint, plate_rows, **options)
         layers = [build(layer) for layer in range(3)]
         for layer, charts in enumerate(layers):
-            normals, faces = inward(charts[0], base)
+            normals, faces = turned_from(charts[0], requested(charts[0], plate_rows, **options))
             if normals or faces:
                 folded.append(f"{label}, layer {layer}: {normals} normals, {faces} triangles")
             else:
@@ -402,7 +427,23 @@ def case_plate_layers_on_body(full):
                 found.append(f"{label}, layers {layer - 1} and {layer}: {count}")
             keeps(layers[layer], base, .01 + layer * STEP)
     expect(not found, "crossings: " + "; ".join(found))
-    expect(not folded, "outer faces turned to the body: " + "; ".join(folded))
+    expect(not folded, "outer faces turned from the rows' surface: " + "; ".join(folded))
+
+
+def case_plate_flared_brim(full):
+    """Under the widest part of the head the body faces down, while the top of a brim rightly faces up."""
+    brim = [(0, 2.62, .01, .09, .10), (0, 2.5, .01, .17, .19), (0, 2.42, .01, .19, .21), (0, 2.38, .01, .33, .35)]
+    base = kit.body_field(kit.load_body_form(), ["head"])
+    found = []
+    for layer in (0, 1):
+        outer = make(plate_rows=brim, weights=bone("head"), base=base, clear=.01, layer=layer)[0]
+        want = requested(outer, brim)
+        axis = want[-1, :-1].mean(axis=0)
+        reach = [np.hypot(*(grid[-1] - axis)[:, [0, 2]].T) for grid in (want, outer.points)]
+        short = (reach[0] - reach[1]).max()
+        if short > .001:
+            found.append(f"layer {layer}: the last row falls {short:.4f} short")
+    expect(not found, "; ".join(found))
 
 
 def case_plate_layers_thickness(full):
