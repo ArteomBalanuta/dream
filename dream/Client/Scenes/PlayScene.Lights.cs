@@ -12,6 +12,7 @@ public partial class PlayScene
 {
     private void CollectFrameLights(in WorldSessionPresentationState presentation, IReadOnlyList<RemotePlayerPresentationState> remotePlayers)
     {
+        UpdateDayLook();
         LightCollector lights = _render.Lights;
         lights.Clear();
         CollectHeldLights(lights, in presentation, remotePlayers);

@@ -189,7 +189,8 @@ public partial class PlayScene
             _runtime.Map.Width,
             _runtime.Map.Depth,
             _clientPresentationTimeSeconds,
-            _boundaryMistSettings.Enabled);
+            LookEdgeSmoke,
+            LookEdgeLoudness);
         GpuDebug.Push(WorldGroup);
         WorldRenderStats worldRenderStats = _render.World.DrawWorld(presentation);
         if (!_readiness.Ready)
@@ -262,7 +263,7 @@ public partial class PlayScene
         // Boundary void pass, every camera mode: smoke on the pixels whose view ray reaches the floor
         // plane outside the map. After the sky, so the smoke covers it; it restores the world state.
         GpuDebug.Push(BoundaryVoidGroup);
-        if (_boundaryMistSettings.Enabled)
+        if (LookEdgeSmoke)
         {
             _boundaryMist?.Draw(presentation.Camera.GetViewMatrix(), _render.ProjectionMatrix);
         }
