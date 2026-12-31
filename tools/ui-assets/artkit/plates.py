@@ -7,9 +7,13 @@ import numpy as np
 from contracts import artkit as kit
 from contracts.artkit import Chart, RigError, ShapeError, Weights
 
-LAYER_STEP = .016       # a plate's thickness .012 and the gap .004 between two layers
+THICKNESS = .012        # of the plates that the layers above are built over
+GAP = .004              # between two layers
+LAYER_STEP = THICKNESS + GAP
 MARGIN = 2e-5           # writers round positions to 1e-5, so a clearance is kept with room for that
 PUSHES = 64
+PARTINGS = 100          # rounds of PART to take a layer out of the one below
+PART = .002
 
 
 def _numbers(value, what):
@@ -144,6 +148,86 @@ def _push(base, points, distance, samples, name):
     return points
 
 
+def _triangles(ids):
+    """Both triangles of every cell of a grid of point numbers, split as `build_mesh` splits them."""
+    a, b, c, d = ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]
+    return np.concatenate([np.stack([a, b, c], -1).reshape(-1, 3), np.stack([a, c, d], -1).reshape(-1, 3)])
+
+
+def _pierced(edged, faces):
+    """Which triangles of `edged` have an edge through one of `faces`, and which of `faces` are passed through."""
+    start = edged.reshape(-1, 3)
+    end = np.roll(edged, -1, axis=1).reshape(-1, 3)
+    low, high = faces.min(axis=1), faces.max(axis=1)
+    near = np.ones((len(start), len(faces)), bool)
+    for axis in range(3):
+        near &= np.minimum(start[:, axis], end[:, axis])[:, None] <= high[:, axis]
+        near &= np.maximum(start[:, axis], end[:, axis])[:, None] >= low[:, axis]
+    i, j = np.nonzero(near)
+    origin, step = start[i], end[i] - start[i]
+    corner, one, two = faces[j, 0], faces[j, 1] - faces[j, 0], faces[j, 2] - faces[j, 0]
+    across = np.cross(step, two)
+    det = np.einsum("ij,ij->i", across, one)
+    flat = np.abs(det) <= 1e-14
+    scale = 1 / np.where(flat, 1, det)
+    offset = origin - corner
+    u = np.einsum("ij,ij->i", offset, across) * scale
+    turned = np.cross(offset, one)
+    v = np.einsum("ij,ij->i", step, turned) * scale
+    w = np.einsum("ij,ij->i", two, turned) * scale
+    hit = ~flat & (u >= 0) & (v >= 0) & (u + v <= 1) & (w >= 0) & (w <= 1)
+    return i[hit] // 3, j[hit]
+
+
+def _closed_parts(outer, within, wrap):
+    """The charts of a closed plate between two grids of points or point numbers: (part, grid, wraps).
+
+    Each edge runs so that its column step crossed with the step from outer to inner points away from the plate."""
+    found = [("", outer, wrap), ("inner", within[:, ::-1], wrap),
+             ("edge0", np.stack([outer[0, ::-1], within[0, ::-1]]), wrap),
+             ("edge1", np.stack([outer[-1], within[-1]]), wrap)]
+    if not wrap:
+        found += [("side0", np.stack([outer[:, 0], within[:, 0]]), False),
+                  ("side1", np.stack([outer[::-1, -1], within[::-1, -1]]), False)]
+    return found
+
+
+def _faces_of(parts):
+    """The corners of every triangle of these charts."""
+    found = []
+    for _, grid, _ in parts:
+        rows, cols = grid.shape[:2]
+        found.append(grid.reshape(rows * cols, -1)[_triangles(np.arange(rows * cols).reshape(rows, cols))])
+    return np.concatenate(found)
+
+
+def _part(base, flat, numbers, shell, below, name):
+    """Moves points of the inner face outward until no face of the plate over it crosses one of `below`.
+
+    `shell(flat)` gives the plate's triangles and `numbers` the inner point behind each of their corners."""
+    for round_ in range(PARTINGS + 1):
+        mine = shell(flat)
+        first, _ = _pierced(mine, below)
+        _, second = _pierced(below, mine)
+        crossing = np.unique(numbers[np.concatenate([first, second])])
+        if not len(crossing):
+            return flat
+        if round_ < PARTINGS:
+            flat[crossing] += _outward(base, flat[crossing], name) * PART
+    raise ShapeError(f"{name}: cannot be kept out of the layer below")
+
+
+def _check_clear(base, charts, clear):
+    """Every chart, the outer face and the edges too, keeps `clear` from `base`."""
+    for chart in charts:
+        rows, cols = chart.points.shape[:2]
+        points = chart.points.reshape(-1, 3)
+        nearest = min(_distances(base, points[ids].mean(axis=1), chart.name).min()
+                      for ids in _samples(rows, cols, False))
+        if nearest < clear:
+            raise ShapeError(f"{chart.name}: comes to {nearest:.6f} from the base, not {clear}")
+
+
 def _rigid_weights(weights, name):
     rig = kit.load_rig()
     joints, share = np.asarray(weights.joints), _numbers(weights.weights, f"{name}: weights")
@@ -197,8 +281,11 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     """A closed rigid plate: outer face `name`, then `name.inner` and the edges.
 
     `rows` (cx, cy, cz, r_side, r_front) describe the outer face; `arc` is in degrees, 0 = front, 90 = the figure's
-    left, None = all round. The inner face is pushed to `clear` from `base` and lies `layer` times LAYER_STEP further
-    out. Without a `base` there is nothing to clear, so `clear` must be 0.
+    left, None = all round. The inner face is pushed to `clear` from `base`. A higher layer is built over the layers
+    below it, made from the same arguments and THICKNESS thick, and lies `layer` times LAYER_STEP further from the
+    base or more. A chart that still comes closer to the base than `clear` is refused. Without a `base` there is
+    nothing to clear, so `clear` must be 0. Name the body parts the plate covers in `base`: a field of the whole body
+    pushes it far out.
     """
     for option, value in (("keel", keel), ("hem0", hem0), ("hem1", hem1), ("rim", rim), ("rim_material", rim_material)):
         if value is not None:
@@ -227,15 +314,33 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
 
     cols = nu if wrap else nu + 1
     face = points[:, :cols]
-    under = face - _normals(points, wrap, name)[:, :cols] * thick
+    # the layers below are standard plates, so a higher one starts from their inner face
+    under = face - _normals(points, wrap, name)[:, :cols] * (THICKNESS if layer else thick)
     if base is None:
         under = under + _normals(closed(under), wrap, name)[:, :cols] * (layer * LAYER_STEP)
     else:
         samples = _samples(nv + 1, cols, wrap)
         flat = _push(base, under.reshape(-1, 3), float(clear), samples, name)
-        if layer:
-            flat = flat + _outward(base, flat, name) * (layer * LAYER_STEP)
-            flat = _push(base, flat, float(clear) + layer * LAYER_STEP, samples, name)
+        ids = closed(np.arange(len(flat)).reshape(nv + 1, cols))
+        numbers = _faces_of(_closed_parts(ids, ids, wrap))[..., 0]
+
+        def shell(points, depth):
+            within = closed(points.reshape(under.shape))
+            return _faces_of(_closed_parts(within + _normals(within, wrap, name) * depth, within, wrap))
+
+        for level in range(1, layer + 1):
+            inner = closed(flat.reshape(under.shape))
+            outer = inner + _normals(inner, wrap, name) * THICKNESS
+            start = outer + _normals(outer, wrap, name) * GAP
+            below = shell(flat, THICKNESS)
+            flat = start[:, :cols].reshape(-1, 3)
+            # along a tilted normal the gap gains less than GAP of distance from the base
+            short = _distances(base, outer[:, :cols].reshape(-1, 3), name) + GAP - _distances(base, flat, name)
+            flat = flat + _outward(base, flat, name) * np.maximum(short, 0)[:, None]
+            flat = _push(base, flat, float(clear) + level * LAYER_STEP, samples, name)
+            # this plate's own thickness counts only at its own level
+            depth = thick if level == layer else THICKNESS
+            flat = _part(base, flat, numbers, lambda points: shell(points, depth), below, name)
         under = flat.reshape(under.shape)
     under = closed(under)
     over = under + _normals(under, wrap, name) * thick
@@ -243,15 +348,9 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     def chart(part, grid, wrapped):
         return _chart(f"{name}.{part}" if part else name, material, grid, weights, layer, wrapped)
 
-    def edge(part, outer, within, wrapped):
-        return chart(part, np.stack([outer, within]), wrapped)
-
-    # each edge runs so that its column step crossed with the step from outer to inner points away from the plate
-    charts = [chart("", over, wrap), chart("inner", under[:, ::-1], wrap),
-              edge("edge0", over[0, ::-1], under[0, ::-1], wrap), edge("edge1", over[-1], under[-1], wrap)]
-    if not wrap:
-        charts += [edge("side0", over[:, 0], under[:, 0], False),
-                   edge("side1", over[::-1, -1], under[::-1, -1], False)]
+    charts = [chart(*found) for found in _closed_parts(over, under, wrap)]
+    if base is not None:
+        _check_clear(base, charts, float(clear))
     return charts
 
 
