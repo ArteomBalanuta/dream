@@ -9,7 +9,7 @@ from pathlib import Path
 from _accept import run
 from _history_git import ROOT, History, made_up
 
-REQUIREMENTS = ("R000", "R025", "R030", "R032", "R033")
+REQUIREMENTS = ("R000", "R025", "R030", "R031", "R032", "R033", "R256", "R272")
 
 TOOLS = ROOT / "tools" / "ui-assets"
 ITEMS = "dream/animations/equipment/"
@@ -220,6 +220,38 @@ def r033_every_item_has_generated_files_of_its_own():
     none_of(files_per_item(paths, manifests, contract["fields"]["id"]["pattern"]), "R033: not one file per item")
 
 
+def plate_set_history() -> History:
+    """The history, once the plate set with sword and shield is complete in it; red until then."""
+    history = History(ROOT)
+    none_of(first_set_missing(history), "the first set (plate, long sword, kite shield) is not complete")
+    return history
+
+
+def r031_contracts_then_the_plate_set_then_other_art():
+    history = plate_set_history()
+    none_of(missing(history, CONTRACTS), "R031: contracts are missing")
+    none_of(too_early(history, CONTRACTS, art(history)), "R031: art made before the contracts")
+    none_of(too_early(history, FIRST_FILES, must_wait(history)), "R031: art that did not wait for the early proof")
+
+
+def r256_the_other_sets_came_after_the_first_set():
+    """Green shows the order in history only, not that the user has judged. The user has to look at the plate set in the
+    game (DREAM_NEW_FIGURE=1; the report of the slice that makes the set says what to run) and say what they think of
+    it before the leather, iron and sorcerer sets are made."""
+    history = plate_set_history()
+    others = of_other_sets(history)
+    assert others, "R256: the history holds no item of the leather, iron or sorcerer set yet"
+    none_of(too_early(history, FIRST_FILES, others + villagers(history)), "R256: made before the first set was done")
+
+
+def r272_weapons_and_villagers_waited_but_clips_need_not():
+    """D-33: other weapons and shields, their drops and the villagers wait for the judgement of the first set, as the
+    other sets do. Clips do not, so no clip is judged here. Green shows the order only, not that the user has judged."""
+    history = plate_set_history()
+    waited = [p for p in must_wait(history) if item_of(p).startswith("held.") or p.startswith(VILLAGERS)]
+    none_of(too_early(history, FIRST_FILES, waited), "R272: weapons or villagers made before the first set was done")
+
+
 # The measures, shown on made-up repositories -----------------------------------------------
 
 def made_up_item(item: str, kind_of_set: str | None) -> dict[str, object]:
@@ -325,7 +357,9 @@ run(r025_the_contracts_that_the_work_is_cut_along_are_in_the_history,
     r030_the_seams_of_motion_were_settled_before_any_art, r032_assets_are_built_by_files_that_no_two_share,
     r033_every_item_has_generated_files_of_its_own, r000_assets_with_files_of_their_own_pass,
     r000_a_shared_file_an_empty_build_and_a_borrowed_module_are_found, r000_one_file_per_item_passes,
-    r000_a_shared_and_a_missing_item_file_are_found, r000_the_right_order_passes, r000_art_before_the_contracts_is_found,
+    r000_a_shared_and_a_missing_item_file_are_found, r031_contracts_then_the_plate_set_then_other_art,
+    r256_the_other_sets_came_after_the_first_set, r272_weapons_and_villagers_waited_but_clips_need_not,
+    r000_the_right_order_passes, r000_art_before_the_contracts_is_found,
     r000_another_set_before_the_plate_set_is_found, r000_a_weapon_in_the_commit_of_the_plate_set_is_found,
     r000_a_branch_merged_beside_the_plate_set_is_not_after_it,
     r000_a_plate_set_without_a_drop_or_its_set_is_not_complete)
