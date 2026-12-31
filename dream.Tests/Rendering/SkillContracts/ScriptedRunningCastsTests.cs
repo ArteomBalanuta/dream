@@ -110,9 +110,14 @@ public sealed class ScriptedRunningCastsTests
         Assert.Equal(0.25f, casts[1].EndedAtSeconds);
         Assert.Equal(21 * Tick, casts[1].BodyStopsAtSeconds);
 
-        // It lingers from its end, not from its last mark.
+        // A cast lingers from its end, or from where its body stops if that is later.
         casts.Advance(0.5f - Tick);
         Assert.Equal(2, casts.Count);
+        casts.Advance(Tick);
+        Assert.Equal(1, casts.Count);
+        Assert.Equal(dash, casts[0].Serial);
+        casts.Advance(4 * Tick);
+        Assert.Equal(1, casts.Count);
         casts.Advance(Tick);
         Assert.Equal(0, casts.Count);
     }
