@@ -1,4 +1,6 @@
 using Dream.Client.Presentation;
+using Dream.Rendering.Contracts;
+using Dream.Rendering.Outfit;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using Dream.Rendering.Core;
@@ -23,6 +25,9 @@ public readonly record struct LocalPlayerFrameInputs(
     // Counts accepted MeleeArc skill swings (the scene bumps it when the cast is accepted); a new value plays the cleave clip.
     int SkillSwingSerial = 0);
 
+// Hands one actor of the new figure to the renderer that draws it; false when nothing was drawn.
+internal delegate bool FigureHandOver(Camera camera, in FigureRequest request);
+
 public sealed class LocalPlayerRenderer : IDisposable
 {
     private const int LocalActorId = 0;
@@ -42,9 +47,20 @@ public sealed class LocalPlayerRenderer : IDisposable
     private Vector3 _flameModelPoint;
     private bool _disposed;
 
+    private readonly bool _newFigure;
+    private readonly FigureHandOver _handOver;
+
     public LocalPlayerRenderer(Render render)
+        : this(render, FigureSwitch.UseNew, render.DrawFigure)
+    {
+    }
+
+    // The figure and where its requests go, as values, so that Draw runs without a GL context.
+    internal LocalPlayerRenderer(Render render, bool newFigure, FigureHandOver handOver)
     {
         _render = render;
+        _newFigure = newFigure;
+        _handOver = handOver;
     }
 
     public void SetFrameInputs(in LocalPlayerFrameInputs inputs)
@@ -94,6 +110,14 @@ public sealed class LocalPlayerRenderer : IDisposable
         _hasFlame = false;
         if (_disposed)
         {
+            return;
+        }
+
+        // The new figure has one renderer for every actor; this one only says who is to be drawn, and how.
+        if (_newFigure)
+        {
+            FigureRequest request = FigureRequestFor(_inputs.Equipment, HeldLightActorId, silhouette);
+            _handOver(camera, in request);
             return;
         }
 
@@ -189,6 +213,11 @@ public sealed class LocalPlayerRenderer : IDisposable
             model.ActorTintOffset = Vector3.Zero;
         }
     }
+
+    private static FigureRequest FigureRequestFor(PlayerEquipmentVisuals equipment, int heldLightActorId, bool silhouette) =>
+        new(
+            new ActorKey(ActorKind.LocalPlayer, LocalActorId), null, HumanFigure.PlayerModelPath, equipment,
+            heldLightActorId, silhouette, Vector3.Zero, Vector3.Zero);
 
     // The corners of every worn and held box the last Draw put on screen, in world space, appended to
     // corners; modelMatrix is the model matrix those boxes were drawn under (returned so the caller can
