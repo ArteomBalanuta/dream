@@ -6,7 +6,7 @@ from pathlib import Path
 from _accept import run
 from _history_git import ROOT, git, made_up
 
-REQUIREMENTS = ("R000",)
+REQUIREMENTS = ("R000", "R264")
 
 BASE = "1fbfac0d"
 # R264 gives 60 MB. A MB is 1,000,000 bytes, as the locked clip_format.json reads D-12's 4 MB for clips.
@@ -69,6 +69,13 @@ def growth(repo: Path, base: str) -> tuple[int, list[tuple[int, str]]]:
     return sum(gain for gain, _ in gains), gains
 
 
+def r264_what_ships_grew_by_no_more_than_the_limit():
+    total, gains = growth(ROOT, BASE)
+    largest = "".join(f"\n  {gain} {path}" for gain, path in gains[:10])
+    print(f"R264: shipped files gained {total} bytes since {BASE}, limit {LIMIT}{largest}")
+    assert total <= LIMIT, f"R264: new and grown files add {total} bytes to a bundle, limit {LIMIT}{largest}"
+
+
 # The measure, shown on made-up repositories -------------------------------------------------
 
 PROJECT = """<Project><ItemGroup>
@@ -112,5 +119,5 @@ def r000_a_project_that_copies_nothing_is_not_a_pass():
         raise AssertionError("an empty set of shipped files passed")
 
 
-run(r000_only_gains_of_copied_files_are_counted, r000_growth_over_the_limit_is_seen_before_and_after_a_commit,
+run(r264_what_ships_grew_by_no_more_than_the_limit, r000_only_gains_of_copied_files_are_counted, r000_growth_over_the_limit_is_seen_before_and_after_a_commit,
     r000_a_project_that_copies_nothing_is_not_a_pass)
