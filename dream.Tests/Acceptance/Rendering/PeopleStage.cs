@@ -183,6 +183,12 @@ internal sealed class PeopleStage : IDisposable
     {
         Load(figure, requests);
         Frame(figure, requests);
+        return Read();
+    }
+
+    // What the framebuffer holds now.
+    public PeoplePicture Read()
+    {
         byte[] colour = new byte[Width * Height * 3];
         float[] depth = new float[Width * Height];
         GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
