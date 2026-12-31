@@ -7,6 +7,8 @@ using Dream.Multiplayer.Diagnostics;
 using Dream.Simulation.Rules;
 using Dream.Simulation.Physics;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
+using Dream.Simulation.SkillMovement;
 using Dream.Simulation.World;
 
 namespace Dream.Simulation.Players;
@@ -33,6 +35,8 @@ public class Player : IReplicatedPlayerTarget, IDisposable
     public Camera Camera => _cameraRig.Camera;
     public PlayerCombatant Combatant => _combatant;
     public Map CurrentMap => _map;
+    public ISkillMotion SkillMotion => BodyMotion;
+    internal SkillBodyMotion BodyMotion { get; } = new();
 
     public Vector3 LastReportedPosition { get; private set; }
     public float CollisionReportCooldown = 0.5f;
@@ -287,6 +291,10 @@ public class Player : IReplicatedPlayerTarget, IDisposable
         _cameraRig.Teleport(PhysicsBody, position, 0.35f);
         LastReportedPosition = position;
     }
+
+    public LandingResult CheckLeap(Vector3 point, float range) => throw new NotImplementedException();
+
+    public void CorrectWorldPosition(Vector3 position) => SetWorldPosition(position);
 
     public void SetFacing(Vector3 facing)
     {

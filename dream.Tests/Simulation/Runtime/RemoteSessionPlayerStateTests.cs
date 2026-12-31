@@ -57,6 +57,30 @@ public class RemoteSessionPlayerStateTests
         Assert.Equal(4f, state.Position.Z, 1);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_Barred_Attack_Triggers_On_The_First_Free_Tick(bool barred)
+    {
+        using PhysicsIntegrator physics = new();
+        Map map = new(physics, width: 10, depth: 10);
+        using RemoteSessionPlayerState state = CreateState(map, physics, new Vector3(4f, 1.5f, 4f));
+        state.AttacksBarred = barred;
+        state.ApplyCommand(CreateCommand(1, forward: 0f, facing: Vector3.UnitX) with { PrimaryUsePressed = true });
+
+        Step(state, physics, ticks: 1);
+        Assert.Equal(!barred, state.PrimaryUseTriggered);
+        Assert.Equal(!barred, state.SimulatedCommand.PrimaryUsePressed);
+
+        Step(state, physics, ticks: 4);
+        Assert.False(state.PrimaryUseTriggered);
+        state.AttacksBarred = false;
+        Step(state, physics, ticks: 1);
+
+        // Barred, the button has not triggered yet, so no attack interval is running.
+        Assert.Equal(barred, state.PrimaryUseTriggered);
+    }
+
     [Fact]
     public void Simulate_FallsUnderGravity()
     {
