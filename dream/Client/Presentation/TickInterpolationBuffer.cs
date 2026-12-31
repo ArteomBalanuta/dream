@@ -1,3 +1,4 @@
+using Dream.Simulation.Runtime;
 using OpenTK.Mathematics;
 
 namespace Dream.Client.Presentation;
@@ -18,6 +19,9 @@ public sealed class TickInterpolationBuffer
 {
     public const int DefaultMaxSamples = 32;
     public const ulong DefaultMaxTickSpan = 64;
+
+    // Two samples closer than this are the same place.
+    private const float StandingStepSquared = 1e-6f;
 
     private readonly List<TickPoseSample> _samples = [];
     private readonly int _maxSamples;
@@ -96,10 +100,23 @@ public sealed class TickInterpolationBuffer
         }
     }
 
+    // The central difference of what TrySample draws, one tick to each side. False below two samples.
     public bool TryReadMotion(double renderTick, out TickMotion motion)
     {
-        motion = default;
-        return false;
+        if (_samples.Count < 2)
+        {
+            motion = default;
+            return false;
+        }
+
+        TrySample(renderTick - 1d, out InterpolatedActorPose before);
+        TrySample(renderTick + 1d, out InterpolatedActorPose after);
+        TickPoseSample newest = _samples[^1];
+        motion = new TickMotion(
+            (after.Position - before.Position) * (SimulationClock.AuthoritativeTicksPerSecond / 2f),
+            (newest.Position - _samples[^2].Position).LengthSquared > StandingStepSquared,
+            renderTick > newest.ServerTick);
+        return true;
     }
 
     public bool TrySample(double renderTick, out InterpolatedActorPose pose)
