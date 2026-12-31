@@ -97,4 +97,14 @@ public sealed class LookHelperTests
         Assert.Equal(1, caster.Added(empty));
         Assert.Equal(0, empty.Added(empty));
     }
+
+    [Fact]
+    public void TheFortyMixturesWearEveryWornItemAndAreAllDifferent()
+    {
+        string?[][] figures = LookMixTests.Fixed().ToArray();
+
+        Assert.Equal(40, figures.Select(worn => string.Join(' ', worn)).Distinct().Count());
+        Assert.Equal(LookItems.Worn.Order(), figures.SelectMany(worn => worn.OfType<string>()).Distinct().Order());
+        Assert.Equal(21, LookMixTests.Pairs().Count());
+    }
 }
