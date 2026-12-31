@@ -12,7 +12,7 @@ from _accept import run
 from _documents_text import adding, how_to, judge, missing_paths, named_paths, plain, sections
 
 REQUIREMENTS = ("R000", "R201", "R226", "R227", "R228",
-                "R229", "R235")
+                "R229", "R230", "R231", "R232", "R233", "R234", "R235", "R236")
 
 ROOT = Path(__file__).resolve().parents[5]
 SKILL = "skills/generating-dream-assets"
@@ -96,6 +96,15 @@ def r000_named_paths_must_exist():
         assert how_to("the skills", [], "clip", "tools/a", root), "no document at all passed"
 
 
+def r000_a_section_must_give_every_gait_its_speed():
+    speeds = {"walk": .64, "run": 1.72, "sprint": 4.0}
+    assert not says_gaits("The player walks at .64, runs at 1.72 and sprints at 4 m/s.", speeds)
+    assert not says_gaits("The player: walk 0.64, run 1.72, sprint 4.0.", speeds)
+    assert says_gaits("The player walks at 1.6, runs at 4.3 and sprints at 6.0.", speeds)
+    assert says_gaits("The player walks at .64 and runs at 1.72.", speeds), "a gait left out passed"
+    assert says_gaits("The player walks, runs and sprints.", speeds)
+
+
 # the requirements -------------------------------------------------------------------------------
 
 def r201_the_asset_skill_has_no_rule_against_an_equipment_generator():
@@ -147,10 +156,97 @@ def r229_the_graphics_brief_no_longer_denies_the_target_the_tone_pass_specular_a
     }))
 
 
+def r230_the_rendering_document_gives_the_real_size_of_frame_lighting():
+    size = fact("dream/Rendering/Lighting/FrameLighting.cs", r"SizeInBytes = (\d+);")
+    old = {} if size == "144" else {"the size of 144 bytes": r"\b144\b[ -]*(?:bytes?\b|B\b|rounded)"}
+    check(judge(read(RENDERING), old, {
+        f"that FrameLighting is {size} bytes":
+            rf"FrameLighting\b.{{0,200}}?\b{size}[ -]?(?:bytes|B\b)|\b{size}[ -]?(?:bytes|B\b).{{0,80}}?FrameLighting\b",
+    }))
+
+
+def r231_the_rendering_document_no_longer_denies_the_hdr_target_bloom_and_tone_pass():
+    fact("dream/Rendering/Post/SceneTarget.cs", r"(Rgba16f)")
+    fact("dream/shaders/postTone.glsl", r"(dreamTone\w+)")
+    check(judge(read(RENDERING), {
+        "that there is no HDR target or bloom":
+            r"\bno (?:hdr target|post[- ](?:processing )?chain)|there is no (?:[\w-]+, )*bloom",
+        "that there is no tonemap": NO_TONEMAP,
+    }, {"that the world is drawn into an HDR target": r"\bHDR\b|RGBA16F",
+        "that there is bloom": r"\bbloom", "what rolls off the bright end": TONE_PASS}))
+
+
+def r232_the_rendering_document_says_the_moon_casts_shadows_at_night():
+    fact("dream/Rendering/Core/Render.Shadows.cs", r"(lighting\.MoonDirection\.W \? lighting\.SunDirection)")
+    check(judge(read(RENDERING), {
+        "that only the sun is shadowed": r"only the sun (?:casts|throws|has)[^.]{0,20}shadow"
+                                         r"|against the sun \(multiplied by dreamSunVisibility[^)]*\), the moon",
+    }, {"that the moon casts shadows at night":
+            r"at night,? moon\) shadow map|at night[^.]{0,80}moon[^.]{0,60}shadow"
+            r"|moon[^.]{0,80}shadow[^.]{0,60}night|moon (?:casts|takes)[^.]{0,60}night"}))
+
+
+def r233_the_rendering_document_names_only_shader_constants_that_exist():
+    shaders = "\n".join(read_all("dream/shaders/*.glsl"))
+    constants = set(re.findall(r"const\s+float\s+(Equip\w+)", shaders))
+    rim = sorted(name for name in constants if re.search(r"Rim|Fresnel", name))
+    assert rim, "no shader constant of the equipment edge sheen is left to name"
+    document = read(RENDERING)
+    named = set(re.findall(r"\bEquip\w*(?:Strength|Base|Metal|Power)\b", document))
+    check([f"names {name}, which no shader declares" for name in sorted(named - constants)]
+          + judge(document, {}, {f"what sets the edge sheen ({', '.join(rim)})": "|".join(rim)}))
+
+
+def r234_the_rendering_document_states_the_face_culling_of_actors():
+    drawn = set(re.findall(r"enableCulling: (true|false)", read("dream/Rendering/Actors/EnemyRenderer.cs")))
+    assert len(drawn) == 1, f"EnemyRenderer.cs draws with culling {drawn or 'unsaid'}: this test must be read again"
+    who = r"(?:players|enemies|actors)"
+    off = (r"(?:culling (?:is )?(?:off|disabled)|culling turned off|without (?:back[- ]face |face )?culling"
+           r"|no (?:back[- ]face |face )?culling|double[- ]sided|both sides)")
+    stale = {"that models are always drawn with back-face culling": r"enables depth testing and back[- ]face culling"}
+    true = {"that players and enemies are drawn without face culling":
+                rf"{who}[^.]{{0,120}}{off}|{off}[^.]{{0,120}}{who}"}
+    if drawn == {"true"}:
+        stale = {"that actors are drawn without face culling": rf"{who}[^.]{{0,120}}{off}"}
+        true = {"that actors are drawn with back-face culling": rf"{who}[^.]{{0,120}}back[- ]face culling"}
+    check(judge(read(RENDERING), stale, true))
+
+
 def r235_the_agent_guide_no_longer_says_the_world_pass_has_no_tonemap():
     fact("dream/shaders/postTone.glsl", r"(dreamTone\w+)")
     check(judge(read("AGENTS.md"), {"that the world pass has no tonemap": NO_TONEMAP},
                 {"what rolls off the bright end": TONE_PASS, "that render colours are albedo": r"albedo"}))
+
+
+def r236_the_rendering_document_describes_the_player_and_its_speeds_as_they_are():
+    speeds = {gait: float(fact("dream/Simulation/Players/PlayerCommands.cs",
+                               rf"Default{gait.title()}Speed = ([\d.]+)f;")) for gait in ("walk", "run", "sprint")}
+    text = read(RENDERING)
+    # 1.6, 4.3 and 6.0 are the speeds the old player clips were authored for.
+    problems = judge(text, {
+        "that the player is the Kenney blocky model": r"kenney blocky (?:player|character model)|\bblocky model\b",
+        "that the player has idle and walk only": r"idle for stationary remote actors walk for",
+        "an old clip speed": r"(?<![\d.])(?:1\.6|4\.3|6\.0) ?(?:m/s|units?/s|u/s)",
+    }, {})
+    if not any(not says_gaits(section, speeds) for section in sections(text)):
+        listed = ", ".join(f"{gait} {speed:g}" for gait, speed in speeds.items())
+        problems.append(f"no section gives the player's gaits with their speeds: {listed}")
+    check(problems)
+
+
+def says_gaits(section: str, speeds: dict[str, float]) -> list[str]:
+    """What a section lacks of the player, its three gaits and their speeds."""
+    true = {"the player": r"\bplayer"}
+    for gait, speed in speeds.items():
+        whole, part = f"{speed:.2f}".split(".")
+        part = part.rstrip("0")
+        if whole == "0":
+            number = rf"0?\.{part}0*"
+        else:
+            number = rf"{whole}\.{part}0*" if part else rf"{whole}(?:\.0+| ?(?:m/s|units?/s|u/s))"
+        true[gait] = rf"\b{gait}"
+        true[f"{gait} speed"] = rf"(?<![\d.]){number}(?![\d])"
+    return judge(section, {}, true)
 
 
 run(r000_marks_and_line_breaks_do_not_hide_a_statement,
@@ -159,9 +255,16 @@ run(r000_marks_and_line_breaks_do_not_hide_a_statement,
     r000_a_section_holds_its_subsections,
     r000_a_how_to_is_found_by_what_it_adds_and_where,
     r000_named_paths_must_exist,
+    r000_a_section_must_give_every_gait_its_speed,
     r201_the_asset_skill_has_no_rule_against_an_equipment_generator,
     r226_the_new_way_to_add_an_item_is_written_down,
     r227_the_new_way_to_add_a_set_is_written_down,
     r228_the_new_way_to_add_a_clip_is_written_down,
     r229_the_graphics_brief_no_longer_denies_the_target_the_tone_pass_specular_and_zoom,
-    r235_the_agent_guide_no_longer_says_the_world_pass_has_no_tonemap)
+    r230_the_rendering_document_gives_the_real_size_of_frame_lighting,
+    r231_the_rendering_document_no_longer_denies_the_hdr_target_bloom_and_tone_pass,
+    r232_the_rendering_document_says_the_moon_casts_shadows_at_night,
+    r233_the_rendering_document_names_only_shader_constants_that_exist,
+    r234_the_rendering_document_states_the_face_culling_of_actors,
+    r235_the_agent_guide_no_longer_says_the_world_pass_has_no_tonemap,
+    r236_the_rendering_document_describes_the_player_and_its_speeds_as_they_are)
