@@ -56,9 +56,9 @@ public class CastEventWireTests
     }
 
     [Fact]
-    public void ProtocolVersion_IsTwentyTwo()
+    public void ProtocolVersion_IsTwentyFour()
     {
-        Assert.Equal(23, TransportEnvelope.CurrentProtocolVersion);
+        Assert.Equal(24, TransportEnvelope.CurrentProtocolVersion);
     }
 
     [Fact]
@@ -92,6 +92,23 @@ public class CastEventWireTests
         }
 
         AssertByteIdentical(Base() with { CastEvents = edge });
+    }
+
+    [Fact]
+    public void SkillKeyStartTickAndTarget_AreByteIdenticalAndRoundTrip()
+    {
+        CastEventDelta[] casts =
+        [
+            Cleave with { SkillKey = "skill.cleave", StartTick = 1 },
+            Bolt with { SkillKey = "skill.bolt", StartTick = ulong.MaxValue },
+            Mend with { SkillKey = string.Empty },
+            new(12, (SkillKind)99, Vector3.Zero, Vector3.UnitZ, 7f, "skill.leapslam", 40, new Vector3(3.5f, -0f, 1e10f)),
+            new(13, SkillKind.MeleeArc, Vector3.Zero, Vector3.UnitZ, 1f)
+        ];
+        ServerSnapshotEnvelope snapshot = Base() with { CastEvents = casts };
+
+        AssertByteIdentical(snapshot);
+        Assert.Equal(casts, Decode(Encode(snapshot)).Snapshot.CastEvents!.ToArray());
     }
 
     [Fact]

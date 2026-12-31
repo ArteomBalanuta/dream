@@ -12,4 +12,7 @@ public readonly record struct CastEventDelta(
     SkillKind Kind,
     Vector3 Origin,
     Vector3 Direction,
-    float Range);
+    float Range,
+    string? SkillKey = null,
+    ulong StartTick = 0,
+    Vector3? Target = null);

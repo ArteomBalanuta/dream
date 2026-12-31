@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Dream.Simulation.Players;
+using Dream.Simulation.SkillContracts;
 
 namespace Dream.Simulation.World;
 
@@ -16,7 +17,10 @@ public readonly record struct ServerSnapshotEnvelope(
     ulong WorldChecksumSequence = 0,
     // Protocol v22: casts in this interval, for other clients to draw. Null means none; an empty
     // list is never written (absent and empty are the same).
-    IReadOnlyList<CastEventDelta>? CastEvents = null)
+    IReadOnlyList<CastEventDelta>? CastEvents = null,
+    IReadOnlyList<CastEndDelta>? CastEnds = null,
+    IReadOnlyList<StrengthenDelta>? Strengthenings = null,
+    IReadOnlyList<CastEventDelta>? RunningCasts = null)
 {
     // Equality: ActorDelta and ActorFrame below take part in the record's generated Equals and
     // GetHashCode (ActorDelta by value, which compares its base list by reference; ActorFrame by

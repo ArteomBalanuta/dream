@@ -136,7 +136,10 @@ internal static class ServerSnapshotSamples
                 (SkillKind)random.Next(-1, 4),
                 RandomVector(random),
                 RandomVector(random),
-                RandomFloat(random));
+                RandomFloat(random),
+                random.Next(3) == 0 ? null : EdgeStrings[random.Next(EdgeStrings.Length)],
+                random.Next(4) == 0 ? ulong.MaxValue : (ulong)random.Next(),
+                random.Next(2) == 0 ? null : RandomVector(random));
         }
 
         return events;
