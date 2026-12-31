@@ -10,9 +10,21 @@ from pathlib import Path
 from _accept import run
 from _documents_text import adding, how_to, judge, missing_paths, named_paths, plain, sections
 
-REQUIREMENTS = ("R000",)
+REQUIREMENTS = ("R000", "R201", "R226", "R227", "R228")
 
 ROOT = Path(__file__).resolve().parents[5]
+SKILL = "skills/generating-dream-assets"
+RENDERING = "docs/rendering-and-assets.md"
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def read_all(pattern: str) -> list[str]:
+    files = sorted(ROOT.glob(pattern))
+    assert files, f"no file matches {pattern}"
+    return [path.read_text(encoding="utf-8") for path in files]
 
 
 def check(problems: list[str]) -> None:
@@ -71,9 +83,45 @@ def r000_named_paths_must_exist():
         assert how_to("the skills", [], "clip", "tools/a", root), "no document at all passed"
 
 
+# the requirements -------------------------------------------------------------------------------
+
+def r201_the_asset_skill_has_no_rule_against_an_equipment_generator():
+    documents = [read(f"{SKILL}/SKILL.md"), *read_all(f"{SKILL}/references/*.md")]
+    text = "\n\n".join(documents)
+    check(judge(text, {
+        "that equipment has no generator": r"(have|has|with) no generator|no equipment generator",
+        "that nobody adds one": r"do not add one|do not look for a `?gen_equipment",
+        "that a new item costs no asset": r"costs? no (asset|GLB)",
+    }, {"where the design module of an item goes (tools/ui-assets/equipment/)": r"tools[/\\]ui-assets[/\\]equipment\b"}))
+
+
+def says_how_to_add(kind: str, folder: str) -> None:
+    """The skills, the rendering document and the ledger each say it."""
+    problems = []
+    for source, pattern in (("the skills", "skills/**/*.md"), (RENDERING, RENDERING), ("the ledger", "docs/ledger/**/*.md")):
+        problems += how_to(source, read_all(pattern), kind, folder, ROOT)
+    check(problems)
+
+
+def r226_the_new_way_to_add_an_item_is_written_down():
+    says_how_to_add("item", "tools/ui-assets/equipment")
+
+
+def r227_the_new_way_to_add_a_set_is_written_down():
+    says_how_to_add("set", "tools/ui-assets/equipment")
+
+
+def r228_the_new_way_to_add_a_clip_is_written_down():
+    says_how_to_add("clip", "tools/ui-assets/clips")
+
+
 run(r000_marks_and_line_breaks_do_not_hide_a_statement,
     r000_a_true_document_passes_and_each_fault_fails,
     r000_a_denied_statement_is_not_the_statement,
     r000_a_section_holds_its_subsections,
     r000_a_how_to_is_found_by_what_it_adds_and_where,
-    r000_named_paths_must_exist)
+    r000_named_paths_must_exist,
+    r201_the_asset_skill_has_no_rule_against_an_equipment_generator,
+    r226_the_new_way_to_add_an_item_is_written_down,
+    r227_the_new_way_to_add_a_set_is_written_down,
+    r228_the_new_way_to_add_a_clip_is_written_down)
