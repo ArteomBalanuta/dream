@@ -39,7 +39,7 @@ public sealed class R025_MultishotWithABowDrawsAndShootsArrowsTests
             $"R025: in {clip}, the clip of Multishot for {kind}, the hands never come together and then part to 0.45 m as in a draw");
 
         Volley.Result volley = Volley.For("R025");
-        Assert.True(volley.Bow >= ArrowElongation,
-            $"R025: what Multishot shoots from a bow is {volley.Bow:0.0} times longer than wide, not {ArrowElongation} as an arrow is");
+        Assert.True(volley.Bow.Elongation >= ArrowElongation,
+            $"R025: what Multishot shoots from a bow is {volley.Bow.Elongation:0.0} times longer than wide, not {ArrowElongation} as an arrow is");
     }
 }
