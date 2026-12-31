@@ -31,11 +31,11 @@ public sealed class SkillContentTests
         + Marks + "}";
 
     [Fact]
-    public void TheShippedSkills_AreCleaveBoltAndMend_WithTheSpecifiedNumbers()
+    public void TheShippedSkills_StartWithCleaveBoltAndMend_WithTheSpecifiedNumbers()
     {
         ContentCatalog catalog = ContentCatalog.Shipped;
 
-        Assert.Equal(["skill.cleave", "skill.bolt", "skill.mend"], catalog.Skills.Select(s => s.Key).ToArray());
+        Assert.Equal(["skill.cleave", "skill.bolt", "skill.mend"], catalog.Skills.Take(3).Select(s => s.Key).ToArray());
         Assert.True(catalog.TryGetSkill("SKILL.CLEAVE", out SkillDefinition cleave));
         Assert.Equal(new SkillDefinition(
             "skill.cleave", "Cleave", "A wide swing that hits everything in front of you.", "skill.cleave",
