@@ -40,10 +40,11 @@ public readonly struct RunningCast
     public float EndedAtSeconds { get; init; }       // age at which it was cut short, else PositiveInfinity; no strike counts after it
     public float BodyStopsAtSeconds { get; init; }   // a leap or dash cut after its take-off: its Arrive mark; else EndedAtSeconds
 
-    public bool Ended => throw new NotImplementedException();
+    public bool Ended => AgeSeconds >= EndedAtSeconds;
 
     // True in exactly one frame for each mark that this client saw go by.
-    public bool Passed(float markSeconds) => throw new NotImplementedException();
+    public bool Passed(float markSeconds) =>
+        PreviousAgeSeconds < markSeconds && markSeconds <= AgeSeconds && markSeconds <= EndedAtSeconds;
 }
 
 public readonly struct Strengthening
