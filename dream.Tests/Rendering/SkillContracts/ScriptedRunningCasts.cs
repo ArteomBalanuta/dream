@@ -5,7 +5,8 @@ using Vector3 = OpenTK.Mathematics.Vector3;
 namespace Dream.Tests.Rendering.SkillContracts;
 
 // A cast list whose casts, strengthenings and ages a test sets. It lists them by the rules for readers of
-// IRunningCasts: casts in the order of the calls to Cast, until LingerSeconds after their last mark or end.
+// IRunningCasts: casts in the order of the calls to Cast, until LingerSeconds after their last mark or end or,
+// if later, after their body stopped.
 public sealed class ScriptedRunningCasts : IRunningCasts
 {
     // Fields, so that the indexers can hand out references.
@@ -14,7 +15,8 @@ public sealed class ScriptedRunningCasts : IRunningCasts
         public RunningCast Value;
 
         public bool IsListed =>
-            Value.AgeSeconds - MathF.Min(Value.Marks.Span[^1], Value.EndedAtSeconds) < RunningCast.LingerSeconds;
+            Value.AgeSeconds - MathF.Min(Value.Marks.Span[^1],
+                MathF.Max(Value.EndedAtSeconds, Value.BodyStopsAtSeconds)) < RunningCast.LingerSeconds;
     }
 
     private sealed class HeldStrengthening
