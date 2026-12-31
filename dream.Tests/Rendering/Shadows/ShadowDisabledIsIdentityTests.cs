@@ -167,6 +167,21 @@ public class ShadowDisabledIsIdentityTests
             lighting);
     }
 
+    // The actor program looks the shadow map up once, outside both gated blocks, and hands the result to the
+    // marked asset's light, where the dominant light takes it and the other a literal 1.0.
+    [Fact]
+    public void The_Marked_Actor_Light_Takes_The_One_Sun_Visibility_Of_The_Actor_Program()
+    {
+        string enemy = Shader("enemyFragment.glsl");
+        Assert.Single(Regex.Matches(enemy, @"dreamSunVisibility\(fragPos, n\)"));
+        Assert.Contains("lit = dreamActorSurface(albedo, n, normalize(uEquipEye - fragPos), maps, direct, mapV);", enemy);
+
+        string actor = Shader("actorSurface.glsl");
+        Assert.DoesNotContain("dreamSunVisibility(", actor);
+        Assert.Contains("* uSunDirection.w * uSunColor.rgb * (mapIsSun ? mapV : 1.0);", actor);
+        Assert.Contains("* uMoonDirection.w * uMoonColor.rgb * (mapIsSun ? 1.0 : mapV);", actor);
+    }
+
     // ---- the art instrument ----
 
     // tools/ui-assets/enginelook.py restates the actor transfer function and is what the A3/M3 art gates measure against. It was
@@ -186,6 +201,8 @@ public class ShadowDisabledIsIdentityTests
             ("enemyFragment.glsl", "lit = max(lit, baseColor.rgb * uLightingParams.y);"),
             ("pointLights.glsl", "sum += uPointLightColor[i].rgb * (f * (0.25 + 0.75 * lambert)) * visibility;"),
             ("pointLights.glsl", "return PointPeak * w * w / (1.0 + PointCore * s);"),
+            ("actorSurface.glsl", "float oD = mix(0.45, 1.0, o);"),
+            ("actorSurface.glsl", "lit += lobes * 0.30 * oD;"),
         ];
         foreach ((string shader, string line) in contract)
         {
