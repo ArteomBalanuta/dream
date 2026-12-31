@@ -638,6 +638,82 @@ def case_reader_refuses_textures():
         refused(lambda: read(file), what)
 
 
+def with_image(data, number, pixels):
+    """The file with one of its pictures replaced."""
+    doc, blob = unpack(data)
+    stream = io.BytesIO()
+    Image.fromarray(pixels).save(stream, format="PNG")
+    view = doc["bufferViews"][doc["images"][number]["bufferView"]]
+    view["byteOffset"], view["byteLength"] = len(blob), len(stream.getvalue())
+    blob += stream.getvalue() + b"\0" * (-len(stream.getvalue()) % 4)
+    doc["buffers"][0]["byteLength"] = len(blob)
+    return pack(doc, blob)
+
+
+def case_reader_refuses_content():
+    held = written("held")
+    refused(lambda: read(with_image(held, 0, np.full((16, 16, 4), 255, np.uint8))), "too bright")
+    refused(lambda: read(with_image(held, 1, picture(32, 4, 2))), "surface larger than base")
+    refused(lambda: read(with_image(held, 1, picture(4, 4, 2))), "surface a quarter of base")
+    doc, blob = unpack(written("held", kit.Asset("p", mesh(False), textures(256), None)))
+    doc["asset"]["extras"]["dreamActor"]["kind"] = "drop"
+    refused(lambda: read(pack(doc, blob)), "a drop of 256 px")
+    glowing = written("held", asset(False, glow=True))
+    for what, factor in (("no glow factor", None), ("another glow factor", [2, 2, 2])):
+        doc, blob = unpack(glowing)
+        material(doc).pop("emissiveFactor")
+        if factor:
+            material(doc)["emissiveFactor"] = factor
+        refused(lambda: read(pack(doc, blob)), what)
+    doc, blob = unpack(written("held", asset(False, second=True)))
+    doc["materials"].append(dict(material(doc)))
+    doc["meshes"][0]["primitives"][1]["material"] = 1
+    refused(lambda: read(pack(doc, blob)), "two materials")
+
+
+def retyped(data, attribute, dtype, code, *, scale=1, normalized=False):
+    """The file with one attribute, or the indices, stored in another component type."""
+    doc, blob = unpack(data)
+    primitive = first(doc)
+    number = primitive["indices"] if attribute == "indices" else primitive["attributes"][attribute]
+    values = (span(doc, blob, number).astype(float) * scale).round().astype(dtype)
+    accessor = doc["accessors"][number]
+    view = doc["bufferViews"][accessor["bufferView"]]
+    view["byteOffset"], view["byteLength"] = len(blob), values.nbytes
+    accessor["componentType"] = code
+    if normalized:
+        accessor["normalized"] = True
+    blob += values.tobytes() + b"\0" * (-values.nbytes % 4)
+    doc["buffers"][0]["byteLength"] = len(blob)
+    return pack(doc, blob)
+
+
+def case_reader_other_types():
+    sent = asset(True)
+    data = written("worn", sent)
+    for attribute, dtype, code in (("JOINTS_0", np.uint16, 5123), ("indices", np.uint32, 5125)):
+        same_mesh(read(retyped(data, attribute, dtype, code)).mesh, sent.mesh)
+    got = read(retyped(data, "WEIGHTS_0", np.uint8, 5121, scale=255, normalized=True)).mesh.weights
+    assert np.abs(got.weights.sum(axis=1) - 1).max() <= .01 and got.weights.max() == 1
+    refused(lambda: read(retyped(data, "WEIGHTS_0", np.uint8, 5121, scale=255)), "bytes that are not normalised")
+
+
+def case_writer_edges():
+    good = asset(True)
+    bound = good.mesh.weights
+    refused(lambda: written("worn", with_mesh(good, weights=kit.Weights(bound.joints.astype(float), bound.weights))),
+            "joints that are not whole numbers")
+    turned = rig()
+    rest = turned.rest.copy()
+    rest[joint("head"), :3, :3] = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]]
+    other = kit.Rig(turned.joints, turned.parents, rest, turned.helpers, turned.sockets, turned.cloth, turned.regions,
+                    turned.height, turned.version)
+    refused(lambda: kit_module().item_glb(good, other, "worn"), "a rig with a turned rest pose")
+    villager = {"chest": np.array([0, 1, 2, 3]), "belly": np.array([])}
+    got = read(kit_module().body_glb(good, rig(), villager))
+    assert got.mesh.parts == (("chest", 0, 4),), "a region without faces is not left out"
+
+
 def case_cut_and_foreign():
     good = written("worn")
     for length in range(0, len(good), 1 if full else 97):
