@@ -7,6 +7,9 @@ public readonly record struct TickPoseSample(
     Vector3 Position,
     Vector3 Facing);
 
+// How a buffered body moves at one tick, in world units per second.
+public readonly record struct TickMotion(Vector3 Velocity, bool StillMovingAtNewest, bool RunDry);
+
 // Pose samples keyed by authoritative server tick, shared by remote players and remote enemies.
 // Several snapshots drained in one frame and ticks skipped by outbound coalescing still
 // interpolate over real tick spans. The sample list grows to MaxSamples + 1 and is then reused,
@@ -91,6 +94,12 @@ public sealed class TickInterpolationBuffer
         {
             _samples.RemoveRange(0, pruneCount);
         }
+    }
+
+    public bool TryReadMotion(double renderTick, out TickMotion motion)
+    {
+        motion = default;
+        return false;
     }
 
     public bool TrySample(double renderTick, out InterpolatedActorPose pose)

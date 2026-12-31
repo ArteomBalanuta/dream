@@ -2,6 +2,7 @@ using OpenTK.Mathematics;
 using Dream.Application;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Lighting;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Physics;
@@ -132,7 +133,14 @@ public partial class PlayScene
         bool HasFlame = false,
         Vector3 FlameModelPoint = default,
         // The server-numbered id the actor shadow casters are owned by; 0 while unknown (no shadow exclusion).
-        int CarrierActorId = 0);
+        int CarrierActorId = 0,
+        // For the drawn figure's flame: the items drawn on the player and the identity motion knows it by.
+        PlayerEquipmentVisuals Shown = default,
+        string? Identity = null);
+
+    // What is drawn on the local player and the light it gives: a capture's preview, else what the caller has.
+    internal static (PlayerEquipmentVisuals Equipment, HeldLightKind Light) ShownGear(
+        GearPreview? preview, in PlayerEquipmentVisuals equipment, HeldLightKind light) => (default, HeldLightKind.None);
 
     // Adds one light per lit player: the local one (anchored to the camera in first person, to the
     // body in third person) and each living remote player whose HeldLight is not None. Static, with
@@ -146,7 +154,9 @@ public partial class PlayScene
         Vector3 cameraUp,
         IReadOnlyList<RemotePlayerPresentationState> remotePlayers,
         double timeSeconds,
-        IHeldFlamePointLookup? remoteFlames = null)
+        IHeldFlamePointLookup? remoteFlames = null,
+        IActorDrawFacts? facts = null,
+        IActorPoseSource? poses = null)
     {
         if (local.Kind != HeldLightKind.None)
         {
