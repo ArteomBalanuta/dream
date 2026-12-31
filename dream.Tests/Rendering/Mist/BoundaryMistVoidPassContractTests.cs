@@ -81,7 +81,7 @@ public class BoundaryMistVoidPassContractTests
         Assert.True(input < world, "the input is set before DrawWorld uploads the frame");
         Assert.True(sky < voidPass && voidPass < effects, "sky, then the void pass, then the effects pass");
         // Every camera mode: the call is not inside the non-isometric sky branch.
-        Assert.Matches(@"if \(_boundaryMistSettings\.Enabled\)\s*\{\s*_boundaryMist\?\.Draw\(presentation\.Camera\.GetViewMatrix\(\), _render\.ProjectionMatrix\);\s*\}", render);
+        Assert.Matches(@"if \(LookEdgeSmoke\)\s*\{\s*_boundaryMist\?\.Draw\(presentation\.Camera\.GetViewMatrix\(\), _render\.ProjectionMatrix\);\s*\}", render);
         Assert.Matches(@"(?m)^ {8}DrawEffectsPass\(in sky, in presentation, gpuTimer, \(float\)args\.Time\);\r?$", render);
     }
 

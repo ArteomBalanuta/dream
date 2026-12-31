@@ -108,7 +108,7 @@ public class WaveT1DayCycleLightingTests(ITestOutputHelper output)
 
         output.WriteLine($"terrain luminance: noon {noon:F4}, midnight {midnight:F4} ({midnight / noon:P1}), day min {min:F4}, max {max:F4}, largest 1-min step {largestStep:F4}");
         Assert.Equal(reference, noon, 4);
-        Assert.InRange(midnight / noon, 0.05f, 0.08f);
+        Assert.InRange(midnight / (noon / SkyModelKeyframes.DayExposure), 0.05f, 0.08f); // before the day exposure
         Assert.True(max <= noon * 1.25f, $"some time of day is much brighter ({max}) than noon ({noon})");
         Assert.True(largestStep <= 0.02f * noon, $"luminance jumps by {largestStep} in one minute");
     }
