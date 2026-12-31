@@ -16,4 +16,13 @@ def build(name: str) -> "list[Output]":
     """Everything that belongs to one asset, as bytes."""
     if name not in assets():
         raise ValueError(f"clips: unknown asset {name!r}")
-    raise NotImplementedError(f"clips: build of {name!r}")
+    import importlib.util
+
+    from contracts.artkit import Output, clip_glb, load_rig
+
+    # loaded by path: a clip name has hyphens
+    spec = importlib.util.spec_from_file_location(f"clips_human_{name.replace('-', '_')}",
+                                                  Path(__file__).resolve().parent / "human" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return [Output(f"animations/clips/human/{name}.glb", clip_glb(module.clip(), load_rig()))]
