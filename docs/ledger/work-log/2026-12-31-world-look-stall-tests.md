@@ -20,8 +20,21 @@
   the end of the run. An invalid run is measured again, five runs in all; then the test fails and says the PC was too
   busy. A valid run decides at once, and no assert on the game is retried. Snapshot rate judges a pair only when both
   runs are valid.
-- Send stall counts the idle ticks inside the stall and compares them, and the whole run's, with the stall's real length
-  minus the repeat window of 16, within 8. For a stall of 64 ticks that is the old range.
+- Send stall counts the idle ticks inside the stall and compares them with the stall's real length minus the repeat
+  window of 16, within 8. For a stall of 64 ticks that is the old range. The whole run's count is held to the same range
+  without the ticks the ack lag alone idled, and the client must have walked again: fewer than 32 idle ticks in a row at
+  the end of the run.
+
+## A late answer without a dropped tick
+
+- The first version held the whole run's count, ack lag included, to the range. The integration gate was then red on send
+  stall: a run with no dropped tick counted 59 idle ticks against 40 to 56, 7 of them by the ack lag alone. So a late
+  answer the client rightly idles can happen in a run that kept real time.
+- Trial, send backlog that stays at its worst: 48 of 64 idle in the stall, 145 over the run (0 by ack lag), red on the
+  whole run's range. Trial, acknowledgement frozen at the stall: 48 of 64, 145 over the run (97 by ack lag), red because
+  the client did not walk again. Both runs dropped no tick. Neither change is committed.
+- Send stall passed 10 times in a row alone and 10 times beside 12 busy threads. One of the loaded runs counted 60 idle
+  ticks, 12 by the ack lag, which the first version would have failed.
 
 ## Checked
 
@@ -34,7 +47,8 @@
 - A forced invalid report gave five runs and then the "No run kept real time" message.
 - The opt-in `StallTable_At64HzAnd32Hz`, which calls the harness by reflection, passes. In the same file
   `PushIntoAFrozenCube_PredictionCorrections_FreezeOnVsOff` fails with and without this change.
-- `test-all` on `834cd097`: 11366 passed, 0 failed, 48 skipped.
+- `test-all` on `834cd097`: 11366 passed, 0 failed, 48 skipped. Later runs of the integration gate on that test code were
+  red on send stall, as above.
 
 ## Still possible
 
