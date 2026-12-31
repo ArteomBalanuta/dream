@@ -5,11 +5,12 @@ found by its pixels: the background is what the border of the picture is made of
 """
 import json
 import math
+import os
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,10 @@ TOOLS = Path(__file__).resolve().parents[3]
 ROOT = TOOLS.parents[1]
 DREAM = ROOT / "dream"
 TOOL = TOOLS / "pictures"
-BODY = DREAM / "animations" / "players" / "human.glb"      # HumanFigure.PlayerModelPath
+BODY = "animations/players/human.glb"                      # HumanFigure.PlayerModelPath, under dream/
+CLIPS = DREAM / "animations" / "clips" / "human"           # one file per clip (D-03)
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))                         # for contracts.*
 # Pictures the user is asked to look at stay here (git-ignored); the rest goes to the temporary folder.
 KEPT = ROOT / "artifacts" / "pictures" / "acceptance"
 
@@ -28,8 +32,8 @@ KEPT = ROOT / "artifacts" / "pictures" / "acceptance"
 PITCH, FOV, CAMERA_YAW, DISTANCE, SCREEN_HEIGHT = 50.0, 35.0, 45.0, 18.0, 1024
 WORLD_HEIGHT = 1.2
 REST_HEIGHT = 2.6805                                       # HumanFigure.RestHeight, model units
-# The player's eye above the feet, where the camera looks. Half a unit more or less moves a height by under 2 %.
-EYE = 1.0
+# The height the camera looks at: cameraFocusHeight of human_rig.json, 1.899 rig units.
+EYE = 1.899 * WORLD_HEIGHT / REST_HEIGHT
 
 # REQ-4: visible means 2 px.
 VISIBLE = 2
@@ -308,35 +312,56 @@ def overlap(a, b):
     return float((a & b).sum()) / float((a | b).sum())
 
 
-def read_glb(data):
-    """Positions and triangles of every mesh of a GLB, at rest; enough for a body, whose rest pose is its mesh."""
-    assert data[:4] == b"glTF", "not a GLB"
-    length = struct.unpack_from("<I", data, 12)[0]
-    doc = json.loads(data[20:20 + length])
-    binary = data[20 + length + 8:]
+# the posed body ------------------------------------------------------------------------------
 
-    def accessor(i):
-        a = doc["accessors"][i]
-        view = doc["bufferViews"][a["bufferView"]]
-        kind = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}[a["componentType"]]
-        parts = {"SCALAR": 1, "VEC3": 3}[a["type"]]
-        step = view.get("byteStride") or parts * np.dtype(kind).itemsize
-        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
-        raw = np.frombuffer(binary, np.uint8, (a["count"] - 1) * step + parts * np.dtype(kind).itemsize, start)
-        rows = np.lib.stride_tricks.as_strided(raw, (a["count"], parts * np.dtype(kind).itemsize),
-                                               (step, 1))
-        return np.ascontiguousarray(rows).view(kind).reshape(a["count"], parts)
-
-    positions, faces, base = [], [], 0
-    for mesh in doc["meshes"]:
-        for primitive in mesh["primitives"]:
-            found = accessor(primitive["attributes"]["POSITION"]).astype(float)
-            positions.append(found)
-            faces.append(accessor(primitive["indices"]).reshape(-1, 3).astype(int) + base)
-            base += len(found)
-    return np.concatenate(positions), np.concatenate(faces)
+def shipped_clips():
+    """The names of the human clips that ship; never an empty list."""
+    found = sorted(path.stem for path in CLIPS.glob("*.glb"))
+    assert found, f"no human clip ships: {CLIPS.relative_to(ROOT).as_posix()}/*.glb is empty"
+    return found
 
 
-def body():
-    assert BODY.is_file(), f"no body of the new figure: {BODY.relative_to(ROOT).as_posix()}"
-    return read_glb(BODY.read_bytes())
+def clip(name):
+    from contracts import artkit
+    return artkit.read_clip(artkit.shipped(f"animations/clips/human/{name}.glb"))
+
+
+def a_gait(names):
+    """Two gaits that walk forward, the slowest and the fastest, known by the speed in their file."""
+    speeds = {name: clip(name).meta for name in names}
+    gaits = sorted((float(meta["speed"]), name) for name, meta in speeds.items()
+                   if "speed" in meta and float(meta.get("direction", 0)) == 0)
+    assert len(gaits) >= 2, f"two forward gaits are needed, the shipped clips give {[g[1] for g in gaits]}"
+    return gaits[0][1], gaits[-1][1]
+
+
+def posed(name, seconds):
+    """The body mesh in the pose ClipPlayer gives, and the grips: (points, faces, {"grip-l": point, "grip-r": point})."""
+    from contracts import artkit, clip_player
+    rig = artkit.load_rig()
+    assert (DREAM / BODY).is_file(), f"no body of the new figure: dream/{BODY}"
+    mesh = artkit.read_asset(artkit.shipped(BODY)).mesh
+    joints = clip_player.pose_at(name, seconds).joints
+    points, _ = artkit.skin(rig, mesh, joints)
+    grips = {}
+    for socket in ("grip-l", "grip-r"):
+        joint, local = rig.sockets[socket]
+        grips[socket] = (joints[rig.joints.index(joint)] @ local)[:3, 3]
+    return points, mesh.faces, grips
+
+
+def in_parallel(work, cases):
+    """Runs work(case) for every case, a few at a time, and reports every red one together."""
+    assert cases, "no case to try"
+
+    def one(case):
+        try:
+            return case, work(case), None
+        except Exception as error:                         # each case is reported by name
+            return case, None, f"{case}: {type(error).__name__}: {error}"
+
+    with ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
+        done = list(pool.map(one, cases))
+    red = [why for _, _, why in done if why]
+    assert not red, f"{len(red)} of {len(cases)} failed, the first three:\n" + "\n".join(red[:3])
+    return {case: result for case, result, _ in done}
