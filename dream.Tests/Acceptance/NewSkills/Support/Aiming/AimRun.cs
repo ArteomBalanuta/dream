@@ -87,7 +87,12 @@ internal sealed class AimRun
         // At noon no torch flickers on the ground.
         stage.ShowHour(12f);
         stage.Place(Start + Body);
-        ZoomOut(stage);
+        // Only the far place needs it: without it that case alone says that its place is not in the picture.
+        Try("zooming out", () =>
+        {
+            ZoomOut(stage);
+            return true;
+        });
 
         // Before any block stands, and before the scene's player has aimed at anything.
         Try("the star of another player", () => Onlook(stage));
