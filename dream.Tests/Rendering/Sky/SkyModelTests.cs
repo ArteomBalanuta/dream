@@ -44,7 +44,7 @@ public class SkyModelTests
 
     // Until T2d this test said "noon equals FrameLighting.ReferenceNoon". That kept the pre-T1 look: a
     // sun only about 25 degrees high, so every day looked like late afternoon and walls facing -Z were
-    // lit more than the ground. T2d deliberately moves the noon sun to 60 degrees and retunes the light,
+    // lit more than the ground. T2d deliberately moves the noon sun high and retunes the light,
     // so noon is now pinned to SkyModelKeyframes.Noon. ReferenceNoon stays the frozen legacy look, and
     // FrameLightingContractTests still feeds it to the shader mirrors directly.
     [Fact]
@@ -64,21 +64,19 @@ public class SkyModelTests
         Assert.Equal(0f, noon.MoonDirection.W);
         Assert.True(noon.FogColor.W > 0f);
 
-        // What did not change: the fog colour, the actor params and the sun's azimuth.
+        // What did not change: the fog colour and the actor params.
         FrameLighting legacy = FrameLighting.ReferenceNoon;
         Assert.Equal(legacy.FogColor.Xyz, noon.FogColor.Xyz);
-        Assert.Equal(legacy.Params, noon.Params);
-        Vector2 legacyAzimuth = Vector2.Normalize(new Vector2(legacy.SunDirection.X, legacy.SunDirection.Z));
-        Vector2 noonAzimuth = Vector2.Normalize(new Vector2(noon.SunDirection.X, noon.SunDirection.Z));
-        Assert.Equal(legacyAzimuth.X, noonAzimuth.X, 5);
-        Assert.Equal(legacyAzimuth.Y, noonAzimuth.Y, 5);
+        Assert.Equal(legacy.Params.Yzw, noon.Params.Yzw);
+        Assert.Equal(SkyModelKeyframes.DayExposure, noon.Params.X);
 
-        // What did: the sun is about 60 degrees high instead of about 25.
+        // What did: the sun is 50 degrees high and stands on the camera's side of the world.
         Assert.InRange(MathHelper.RadiansToDegrees(MathF.Asin(legacy.SunDirection.Y)), 25f, 26f);
-        Assert.Equal(60f, MathHelper.RadiansToDegrees(MathF.Asin(noon.SunDirection.Y)), 2);
+        Assert.Equal(50f, MathHelper.RadiansToDegrees(MathF.Asin(noon.SunDirection.Y)), 2);
+        Assert.Equal(15f, MathHelper.RadiansToDegrees(MathF.Atan2(noon.SunDirection.Z, noon.SunDirection.X)), 2);
     }
 
-    // A bright midday: an up-facing surface gets 0.85-0.95 (luma, after exposure), and a wall facing
+    // A bright midday: an up-facing surface gets 0.85-0.95 (luma, before exposure), and a wall facing
     // -Z (toward the noon sun's azimuth) is lit less than the ground, unlike the legacy low sun.
     [Fact]
     public void Noon_UpFacingLightIsABrightMidday_AndAMinusZWallIsNoBrighterThanTheGround()
@@ -87,8 +85,12 @@ public class SkyModelTests
         float up = UpFacingLuminance(noon);
         float wall = FaceLuminance(noon, -Vector3.UnitZ);
 
-        Assert.InRange(up, 0.85f, 0.95f);
-        Assert.Equal(SkyModelKeyframes.NoonUpFacingLuminance(), up, 4);
+        Assert.InRange(up / noon.Params.X, 0.85f, 0.95f);
+        Assert.Equal(SkyModelKeyframes.NoonUpFacingLuminance() * SkyModelKeyframes.DayExposure, up, 4);
+        // The two walls the play camera sees face +X and +Z. The sun lights both, and each more than a wall it misses.
+        float unlit = FaceLuminance(noon, -Vector3.UnitX);
+        Assert.True(FaceLuminance(noon, Vector3.UnitX) > 3f * unlit, "the +X wall is not in the noon sun");
+        Assert.True(FaceLuminance(noon, Vector3.UnitZ) > 1.5f * unlit, "the +Z wall is not in the noon sun");
         Assert.True(wall <= up, $"-Z wall {wall} is brighter than the ground {up}");
         Assert.True(
             FaceLuminance(FrameLighting.ReferenceNoon, -Vector3.UnitZ) > UpFacingLuminance(FrameLighting.ReferenceNoon),
@@ -99,9 +101,56 @@ public class SkyModelTests
     }
 
     [Fact]
+    public void Noon_IsAtLeastFiveTimesDusk()
+    {
+        float noon = UpFacingLuminance(SkyModel.Evaluate(Noon).Lighting);
+        float dusk = UpFacingLuminance(SkyModel.Evaluate(Hour(18f)).Lighting);
+
+        Assert.True(noon >= 5f * dusk, $"noon {noon} is less than five times dusk {dusk}");
+    }
+
+    [Fact]
+    public void Dawn_Noon_Dusk_And_Night_HaveColourAndDirectionOfTheirOwn()
+    {
+        float[] hours = [6f, 12f, 18f, 22f];
+        (Vector3 Colour, Vector3 Direction)[] lights = [.. hours.Select(hour => StrongestLight(SkyModel.Evaluate(Hour(hour)).Lighting))];
+
+        for (int i = 0; i < hours.Length; i++)
+        {
+            for (int j = i + 1; j < hours.Length; j++)
+            {
+                float colour = (lights[i].Colour - lights[j].Colour).Length;
+                float along = Vector3.Dot(lights[i].Direction, lights[j].Direction);
+                Assert.True(colour > 0.1f, $"{hours[i]} h and {hours[j]} h differ by {colour} in colour");
+                Assert.True(along < 0.9f, $"{hours[i]} h and {hours[j]} h come from the same direction ({along})");
+            }
+        }
+    }
+
+    [Fact]
+    public void Midnight_KeepsTheStrengthItHad()
+    {
+        float up = UpFacingLuminance(SkyModel.Evaluate(Midnight).Lighting);
+
+        Assert.InRange(up, 0.06409f * 0.99f, 0.06409f * 1.01f);
+    }
+
+    [Theory]
+    [InlineData(12f, 1.45f)]
+    [InlineData(7.5f, 1.25f)]
+    [InlineData(16.5f, 1.25f)]
+    [InlineData(18f, 1f)]
+    [InlineData(0f, 1f)]
+    [InlineData(6f, 1f)]
+    public void Exposure_IsRaisedByDayOnly(float hour, float exposure)
+    {
+        Assert.Equal(exposure, SkyModel.Evaluate(Hour(hour)).Lighting.Params.X, 4);
+    }
+
+    [Fact]
     public void Night_SunIsOffMoonIsCoolAndUpFacingLightIsTheNightFloor()
     {
-        float noonUp = UpFacingLuminance(SkyModelKeyframes.Noon);
+        float noonUp = SkyModelKeyframes.NoonUpFacingLuminance(); // before the day exposure
         Assert.Equal(0.07f, SkyModelSettings.DefaultNightBrightness);
 
         FrameLighting night = SkyModel.Evaluate(Midnight).Lighting;
@@ -135,7 +184,7 @@ public class SkyModelTests
     public void NightFloor_FollowsTheSetting(float nightBrightness)
     {
         SkyModelSettings settings = new(nightBrightness);
-        float noonUp = UpFacingLuminance(SkyModelKeyframes.Noon);
+        float noonUp = SkyModelKeyframes.NoonUpFacingLuminance(); // before the day exposure
 
         FrameLighting night = SkyModel.Evaluate(Midnight, settings).Lighting;
 
@@ -324,6 +373,11 @@ public class SkyModelTests
             s_sink = SkyModel.Evaluate(t, settings).StarVisibility;
         });
     }
+
+    private static (Vector3 Colour, Vector3 Direction) StrongestLight(in FrameLighting l) =>
+        l.SunDirection.W >= l.MoonDirection.W
+            ? (l.SunColor.Xyz, l.SunDirection.Xyz)
+            : (l.MoonColor.Xyz, l.MoonDirection.Xyz);
 
     private static float MaxDelta(in SkyState a, in SkyState b)
     {

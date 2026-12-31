@@ -104,6 +104,7 @@ internal static class SkyModelKeyframes
 
     public static readonly Vector3 DaySunColor = new(1.00f, 0.98f, 0.94f);
     public const float DaySunIntensity = 0.82f;
+    public const float DayExposure = 1f;
     public static readonly Vector3 DayAmbientSky = new(0.20f, 0.22f, 0.26f);
     public static readonly Vector3 DayAmbientGround = new(0.17f, 0.16f, 0.14f);
     public const float DayFogDensity = 0.066f;

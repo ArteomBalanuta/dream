@@ -20,6 +20,9 @@ public partial class PlayScene
         CollectEffectLights(lights, remotePlayers);
     }
 
+    internal static void AddByDay(LightCollector lights, ReadOnlySpan<PointLight> produced, float fireShare) =>
+        throw new NotImplementedException();
+
     partial void CollectPlacedLights(LightCollector lights, in WorldSessionPresentationState presentation);
 
     partial void CollectLampLights(LightCollector lights, in WorldSessionPresentationState presentation);
