@@ -7,6 +7,16 @@ namespace Dream.Rendering.Animation;
 // pose and no enemy, so the figures keep their old drawing.
 public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
 {
+    public ActorMotionSystem()
+    {
+    }
+
+    internal ActorMotionSystem(IHumanClips clips)
+    {
+    }
+
+    internal ReadOnlySpan<FootContact> Contacts => default;
+
     public void Advance(ReadOnlySpan<ActorMotionInputs> actors, float seconds)
     {
     }
