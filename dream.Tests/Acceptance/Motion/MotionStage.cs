@@ -7,7 +7,7 @@ using Dream.Rendering.Equipment;
 using OpenTK.Mathematics;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.Motion.States;
+namespace Dream.Tests.Acceptance.Motion;
 
 /// <summary>
 /// The running motion system. No contract hands one out, so this file alone looks it up by name. When it cannot be
