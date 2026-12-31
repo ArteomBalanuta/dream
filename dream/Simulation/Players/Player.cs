@@ -36,7 +36,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
     public PlayerCombatant Combatant => _combatant;
     public Map CurrentMap => _map;
     public ISkillMotion SkillMotion => BodyMotion;
-    internal SkillBodyMotion BodyMotion { get; } = new();
+    internal SkillBodyMotion BodyMotion { get; }
 
     public Vector3 LastReportedPosition { get; private set; }
     public float CollisionReportCooldown = 0.5f;
@@ -68,6 +68,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
         PhysicsBody.AngularFactor = BulletSharp.Math.Vector3.Zero;
         PhysicsBody.Activate();
         PhysicsBody.ActivationState = ActivationState.DisableDeactivation;
+        BodyMotion = new SkillBodyMotion(physics, physicsBody, _motor, _cameraRig.Camera);
     }
 
     public void Update(float deltaTime, PlayerSimulationInput input, PlayerSimulationTuning tuning)
@@ -78,6 +79,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
             tuning.EyeHeightOffset,
             tuning.MouseSensitivity);
         Speed = tuning.MoveSpeed;
+        input = BodyMotion.Filter(input);
 
         _motor.Update(
             PhysicsBody,
@@ -85,6 +87,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
             input.Movement,
             tuning,
             deltaTime);
+        BodyMotion.BeforePhysics(deltaTime);
         ConfineToMapBounds(deltaTime);
         _cameraRig.UpdateLook(deltaTime, input.LookDelta, input.AllowLook && !_motor.IsFrozen);
 
@@ -139,6 +142,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
 
     public void SyncCameraFromBody(PlayerSimulationTuning tuning)
     {
+        BodyMotion.AfterPhysics();
         LastReportedPosition = _cameraRig.SyncFromBody(
             PhysicsBody,
             tuning.EyeHeightOffset,
@@ -147,7 +151,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
 
     public void ApplyImmediateLook(Vector2 lookDelta, float mouseSensitivity, bool allowLook)
     {
-        _cameraRig.ApplyImmediateLook(mouseSensitivity, lookDelta, allowLook && !_motor.IsFrozen);
+        _cameraRig.ApplyImmediateLook(mouseSensitivity, lookDelta, allowLook && !_motor.IsFrozen && !BodyMotion.TurnsBlocked);
     }
 
     // Returns a new camera. Per-frame callers should keep one Camera and use
@@ -271,7 +275,11 @@ public class Player : IReplicatedPlayerTarget, IDisposable
 
     public bool IsNoclipEnabled => _motor.IsNoclipEnabled;
 
-    public void ResetSeatState() => _motor.ResetSeatState(PhysicsBody);
+    public void ResetSeatState()
+    {
+        BodyMotion.End(SkillMotionEnd.Cleared);
+        _motor.ResetSeatState(PhysicsBody);
+    }
 
     public void NudgeWorldPosition(Vector3 delta)
     {
@@ -286,19 +294,33 @@ public class Player : IReplicatedPlayerTarget, IDisposable
 
     public void SetWorldPosition(Vector3 position)
     {
+        BodyMotion.End(SkillMotionEnd.Cleared);
+        CorrectWorldPosition(position);
+    }
+
+    // SetWorldPosition for a small correction, a push or a snap: a motion under way goes on from here.
+    public void CorrectWorldPosition(Vector3 position)
+    {
         // Cubes frozen on the body's top would otherwise float where it stood.
         _physics.WakeRidersOfPlayerBody(PhysicsBody);
         _cameraRig.Teleport(PhysicsBody, position, 0.35f);
         LastReportedPosition = position;
     }
 
-    public LandingResult CheckLeap(Vector3 point, float range) => throw new NotImplementedException();
+    // Where a leap towards a place on the ground would end, from where the body stands now.
+    public LandingResult CheckLeap(Vector3 point, float range)
+    {
+        return LandingCheck.ForLeap(
+            _map, GetWorldPosition(), point, range, BodyMotion.Figures, BodyMotion.OwnActorId);
+    }
 
-    public void CorrectWorldPosition(Vector3 position) => SetWorldPosition(position);
-
+    // Without effect while a motion holds the body to its aim.
     public void SetFacing(Vector3 facing)
     {
-        Camera.SetFacing(facing);
+        if (!BodyMotion.TurnsBlocked)
+        {
+            Camera.SetFacing(facing);
+        }
     }
 
     public void SetHealth(int currentHealth, int maxHealth)
@@ -315,6 +337,7 @@ public class Player : IReplicatedPlayerTarget, IDisposable
         }
 
         _disposed = true;
+        BodyMotion.End(SkillMotionEnd.Cleared);
         _collisionScratch.Clear();
         _contactCallback.Dispose();
     }

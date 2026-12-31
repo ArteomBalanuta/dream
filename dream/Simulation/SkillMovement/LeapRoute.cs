@@ -22,4 +22,16 @@ internal static class LeapRoute
             ? new LandingResult(LandingProblem.OutOfRange, default, false)
             : new LandingResult(LandingProblem.None, point + new Vector3(0f, 0.5f, 0f), false);
     }
+
+    // The arc: a free throw on the flat, which rises 4.9 * T * T / 4. A higher landing adds its height evenly, so the
+    // body starts faster; a lower one with the square, so it rises as on the flat and falls faster. Either way it
+    // lands on its step. step: 0 at the take-off, steps at the landing.
+    public static Vector3 PlaceAt(Vector3 from, Vector3 to, int step, int steps, float tickSeconds)
+    {
+        float s = (float)step / steps;
+        float time = steps * tickSeconds;
+        float height = to.Y - from.Y;
+        float rise = (4.9f * time * time * s * (1f - s)) + (height * (height >= 0f ? s : s * s));
+        return new Vector3(from.X + ((to.X - from.X) * s), from.Y + rise, from.Z + ((to.Z - from.Z) * s));
+    }
 }

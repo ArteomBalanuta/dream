@@ -143,6 +143,12 @@ public sealed class RemoteSessionPlayerState : IAuthoritativePlayerTarget, IDisp
             _ticksSinceCommand++;
         }
 
+        if (AttacksBarred)
+        {
+            // Not held for the use gate, so the first blow after the lock waits no attack interval.
+            command = command with { PrimaryUsePressed = false };
+        }
+
         SimulatedCommand = command;
         PrimaryUseTriggered = _player.ConsumePrimaryUsePressed(
             command.ToInteractionCommand(),
