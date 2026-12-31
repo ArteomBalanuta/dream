@@ -39,7 +39,7 @@ OLD_ITEMS = f"{TESTS}/check_items.py"
 
 PROCESSES = 4                  # checks side by side, so a test leaves the machine usable
 CHECK_TIMEOUT_S = 8 * 60       # a file may take 10 minutes; a check that hangs must end as a failure inside them
-ITEMS_TIMEOUT_S = 16 * 60      # check_items.py alone takes over 5 minutes, and its file may take 20
+ITEMS_TIMEOUT_S = 18 * 60      # check_items.py alone took 11 minutes here; its file may take 20
 REPORT_LINES = 20
 
 
@@ -127,14 +127,15 @@ def normal(line: str, root: Path) -> str:
     return re.sub(r"\d+(?:[.,]\d+)*", "#", line)
 
 
-def refusal(case: Case, harmless: Result, changed: Result, harmless_root: Path, root: Path) -> list[str]:
-    """The lines with which one check refuses the case for its limit; none when it does not."""
+def refusal(case: Case, baseline: list[tuple[Result, Path]], changed: Result, root: Path) -> list[str]:
+    """The lines with which one check refuses the case for its limit; none when it does not. `baseline`: the check's
+    runs on the untouched and on the rewritten asset."""
     if changed.code in (0, None) or crashed(changed):
         return []
     lines = [line for line in problems(changed) if re.search(case.words, line, re.IGNORECASE)]
-    if harmless.code == 0:
+    if all(result.code == 0 for result, _ in baseline):
         return lines
-    known = {normal(line, harmless_root) for line in problems(harmless)}
+    known = {normal(line, folder) for result, folder in baseline for line in problems(result)}
     return [line for line in lines
             if normal(line, root) not in known and any(name in line for name in case.about)]
 
@@ -174,27 +175,28 @@ def judge(cases: list[Case], harmless: Callable[[Path], None], old: tuple[str, .
             lines = problems(result)
             return (lines[-1] if crashed(result) else lines[0])[:200] if lines else f"exit {result.code}"
 
+        # a check that fails what ships still judges a case, by the problem lines the case adds to its own
         witnesses = []
         for c, check in enumerate(checks):
-            untouched = results[0, c]
-            if untouched.code == 0:
-                witnesses.append(c)
-                if results[1, c].code is None:
-                    judged.failures.append(f"{check} on the rewritten asset: {tail(results[1, c])}")
-            elif check in new:
-                judged.failures.append(f"{check} does not accept what ships: {tail(untouched)}")
+            unfinished = [results[i, c] for i in (0, 1) if results[i, c].code is None or crashed(results[i, c])]
+            if unfinished:
+                judged.failures.append(f"{check} did not judge what ships: {tail(unfinished[0])}")
+                continue
+            witnesses.append(c)
+            if check in new and results[0, c].code != 0:
+                judged.failures.append(f"{check} does not accept what ships: {tail(results[0, c])}")
         for i, case in enumerate(cases, start=2):
             refusals, said = [], []
             for c in witnesses:
                 result = results[i, c]
-                lines = refusal(case, results[1, c], result, copies[1], copies[i])
+                lines = refusal(case, [(results[0, c], copies[0]), (results[1, c], copies[1])], result, copies[i])
                 refusals += [f"{checks[c]}: {line[:200]}" for line in lines]
                 if result.code is None or crashed(result):
                     judged.failures.append(f"{case.name}: {checks[c]} did not judge it: {tail(result)}")
                 elif result.code != 0 and not lines:
                     said.append(f"{checks[c]} says only: {tail(result)}")
             if case.refused and not refusals:
-                why = "; ".join(said) if said else f"{len(witnesses)} checks that accept what ships all pass it"
+                why = "; ".join(said) if said else f"{len(witnesses)} checks judged it and none names the limit"
                 judged.failures.append(f"{case.name}: must be refused and is not ({why})")
             elif not case.refused and refusals:
                 judged.failures.append(f"{case.name}: must pass and is refused ({refusals[0]})")
@@ -621,6 +623,23 @@ def _examples_of_judge() -> None:
                 assert expected in text, f"compares bytes {compares_bytes}: {expected!r} not reported in {text}"
 
 
+def _example_of_an_old_check_that_fails_what_ships() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        old = f"{TESTS}/check_old.py"
+        (root / TESTS).mkdir(parents=True)
+        (root / "dream").mkdir()
+        (root / "dream" / "thing.txt").write_bytes(b"5")
+        source = _TOY_CHECK.replace("parents[4]", "parents[3]").replace("BYTES", "False")
+        (root / old).write_text(source.replace("errs = []", 'errs = ["something else is wrong"]'), encoding="utf-8")
+        change = lambda copy: (copy / "dream" / "thing.txt").write_bytes(b"11")
+        over = Case("thing at 11", change, False, "triangles", ("thing",))
+        judged = judge([over], lambda copy: None, (old,), root)
+        assert "must pass" in "\n".join(judged.failures), f"an old limit goes unseen: {judged.failures}"
+        slow = judge([over], lambda copy: None, (old,), root, timeout=0.001)
+        assert "did not judge what ships" in "\n".join(slow.failures), f"a stopped check passes: {slow.failures}"
+
+
 def self_check() -> None:
     """Every measure on a made-up shape it must accept and one it must refuse."""
     box = made_up_glb()
@@ -659,3 +678,4 @@ def self_check() -> None:
     assert keeps_old_triangle_cap(table.format(360)), "the cap of 40 to 360 is not seen"
     assert not keeps_old_triangle_cap(table.format(900)), "a changed cap reads as the old one"
     _examples_of_judge()
+    _example_of_an_old_check_that_fails_what_ships()
