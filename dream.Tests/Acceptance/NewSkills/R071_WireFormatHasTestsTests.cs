@@ -93,7 +93,7 @@ public sealed class R071_WireFormatHasTestsTests
     {
         // The measure on a request of the base: it goes there and back, and with a broken aim it is refused.
         Vector3 aim = new(0.25f, 0f, 0.75f);
-        SkillUseIntent plain = new("skill.bolt", aim);
+        IPlayerActionPayload plain = Fighter.Request(Id, "skill.bolt", aim);
         Assert.True(RoundTrips(plain) && Refuses(plain, "0.75"), $"{Id}: the measure does not accept the request of the base");
 
         Vector3 point = new(41.25f, 1f, 43.5f);
