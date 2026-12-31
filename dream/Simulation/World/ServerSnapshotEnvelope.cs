@@ -22,6 +22,12 @@ public readonly record struct ServerSnapshotEnvelope(
     IReadOnlyList<StrengthenDelta>? Strengthenings = null,
     IReadOnlyList<CastEventDelta>? RunningCasts = null)
 {
+    // Protocol v24: CastEnds and Strengthenings are the casts ended early and the strengthenings
+    // begun in this interval; RunningCasts is what still runs, sent only in a world resync.
+    // The most entries of one cast list a merged snapshot keeps. They are cosmetic: past this the
+    // newest are dropped silently, with no overflow flag and no world resync.
+    internal const int MaxMergedCastEntries = 1024;
+
     // Equality: ActorDelta and ActorFrame below take part in the record's generated Equals and
     // GetHashCode (ActorDelta by value, which compares its base list by reference; ActorFrame by
     // reference), like the list members above, which also compare by reference. Two envelopes
@@ -68,22 +74,25 @@ public readonly record struct ServerSnapshotEnvelope(
             LastAcceptedCommandSequences = sequences,
             WorldMutations = [.. older.WorldMutations, .. newer.WorldMutations],
             DamageEvents = [.. older.DamageEvents, .. newer.DamageEvents],
-            CastEvents = ConcatCasts(older.CastEvents, newer.CastEvents)
+            CastEvents = ConcatCasts(older.CastEvents, newer.CastEvents),
+            CastEnds = ConcatCasts(older.CastEnds, newer.CastEnds),
+            Strengthenings = ConcatCasts(older.Strengthenings, newer.Strengthenings)
         };
         return true;
     }
 
-    // Null-tolerant concatenation; null when both sides are null or empty (empty is absent).
-    private static IReadOnlyList<CastEventDelta>? ConcatCasts(IReadOnlyList<CastEventDelta>? a, IReadOnlyList<CastEventDelta>? b)
+    // Null-tolerant concatenation up to MaxMergedCastEntries, keeping the oldest; null when both
+    // sides are null or empty (empty is absent).
+    private static IReadOnlyList<T>? ConcatCasts<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b)
     {
-        int aCount = a?.Count ?? 0;
-        int bCount = b?.Count ?? 0;
+        int aCount = Math.Min(a?.Count ?? 0, MaxMergedCastEntries);
+        int bCount = Math.Min(b?.Count ?? 0, MaxMergedCastEntries - aCount);
         if (aCount + bCount == 0)
         {
             return null;
         }
 
-        CastEventDelta[] result = new CastEventDelta[aCount + bCount];
+        T[] result = new T[aCount + bCount];
         for (int i = 0; i < aCount; i++)
         {
             result[i] = a![i];
