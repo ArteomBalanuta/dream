@@ -14,6 +14,7 @@ MARGIN = 2e-5           # writers round positions to 1e-5, so a clearance is kep
 PUSHES = 64
 PARTINGS = 100          # rounds of PART to take a layer out of the one below
 PART = .002
+SMOOTHINGS = 20         # rounds to take the folds out of a layer
 
 
 def _numbers(value, what):
@@ -217,6 +218,46 @@ def _part(base, flat, numbers, shell, below, name):
     raise ShapeError(f"{name}: cannot be kept out of the layer below")
 
 
+def _closed(grid, wrap):
+    """`grid` with its first column repeated at the end when the plate runs all round."""
+    return np.concatenate([grid, grid[:, :1]], axis=1) if wrap else grid
+
+
+def _turned(base, grid, wrap, name):
+    """Which points of a closed grid have a normal, or a triangle, that does not face away from `base`."""
+    rows, cols = grid.shape[:2]
+    points = grid.reshape(-1, 3)
+    normals = _normals(grid, wrap, name).reshape(-1, 3)
+    marked = np.einsum("ij,ij->i", normals, _outward(base, points, name)) <= 0
+    ids = _triangles(np.arange(rows * cols).reshape(rows, cols))
+    a, b, c = points[ids].transpose(1, 0, 2)
+    faces = np.cross(b - a, c - a)
+    marked[ids[np.einsum("ij,ij->i", faces, _outward(base, (a + b + c) / 3, name)) <= 0]] = True
+    marked = marked.reshape(rows, cols)
+    if wrap:
+        marked[:, 0] |= marked[:, -1]
+        marked[:, -1] = marked[:, 0]
+    return marked
+
+
+def _smoothed(grid, marked, wrap):
+    """The distinct columns of a closed grid; marked points and those next to them move halfway to the mean of
+    their four neighbours."""
+    cols = grid.shape[1] - wrap
+    points, marked = grid[:, :cols], marked[:, :cols]
+    if wrap:
+        around = np.concatenate([marked[:, -1:], marked, marked[:, :1]], axis=1)
+        sides = np.concatenate([points[:, -1:], points, points[:, :1]], axis=1)
+    else:
+        around = np.pad(marked, ((0, 0), (1, 1)))
+        # an edge point's missing neighbour continues the edge in a straight line
+        sides = np.pad(points, ((0, 0), (1, 1), (0, 0)), "reflect", reflect_type="odd")
+    near = np.lib.stride_tricks.sliding_window_view(np.pad(around, ((1, 1), (0, 0))), (3, 3)).any(axis=(-1, -2))
+    ends = np.pad(points, ((1, 1), (0, 0), (0, 0)), "reflect", reflect_type="odd")
+    mean = (sides[:, :-2] + sides[:, 2:] + ends[:-2] + ends[2:]) / 4
+    return np.where(near[..., None], (points + mean) / 2, points)
+
+
 def _check_clear(base, charts, clear):
     """Every chart, the outer face and the edges too, keeps `clear` from `base`."""
     for chart in charts:
@@ -276,6 +317,49 @@ def _faces_inward(points, offset, base, wrap, name):
     return side < 0
 
 
+def _layers(base, under, outer_chart, *, layer, thick, clear, wrap, name):
+    """The inner face of a plate on layer `layer`, built from `under` (distinct columns) one level at a time.
+
+    Every level is pushed clear of what lies below it, and smoothed where either of its faces folds."""
+    rows, cols = under.shape[:2]
+    samples = _samples(rows, cols, wrap)
+    ids = _closed(np.arange(rows * cols).reshape(rows, cols), wrap)
+    numbers = _faces_of(_closed_parts(ids, ids, wrap))[..., 0]
+
+    def shell(points, depth):
+        within = _closed(points.reshape(under.shape), wrap)
+        return _faces_of(_closed_parts(within + _normals(within, wrap, name) * depth, within, wrap))
+
+    def settled(flat, distance, depth, below):
+        for round_ in range(SMOOTHINGS + 1):
+            flat = _push(base, flat, distance, samples, name)
+            if below is not None:
+                flat = _part(base, flat, numbers, lambda points: shell(points, depth), below, name)
+            inner = _closed(flat.reshape(under.shape), wrap)
+            outer = inner + _normals(inner, wrap, name) * depth
+            marked = _turned(base, inner, wrap, name) | _turned(base, outer, wrap, name)
+            if not marked.any() or round_ == SMOOTHINGS:
+                return flat
+            if round_ == 0:
+                # a face that is too close to the base is refused for that, not for folding
+                _check_clear(base, [outer_chart(outer)], clear)
+            flat = _smoothed(inner, marked, wrap).reshape(-1, 3)
+
+    # this plate's own thickness counts only at its own level
+    flat = settled(under.reshape(-1, 3), clear, THICKNESS if layer else thick, None)
+    for level in range(1, layer + 1):
+        inner = _closed(flat.reshape(under.shape), wrap)
+        outer = inner + _normals(inner, wrap, name) * THICKNESS
+        start = outer + _normals(outer, wrap, name) * GAP
+        below = shell(flat, THICKNESS)
+        flat = start[:, :cols].reshape(-1, 3)
+        # along a tilted normal the gap gains less than GAP of distance from the base
+        short = _distances(base, outer[:, :cols].reshape(-1, 3), name) + GAP - _distances(base, flat, name)
+        flat = flat + _outward(base, flat, name) * np.maximum(short, 0)[:, None]
+        flat = settled(flat, clear + level * LAYER_STEP, thick if level == layer else THICKNESS, below)
+    return flat.reshape(under.shape)
+
+
 def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc=None, keel=None, hem0=None,
           hem1=None, thick=.012, rim=None, rim_material=None) -> list[Chart]:
     """A closed rigid plate: outer face `name`, then `name.inner` and the edges.
@@ -284,7 +368,8 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     left, None = all round. The inner face is pushed to `clear` from `base`. A higher layer is built over the layers
     below it, made from the same arguments and THICKNESS thick, and lies `layer` times LAYER_STEP further from the
     base or more. A chart that still comes closer to the base than `clear` is refused. Without a `base` there is
-    nothing to clear, so `clear` must be 0. Name the body parts the plate covers in `base`: a field of the whole body
+    nothing to clear, so `clear` must be 0. A fold in a face is smoothed out; a plate whose outer face still turns
+    toward the base is refused. Name the body parts the plate covers in `base`: a field of the whole body
     pushes it far out.
     """
     for option, value in (("keel", keel), ("hem0", hem0), ("hem1", hem1), ("rim", rim), ("rim_material", rim_material)):
@@ -312,40 +397,16 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
         # columns run the other way, so that the rows keep their order
         points, offset = _surface(rows, angles[::-1], nv, wrap, name)
 
-    def closed(grid):
-        return np.concatenate([grid, grid[:, :1]], axis=1) if wrap else grid
-
     cols = nu if wrap else nu + 1
     face = points[:, :cols]
     # the layers below are standard plates, so a higher one starts from their inner face
     under = face - _normals(points, wrap, name)[:, :cols] * (THICKNESS if layer else thick)
     if base is None:
-        under = under + _normals(closed(under), wrap, name)[:, :cols] * (layer * LAYER_STEP)
+        under = under + _normals(_closed(under, wrap), wrap, name)[:, :cols] * (layer * LAYER_STEP)
     else:
-        samples = _samples(nv + 1, cols, wrap)
-        flat = _push(base, under.reshape(-1, 3), float(clear), samples, name)
-        ids = closed(np.arange(len(flat)).reshape(nv + 1, cols))
-        numbers = _faces_of(_closed_parts(ids, ids, wrap))[..., 0]
-
-        def shell(points, depth):
-            within = closed(points.reshape(under.shape))
-            return _faces_of(_closed_parts(within + _normals(within, wrap, name) * depth, within, wrap))
-
-        for level in range(1, layer + 1):
-            inner = closed(flat.reshape(under.shape))
-            outer = inner + _normals(inner, wrap, name) * THICKNESS
-            start = outer + _normals(outer, wrap, name) * GAP
-            below = shell(flat, THICKNESS)
-            flat = start[:, :cols].reshape(-1, 3)
-            # along a tilted normal the gap gains less than GAP of distance from the base
-            short = _distances(base, outer[:, :cols].reshape(-1, 3), name) + GAP - _distances(base, flat, name)
-            flat = flat + _outward(base, flat, name) * np.maximum(short, 0)[:, None]
-            flat = _push(base, flat, float(clear) + level * LAYER_STEP, samples, name)
-            # this plate's own thickness counts only at its own level
-            depth = thick if level == layer else THICKNESS
-            flat = _part(base, flat, numbers, lambda points: shell(points, depth), below, name)
-        under = flat.reshape(under.shape)
-    under = closed(under)
+        outer_chart = lambda grid: _chart(name, material, grid, weights, layer, wrap)
+        under = _layers(base, under, outer_chart, layer=layer, thick=thick, clear=float(clear), wrap=wrap, name=name)
+    under = _closed(under, wrap)
     over = under + _normals(under, wrap, name) * thick
 
     def chart(part, grid, wrapped):
@@ -354,6 +415,8 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
     charts = [chart(*found) for found in _closed_parts(over, under, wrap)]
     if base is not None:
         _check_clear(base, charts, float(clear))
+        if _turned(base, over, wrap, name).any():
+            raise ShapeError(f"{name}: the outer face folds toward the base")
     return charts
 
 
