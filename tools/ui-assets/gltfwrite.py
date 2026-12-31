@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-FLOAT, USHORT, UINT = 5126, 5123, 5125
+FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 MAX_JOINTS = 64
 
@@ -100,10 +100,12 @@ def _pad(b: bytes, pad: bytes) -> bytes:
 
 def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, materials, *, extras=None, mesh_name=None,
               small_ints=False, shared_times=False) -> bytes:
-    if (extras is not None or mesh_name is not None or small_ints or shared_times
-            or any(p.extras for p in primitives) or any(a.extras for a in animations)
-            or any({"surface_png", "occlusion", "emissive_png"} & set(m) for m in materials)):
-        raise NotImplementedError("artkit: build_glb options")
+    """A GLB as bytes. An option that is absent writes no key.
+
+    extras: of the asset. mesh_name: of the mesh that no node owns. small_ints: joint numbers as bytes and indices as
+    shorts where they fit. shared_times: one accessor for equal key times. A material may name surface_png (metal and
+    roughness; with occlusion also the occlusion map) and emissive_png.
+    """
     skinned = skin_joints is not None and len(skin_joints) > 0
     if skinned:
         if len(skin_joints) > MAX_JOINTS:
@@ -164,19 +166,26 @@ def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, material
         if skinned:
             if len(p.joints) and int(np.max(p.joints)) >= len(skin_joints):
                 raise ValueError("joint index outside skin")
-            attrs["JOINTS_0"] = buf.add_accessor(p.joints, USHORT, np.uint16, "VEC4", ARRAY_BUFFER)
+            bytes_fit = small_ints and len(skin_joints) <= 256
+            attrs["JOINTS_0"] = buf.add_accessor(p.joints, UBYTE if bytes_fit else USHORT,
+                                                  np.uint8 if bytes_fit else np.uint16, "VEC4", ARRAY_BUFFER)
             attrs["WEIGHTS_0"] = buf.add_accessor(_normalise_weights(p.weights), FLOAT, np.float32,
                                                   "VEC4", ARRAY_BUFFER)
-        idx = buf.add_accessor(p.indices, UINT, np.uint32, "SCALAR", ELEMENT_ARRAY_BUFFER)
-        groups.setdefault(p.node, []).append(
-            {"attributes": attrs, "indices": idx, "mode": 4, "material": int(p.material)})
+        shorts_fit = small_ints and v <= 65535
+        idx = buf.add_accessor(p.indices, USHORT if shorts_fit else UINT, np.uint16 if shorts_fit else np.uint32,
+                               "SCALAR", ELEMENT_ARRAY_BUFFER)
+        primitive = {"attributes": attrs, "indices": idx, "mode": 4, "material": int(p.material)}
+        if p.extras:
+            primitive["extras"] = p.extras
+        groups.setdefault(p.node, []).append(primitive)
 
     gmeshes = []
     scene_nodes = list(roots)
     for key, plist in groups.items():
-        gmeshes.append({"name": "Mesh" if key is None else nodes[key].name, "primitives": plist})
+        loose = "Mesh" if mesh_name is None else mesh_name
+        gmeshes.append({"name": loose if key is None else nodes[key].name, "primitives": plist})
         if key is None:
-            gnodes.append({"name": "Mesh", "mesh": len(gmeshes) - 1})
+            gnodes.append({"name": loose, "mesh": len(gmeshes) - 1})
             scene_nodes.append(len(gnodes) - 1)
             target = gnodes[-1]
         else:
@@ -195,17 +204,28 @@ def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, material
 
     # Materials / textures / images
     gmats, textures, images = [], [], []
+
+    def add_texture(png) -> int:
+        view = buf.add_view(_png_valid(bytes(png)))
+        images.append({"bufferView": view, "mimeType": "image/png"})
+        textures.append({"source": len(images) - 1})
+        return len(textures) - 1
+
     for m in materials:
         pbr = {"baseColorFactor": [float(x) for x in m.get("base_color_factor", (1, 1, 1, 1))],
                "metallicFactor": float(m.get("metallic", 0.0)),
                "roughnessFactor": float(m.get("roughness", 1.0))}
         png = m.get("base_color_png")
         if png:
-            view = buf.add_view(_png_valid(bytes(png)))
-            images.append({"bufferView": view, "mimeType": "image/png"})
-            textures.append({"source": len(images) - 1})
-            pbr["baseColorTexture"] = {"index": len(textures) - 1}
+            pbr["baseColorTexture"] = {"index": add_texture(png)}
         gm = {"name": m.get("name", "material"), "pbrMetallicRoughness": pbr}
+        if m.get("surface_png"):
+            surface = add_texture(m["surface_png"])
+            pbr["metallicRoughnessTexture"] = {"index": surface}
+            if m.get("occlusion"):
+                gm["occlusionTexture"] = {"index": surface}
+        if m.get("emissive_png"):
+            gm["emissiveTexture"] = {"index": add_texture(m["emissive_png"])}
         # Optional, absent from every existing asset (so their bytes do not change): a cutout material and an
         # emissive colour (linear, added after exposure by the engine's actor shader).
         if m.get("alpha_mode") in ("MASK", "BLEND"):
@@ -220,6 +240,7 @@ def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, material
 
     # Animations
     ganims = []
+    time_accessors = {}
     for a in animations:
         samplers, channels = [], []
         for path, table, atype in (("rotation", a.rotations, "VEC4"),
@@ -234,15 +255,24 @@ def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, material
                     raise ValueError(f"animation {a.name}: times must be strictly ascending")
                 if path == "rotation":
                     vals = vals / np.linalg.norm(vals, axis=1, keepdims=True)
-                t_acc = buf.add_accessor(times, FLOAT, np.float32, "SCALAR", None, True)
+                t_acc = time_accessors.get(times.tobytes()) if shared_times else None
+                if t_acc is None:
+                    t_acc = buf.add_accessor(times, FLOAT, np.float32, "SCALAR", None, True)
+                    time_accessors[times.tobytes()] = t_acc
                 v_acc = buf.add_accessor(vals, FLOAT, np.float32, atype)
                 samplers.append({"input": t_acc, "output": v_acc, "interpolation": "LINEAR"})
                 channels.append({"sampler": len(samplers) - 1,
                                  "target": {"node": int(node), "path": path}})
-        ganims.append({"name": a.name, "samplers": samplers, "channels": channels})
+        animation = {"name": a.name, "samplers": samplers, "channels": channels}
+        if a.extras:
+            animation["extras"] = a.extras
+        ganims.append(animation)
 
+    asset = {"version": "2.0", "generator": "dream gltfwrite.py"}
+    if extras is not None:
+        asset["extras"] = extras
     doc = {
-        "asset": {"version": "2.0", "generator": "dream gltfwrite.py"},
+        "asset": asset,
         "scene": 0,
         "scenes": [{"nodes": scene_nodes}],
         "nodes": gnodes,
