@@ -543,6 +543,9 @@ def _self_check_verdicts() -> None:
     assert not refuses(fine, stale, Result(1, (f"FAIL {name}: 1304 bytes differ",))), "a byte check counts"
     assert refuses(fine, stale, Result(1, (*stale.lines, f"FAIL {name}: open surface")))
     assert not refuses(fine, fine, Result(None, ())), "a check that was stopped counts"
+    crash = Result(1, ("Traceback (most recent call last):", f"IndexError: {name}"))
+    assert not refuses(fine, fine, crash), "a check that crashed counts"
+    assert not refuses(fine, stale, crash), "a check that crashed counts"
 
 
 def self_check() -> None:

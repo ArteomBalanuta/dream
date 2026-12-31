@@ -13,6 +13,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
@@ -554,6 +555,13 @@ def self_check() -> None:
     assert loose_at_shoulders(resting, under) <= ATTACH_LIMIT, "a cloak that rests on a piece counts as loose"
     assert loose_at_shoulders(floating, under) > ATTACH_LIMIT, "a cloak 4 px off counts as resting"
 
+    # the shipped clips lie in a folder per rig
+    with tempfile.TemporaryDirectory(prefix="clips-self-") as temp:
+        shipped = Path(temp) / "human" / "idle.glb"
+        shipped.parent.mkdir()
+        shipped.write_bytes(b"")
+        assert clip_files(Path(temp)) == [shipped], "a clip in a folder of the clips folder is not found"
+
 
 # the shipped files ----------------------------------------------------------------------------
 
@@ -567,6 +575,11 @@ def empty_pieces(requirement: str, pieces) -> list[str]:
     return [f"{requirement}: {p.name} has no triangle to judge, rigid or cloth" for p in pieces if not len(p.faces)]
 
 
+def clip_files(folder: Path) -> list[Path]:
+    """Every shipped clip below `folder`."""
+    return sorted(folder.glob("*.glb"))
+
+
 def require_files(requirement: str, clips: bool) -> None:
     """Fails with the count of what is missing, before any contract is called."""
     found = [i for i in WORN_IDS if (EQUIPMENT / f"{i}.glb").is_file() and (EQUIPMENT / f"{i}.json").is_file()]
@@ -577,7 +590,7 @@ def require_files(requirement: str, clips: bool) -> None:
                         f"(first missing: {missing}.glb with {missing}.json)")
     if not BODY.is_file():
         problems.append(f"{requirement}: the body is missing: {BODY}")
-    if clips and not list(CLIPS.glob("*.glb")):
+    if clips and not clip_files(CLIPS):
         problems.append(f"{requirement}: at least one clip expected, 0 found in {CLIPS}")
     report(problems)
 
@@ -663,7 +676,7 @@ def clip_poses() -> list[tuple[str, np.ndarray]]:
     from contracts import artkit, clip_player
     known = set(clip_player.clip_names())
     poses = []
-    for path in sorted(CLIPS.glob("*.glb")):
+    for path in clip_files(CLIPS):
         name = path.stem
         assert name in known, f"R098: the shipped clip {name} is not one of clip_player.clip_names()"
         clip = artkit.read_clip(path.read_bytes())

@@ -5,6 +5,7 @@ Rig units everywhere: +Y up, +Z forward, +X the figure's left. One unit is 40 px
 """
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import numpy as np
@@ -74,12 +75,17 @@ def require(requirement, ids, body=False):
     assert not problems, f"{requirement}: " + "; ".join(problems)
 
 
-def read(path: Path) -> Mesh:
-    mesh = artkit.read_asset(path.read_bytes()).mesh
+def joined(asset) -> Mesh:
+    """Everything an asset draws, as one welded mesh."""
+    mesh = asset.mesh
     part = np.zeros(len(mesh.faces), np.int64)
     for number, (_, first, end) in enumerate(mesh.parts):
         part[first:end] = number
     return weld(mesh.positions, mesh.faces, part)
+
+
+def read(path: Path) -> Mesh:
+    return joined(artkit.read_asset(path.read_bytes()))
 
 
 def model(visual_id) -> Mesh:
@@ -561,6 +567,17 @@ def self_check():
     assert open_edges(shell) == 0 < open_edges(holed), "open_edges"
     assert thin_share(shell, 0.0125) <= 0.02 < thin_share(dome(thickness=0.005), 0.0125), "thin_share"
     assert folded_edges(shell) == 0 < folded_edges(lens(thickness=0.004)), "folded_edges"
+
+    def drawn(mesh, move=0.0):
+        return SimpleNamespace(positions=mesh.points + (move, 0, 0), faces=mesh.faces,
+                               parts=(("part", 0, len(mesh.faces)),))
+
+    whole = joined(SimpleNamespace(mesh=drawn(shell), second=drawn(shell, 1.0)))
+    assert open_edges(whole) == 0 and len(whole.faces) == 2 * len(shell.faces), "a closed second mesh is not measured"
+    assert set(whole.part) == {0, 1}, "the parts of two meshes share a number"
+    assert open_edges(joined(SimpleNamespace(mesh=drawn(shell), second=drawn(holed, 1.0)))) > 0, \
+        "an open second mesh is accepted"
+    assert len(joined(SimpleNamespace(mesh=drawn(shell), second=None)).faces) == len(shell.faces), "one mesh alone"
 
     assert plain_solid_share(shell, 0.01)[0] < 0.95, "a shell taken for a plain solid"
     for shape, what in ((box, "box"), (drum(), "drum"), (washer(), "washer"), (slab, "slab")):

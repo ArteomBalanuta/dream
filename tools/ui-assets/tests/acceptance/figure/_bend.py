@@ -8,6 +8,7 @@ import json
 import struct
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -370,6 +371,11 @@ RAISE_DEGREES = 60      # R090: the arm lifted to the side
 PIECE_TURNS = 25        # degrees; a half joint turns by 30 of the arm's 60, a piece on the clavicle by none
 
 
+def whole_mesh(asset):
+    """Everything an asset draws, as one mesh: a part may lie in either of its meshes."""
+    return asset.mesh
+
+
 def shoulders(requirement):
     """The body and the four body items with their pauldrons:
     (rig, body mesh, [(item, its mesh, {side word: [parts]})], {side: (body faces, shoulder, spine joint numbers)})."""
@@ -387,7 +393,7 @@ def shoulders(requirement):
                        [number[f"{b}-{side}"] for b in ("clavicle", "shoulder-half", "upperarm")])
     items = []
     for name, path in zip(BODY_ITEMS, paths):
-        mesh = artkit.read_asset(path.read_bytes()).mesh
+        mesh = whole_mesh(artkit.read_asset(path.read_bytes()))
         weights = dense_weights(mesh.weights, len(rig.joints))
         pieces = {}
         for side, word in SIDES:
@@ -445,7 +451,7 @@ def judge_follow(requirement, ids, bent):
     cloth = [number[j] for j in rig.cloth]
     problems = []
     for name, path in zip(ids, paths):
-        mesh = artkit.read_asset(path.read_bytes()).mesh
+        mesh = whole_mesh(artkit.read_asset(path.read_bytes()))
         posed, _ = artkit.skin(rig, mesh, posed_joints)
         soft = dense_weights(mesh.weights, len(rig.joints))[:, cloth].sum(axis=1) > CLOTH_SHARE
         for side, word in SIDES:
@@ -662,6 +668,30 @@ def self_check():
     dragged = _skin(positions, _sharp(positions, positions[:, 1] > .2), _rig(90))
     assert follows(positions, dragged, _rig(90)[2], np.zeros(3), down, .075, everywhere)[1] > PIXEL, \
         "a piece that is dragged along before the joint is accepted"
+
+    # a second mesh, a trim on one side of the joint only, is judged with the first
+    def drawn(chosen, joint_of, radius=1.):
+        at = positions[chosen] * (radius, 1, radius)
+        number = np.cumsum(chosen) - 1
+        bound = np.zeros((len(at), 4), int)
+        bound[:, 0] = joint_of(at)
+        return artkit.Mesh(at, at, at[:, :2], number[faces[chosen[faces].all(axis=1)]],
+                           artkit.Weights(bound, np.tile([1., 0, 0, 0], (len(at), 1))), (("part", 0, 1),))
+
+    def judged(second):
+        limb = drawn(everywhere, lambda at: np.where(at[:, 1] > 0, 0, 2))
+        whole = whole_mesh(SimpleNamespace(mesh=limb, second=second))
+        posed = _skin(whole.positions, dense_weights(whole.weights, 3), _rig(90))
+        found = follows(whole.positions, posed, _rig(90)[2], np.zeros(3), down, .075,
+                        np.ones(len(whole.positions), bool))
+        return len(whole.positions), len(whole.faces), max(found[1], found[3])
+
+    trim = drawn(positions[:, 1] > .2, lambda at: 0, 1.1)
+    count, triangles, worst = judged(trim)
+    assert count == len(positions) + len(trim.positions) and triangles > len(faces), "the second mesh is left out"
+    assert worst <= PIXEL, "a good trim on one side of the joint is refused"
+    assert judged(drawn(positions[:, 1] < -.2, lambda at: 0, 1.1))[2] > PIXEL, \
+        "a trim that stays behind past the joint is accepted"
 
     assert not skin_problems(_glb("hand-l", 1.), {"hand-l"})
     assert skin_problems(_glb("tail", 1.), {"hand-l"}), "a foreign joint is accepted"
