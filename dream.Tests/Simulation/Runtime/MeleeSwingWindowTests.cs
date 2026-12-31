@@ -7,12 +7,13 @@ using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 
 namespace Dream.Tests.Simulation.Runtime;
 
-// The timed MeleeArc swing at the runtime: damage only in ticks [cast + WindupTicks, cast + WindupTicks +
-// ActiveTicks), once per target per cast, and only while the caster still has the right to swing.
+// The timed MeleeArc swing at the runtime: damage only in ticks [Cleave's mark StrikeBegin to its mark
+// StrikeEnd), once per target per cast, and only while the caster still has the right to swing.
 public sealed class MeleeSwingWindowTests
 {
     private const string Cleave = "skill.cleave";
@@ -71,7 +72,16 @@ public sealed class MeleeSwingWindowTests
         public void Dispose() => Runtime.Dispose();
     }
 
-    private static int Window => MeleeArcSwing.WindupTicks + MeleeArcSwing.ActiveTicks;
+    // Ticks from the cast: the first of the strike window, and the first after it.
+    private static int Windup => Mark(SkillMarkKind.StrikeBegin);
+
+    private static int Window => Mark(SkillMarkKind.StrikeEnd);
+
+    private static int Mark(SkillMarkKind kind)
+    {
+        Assert.True(ContentCatalog.Shipped.TryGetSkill(Cleave, out SkillDefinition? cleave));
+        return cleave!.Timing.TickOf(kind);
+    }
 
     [Fact]
     public void TwentyEnemiesInTheArc_AreAllHitExactlyOnce_OnlyInsideTheActiveWindow()
@@ -90,7 +100,7 @@ public sealed class MeleeSwingWindowTests
 
         Assert.Equal(20, rig.Hits.Count);
         Assert.Equal(20, rig.Hits.Select(h => h.Actor).Distinct().Count());
-        Assert.All(rig.Hits, h => Assert.InRange(h.Tick, cast + (ulong)MeleeArcSwing.WindupTicks, cast + (ulong)Window - 1));
+        Assert.All(rig.Hits, h => Assert.InRange(h.Tick, cast + (ulong)Windup, cast + (ulong)Window - 1));
         Assert.All(crowd, e => Assert.Contains(rig.Hits, h => h.Actor == e.Combatant.Actor.Id));
     }
 
@@ -102,12 +112,12 @@ public sealed class MeleeSwingWindowTests
         ulong cast = rig.Now;
         Assert.True(rig.Cast().Accepted);
 
-        rig.Tick(MeleeArcSwing.WindupTicks - 1);
+        rig.Tick(Windup - 1);
         Assert.Empty(rig.Hits);
         Assert.Equal(enemy.Combatant.Health.MaxHealth, enemy.Combatant.Health.CurrentHealth);
 
         rig.Tick();
-        Assert.Equal(cast + (ulong)MeleeArcSwing.WindupTicks, rig.Now);
+        Assert.Equal(cast + (ulong)Windup, rig.Now);
         Assert.Single(rig.Hits);
     }
 
@@ -134,14 +144,14 @@ public sealed class MeleeSwingWindowTests
 
         rig.Tick(5);
         Rig.Place(early, rig.InFront(30f));
-        rig.Tick(MeleeArcSwing.WindupTicks + 3 - 5);
+        rig.Tick(Windup + 3 - 5);
         Rig.Place(late, rig.InFront(1.5f));
         rig.Tick(Window + 20);
 
         Assert.DoesNotContain(rig.Hits, h => h.Actor == early.Combatant.Actor.Id);
         (ulong tick, int actor) = Assert.Single(rig.Hits);
         Assert.Equal(late.Combatant.Actor.Id, actor);
-        Assert.True(tick >= cast + (ulong)MeleeArcSwing.WindupTicks + 3);
+        Assert.True(tick >= cast + (ulong)Windup + 3);
     }
 
     [Fact]
@@ -151,7 +161,7 @@ public sealed class MeleeSwingWindowTests
         EnemyActor enemy = rig.AddEnemy(rig.InFront(1.5f));
         Assert.True(rig.Cast().Accepted);
 
-        rig.Tick(MeleeArcSwing.WindupTicks);
+        rig.Tick(Windup);
         Assert.Single(rig.Hits);
         Rig.Place(enemy, rig.InFront(30f));
         rig.Tick(2);
@@ -311,7 +321,7 @@ public sealed class MeleeSwingWindowTests
         IAuthoritativePlayerTarget victim = AddVictim(rig);
         Assert.True(rig.Cast().Accepted);
 
-        rig.Tick(MeleeArcSwing.WindupTicks - 3);
+        rig.Tick(Windup - 3);
         rig.Runtime.PvpEnabled = false;
         rig.Tick(Window + 5);
 
