@@ -28,7 +28,7 @@ public sealed class R118_TooltipsCompareWithWhatIsWornTests
             InventorySlotSnapshot maul = BagScreen.InBag(stage, "tool.stone-maul");
 
             List<HudReader.Line> alone = BagScreen.Tooltip(stage, maul);
-            Assert.True(!Found(alone, Strength).Any() && !Found(alone, AttackSpeed).Any() && !alone.Any(Compares),
+            Assert.True(!Found(alone, Strength).Any() && !Found(alone, AttackSpeed).Any() && !ClaimsAComparison(alone),
                 $"R118: with nothing worn looked for no comparison and read {string.Join(" | ", alone.Select(l => l.Text))}");
 
             BagScreen.Wield(stage, BagScreen.InBag(stage, "tool.survey-lantern"));
@@ -50,6 +50,10 @@ public sealed class R118_TooltipsCompareWithWhatIsWornTests
     private static bool Compares(HudReader.Line line) =>
         Regex.IsMatch(line.Text, "worn|equipped|compare|^vs", RegexOptions.IgnoreCase)
         && !line.Text.StartsWith("Equipto", StringComparison.OrdinalIgnoreCase);
+
+    // Judged as a whole, as the words may stand on two lines: saying that nothing is worn is true.
+    private static bool ClaimsAComparison(List<HudReader.Line> lines) =>
+        lines.Any(Compares) && !lines.Any(line => Regex.IsMatch(line.Text, "nothing|none|empty", RegexOptions.IgnoreCase));
 
     // What is missing of a comparison where Strength goes one way and Attack Speed the other; null when all is there.
     private static string? Compare(List<HudReader.Line> lines, bool gainsStrength)
@@ -74,5 +78,7 @@ public sealed class R118_TooltipsCompareWithWhatIsWornTests
         Assert.Null(Compare([Say("7Strength", 0), Say("0.85AttackSpeed")], gainsStrength: false));
         Assert.NotNull(Compare([Say("+8Strength"), Say("-0.75AttackSpeed")], gainsStrength: true));
         Assert.NotNull(Compare([Say("7Strength"), Say("0.85AttackSpeed")], gainsStrength: true));
+        Assert.False(ClaimsAComparison([Say("Comparedwithmainhand:"), Say("nothingworn")]));
+        Assert.True(ClaimsAComparison([Say("Comparedwithmainhand:SurveyLantern")]));
     }
 }
