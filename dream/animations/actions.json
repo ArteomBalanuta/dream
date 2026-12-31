@@ -1,0 +1,74 @@
+{
+  "schema": "dream.actions/1",
+  "kinds": {
+    "unarmed": {"carry": "one-hand", "swings": ["attack-unarmed-1", "attack-unarmed-2"]},
+    "dagger": {"carry": "one-hand", "hold": "hold-dagger", "swings": ["attack-dagger-1", "attack-dagger-2"]},
+    "one-hand-blade": {"carry": "one-hand", "hold": "hold-one-hand", "swings": ["attack-one-hand-blade-1", "attack-one-hand-blade-2"]},
+    "one-hand-heavy": {"carry": "one-hand", "hold": "hold-one-hand", "swings": ["attack-one-hand-heavy-1", "attack-one-hand-heavy-2"]},
+    "two-hand-blade": {
+      "carry": "two-hand",
+      "hold": "hold-two-hand",
+      "holdFull": "hold-two-hand-shoulder",
+      "swings": ["attack-two-hand-blade-1", "attack-two-hand-blade-2"]
+    },
+    "two-hand-heavy": {
+      "carry": "two-hand",
+      "hold": "hold-two-hand",
+      "holdFull": "hold-two-hand-shoulder",
+      "swings": ["attack-two-hand-heavy-1", "attack-two-hand-heavy-2"]
+    },
+    "spear": {"carry": "two-hand", "hold": "hold-spear", "holdFull": "hold-spear-one", "swings": ["attack-spear-1", "attack-spear-2"]},
+    "staff": {"carry": "staff", "hold": "hold-staff", "holdFull": "hold-staff-one", "swings": ["attack-staff-1", "attack-staff-2"]},
+    "bow": {"carry": "bow", "hold": "hold-bow", "holdFull": "hold-bow-one", "hand": "left", "swings": ["attack-bow"]},
+    "shield": {"carry": "one-hand", "hold": "hold-shield", "swings": []},
+    "light": {
+      "carry": "one-hand",
+      "hold": "hold-light",
+      "holdHanging": "hold-lantern",
+      "swings": ["attack-one-hand-heavy-1", "attack-one-hand-heavy-2"]
+    }
+  },
+  "skills": {
+    "skill.bolt": {
+      "one-hand": "cast-bolt",
+      "full": "cast-bolt-full",
+      "two-hand": "cast-bolt-two-hand",
+      "staff": "cast-bolt-staff",
+      "bow": "cast-bolt-right",
+      "aim": true
+    },
+    "skill.mend": {
+      "one-hand": "cast-mend",
+      "full": "cast-mend-full",
+      "two-hand": "cast-mend-two-hand",
+      "staff": "cast-mend-two-hand",
+      "bow": "cast-mend-right"
+    },
+    "skill.cleave": {"any": "cleave", "guard": true}
+  },
+  "items": {
+    "held.weapon.dagger": "dagger",
+    "held.weapon.sword": "one-hand-blade",
+    "held.weapon.short-sword": "one-hand-blade",
+    "held.weapon.iron-blade": "one-hand-blade",
+    "held.tool.blade": "one-hand-blade",
+    "held.weapon.hand-axe": "one-hand-heavy",
+    "held.weapon.mace": "one-hand-heavy",
+    "held.tool.builder": "one-hand-heavy",
+    "held.weapon.greatsword": "two-hand-blade",
+    "held.weapon.axe": "two-hand-heavy",
+    "held.weapon.hammer": "two-hand-heavy",
+    "held.tool.maul": "two-hand-heavy",
+    "held.weapon.spear": "spear",
+    "held.weapon.staff": "staff",
+    "held.weapon.bone-staff": "staff",
+    "held.weapon.bow": "bow",
+    "held.weapon.short-bow": "bow",
+    "held.shield.buckler": "shield",
+    "held.shield.kite": "shield",
+    "held.shield.tower": "shield",
+    "held.tool.torch": "light",
+    "held.tool.lantern": "light",
+    "held.gear.ward-lantern": "light"
+  }
+}

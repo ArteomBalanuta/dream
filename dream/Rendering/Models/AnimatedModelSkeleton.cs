@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using SharpGLTF.Schema2;
 
 namespace Dream.Rendering.Models;
+using Animation = SharpGLTF.Schema2.Animation;
 
 // The shared, read-only half of an animated model: the node hierarchy, the bind (rest) pose, the
 // clips, the skin joints and the keyframe tracks of every clip. It never changes after it is

@@ -1,0 +1,159 @@
+{
+  "schema": "dream.equipment/1",
+  "maxBytes": 16000,
+  "slotOfPrefix": {
+    "worn.head": "Head",
+    "worn.body": "Body",
+    "worn.hands": "Hands",
+    "worn.legs": "Legs",
+    "worn.feet": "Feet",
+    "worn.back": "Back",
+    "worn.companion": "Companion",
+    "held.weapon": "MainHand",
+    "held.shield": "OffHand",
+    "held.tool": "MainHand",
+    "held.gear": "MainHand"
+  },
+  "fields": {
+    "schema": {
+      "type": "string",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "value": "dream.equipment/1"
+    },
+    "id": {
+      "type": "string",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "maxLength": 64,
+      "equalsFileName": true,
+      "pattern": "^(worn\\.(head|body|hands|legs|feet|back|companion)|held\\.(weapon|shield|tool|gear))\\.[a-z0-9-]+$"
+    },
+    "slot": {
+      "type": "enum",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "values": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]
+    },
+    "set": {
+      "type": "enum",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "values": ["leather", "iron", "plate", "sorcerer"],
+      "nullable": true
+    },
+    "tier": {
+      "type": "enum",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "values": ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
+    },
+    "design": {
+      "type": "string",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model.bytes": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "bySlot": {
+        "MainHand": [0, 500000],
+        "OffHand": [0, 500000],
+        "Head": [0, 500000],
+        "Body": [0, 800000],
+        "Hands": [0, 500000],
+        "Feet": [0, 500000],
+        "Legs": [0, 500000],
+        "Back": [0, 500000],
+        "Companion": [0, 500000]
+      }
+    },
+    "model.triangles": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "bySlot": {
+        "MainHand": [300, 1500],
+        "OffHand": [300, 1200],
+        "Head": [300, 2000],
+        "Body": [300, 4500],
+        "Hands": [300, 2400],
+        "Feet": [300, 1900],
+        "Legs": [300, 2200],
+        "Back": [300, 1800],
+        "Companion": [300, 600]
+      }
+    },
+    "model.vertices": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [0, 40000]
+    },
+    "model.plates": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [2, 24],
+      "bySlot": {"Companion": [2, 6]},
+      "rangeFor": "worn"
+    },
+    "model.draws": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [1, 2]
+    },
+    "model.texturePixels": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "bySlot": {
+        "MainHand": [128, 256],
+        "OffHand": [128, 256],
+        "Head": [128, 256],
+        "Body": [128, 512],
+        "Hands": [128, 256],
+        "Feet": [128, 256],
+        "Legs": [128, 256],
+        "Back": [128, 256],
+        "Companion": [128, 128]
+      }
+    },
+    "model.min": {"type": "vec3", "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]},
+    "model.max": {"type": "vec3", "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]},
+    "hides": {
+      "type": "strings",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "namesFrom": "human_rig.json regions",
+      "emptyFor": ["MainHand", "OffHand"]
+    },
+    "held.grip": {"type": "enum", "for": ["MainHand", "OffHand"], "values": ["Hand", "Shield", "Hanging"]},
+    "held.kind": {"type": "string", "for": ["MainHand", "OffHand"], "namesFrom": "actions.json kinds"},
+    "held.ranged": {"type": "boolean", "for": ["MainHand", "OffHand"]},
+    "held.lengthMetres": {"type": "number", "for": ["MainHand", "OffHand"], "range": [0, 2.5], "matches": "HeldItemScale", "tolerance": 0.02},
+    "held.socket": {"type": "enum", "for": ["MainHand", "OffHand"], "values": ["grip", "shield"]},
+    "held.gripRadius": {"type": "number", "for": ["MainHand", "OffHand"], "range": [0.022, 0.03]},
+    "held.secondHand": {"type": "vec3", "for": ["MainHand", "OffHand"], "nullable": true},
+    "held.flame": {"type": "vec3", "for": ["MainHand", "OffHand"], "nullable": true},
+    "drop.bytes": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [0, 90000]
+    },
+    "drop.triangles": {
+      "type": "integer",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [0, 1200]
+    },
+    "drop.radius": {
+      "type": "number",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [0, 0.7]
+    },
+    "drop.height": {
+      "type": "number",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "range": [0, 0.45]
+    },
+    "drop.from": {
+      "type": "string",
+      "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"],
+      "equals": "design"
+    },
+    "icon.yaw": {"type": "number", "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]},
+    "icon.pitch": {"type": "number", "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]},
+    "icon.roll": {"type": "number", "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]},
+    "icon.omit": {"type": "strings", "for": ["MainHand", "OffHand", "Head", "Body", "Hands", "Feet", "Legs", "Back", "Companion"]}
+  }
+}

@@ -1,7 +1,11 @@
 using Dream.Application;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Animation;
+using Dream.Rendering.Contracts;
+using Dream.Rendering.Equipment;
 using Dream.Rendering.Hud;
+using Dream.Rendering.Outfit;
 using Dream.Rendering.ViewModels;
 using Dream.Rendering.World;
 
@@ -16,6 +20,7 @@ public partial class Render : IDisposable
     private readonly StaticTerrainTileArray _terrainTiles = new();
     private readonly List<WorldActorLabelState> _worldActorLabels = new();
     private readonly ActorHealthLabelCache _actorHealthLabels = new();
+    private readonly HashSet<string> _figureProblems = new(StringComparer.Ordinal);
 
     private int _vertexArrayObject;
     private int _vertexBufferObject;
@@ -87,6 +92,7 @@ public partial class Render : IDisposable
     private readonly DebugRenderer _debugRenderer;
     private readonly HudRenderer _hudRenderer;
     private readonly ViewModelRenderer _viewModelRenderer;
+    private readonly FigureRenderer _figureRenderer;
     private bool _disposed;
     private float _isometricDistance = IsometricView.Distance;
     private bool _projectionIsometric;
@@ -159,6 +165,13 @@ public partial class Render : IDisposable
     public LocalPlayerRenderer LocalPlayers => _localPlayerRenderer;
 
     public RemotePlayerRenderer RemotePlayers => _remotePlayerRenderer;
+
+    // Poses every human actor and the enemies; the play scene advances it once a frame.
+    public ActorMotionSystem ActorMotion { get; } = new();
+
+    // Where the drawn actors' flames and bounds are. The new figure's renderer answers for both figures
+    // until the old one has facts of its own.
+    public IActorDrawFacts ActorFacts => _figureRenderer;
 
     public Vector2i ViewportSize => GetSafeViewportSize(_currentSize);
 

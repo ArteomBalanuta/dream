@@ -333,6 +333,8 @@ public partial class PlayScene
                     _localSkillSwingSerial++;
                 }
 
+                OnLocalSkill(used.Key, _runtime.Player.Camera.HorizontalForward);
+
                 // The effect is aimed with the camera; the server resolves the cast on its own ray.
                 ClientSkillCastPublisher.Publish(
                     _events,
