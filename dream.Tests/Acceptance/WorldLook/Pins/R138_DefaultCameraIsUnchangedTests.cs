@@ -41,10 +41,13 @@ public sealed class R138_DefaultCameraIsUnchangedTests
             stage.BeforeTick = () => kick.Set(new Vector2(ScreenKick.MaxShift, -ScreenKick.MaxShift));
             stage.Dev("spawn wolf 1 1.2");
             List<string> faults = [];
+            // A kick dies out, so it is looked for in every measured frame and not only after the last.
+            bool kicked = false;
             for (int frame = 0; frame < 600 && (frame < 120 || hits == 0); frame++)
             {
                 stage.Step();
                 Thread.Sleep(1);
+                kicked |= kick.Shift != Vector2.Zero;
                 if (Now() is { } fault)
                 {
                     faults.Add($"frame {frame}: {fault}");
@@ -52,7 +55,7 @@ public sealed class R138_DefaultCameraIsUnchangedTests
             }
 
             Assert.True(hits > 0, "R138: looked for a hit on the screen while the camera was measured, saw none");
-            Assert.True(kick.Shift != Vector2.Zero, "R138: looked for a kick while the camera was measured, the shift was zero");
+            Assert.True(kicked, "R138: looked for a kick while the camera was measured, the shift was zero");
             Assert.True(faults.Count == 0, $"R138: looked for the camera of the base during a kick, {faults.Count} frames differ, first {faults.FirstOrDefault()}");
         });
     }
