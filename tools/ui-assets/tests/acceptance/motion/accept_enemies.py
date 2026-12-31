@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from contracts import artkit, clip_player  # noqa: E402
 
-REQUIREMENTS = ("R172", "R173", "R174", "R177")
+REQUIREMENTS = ("R172", "R173", "R174", "R175", "R177")
 
 ROOT = Path(__file__).resolve().parents[5]
 FORMAT = json.loads((ROOT / "tools/ui-assets/contracts/clip_format.json").read_text(encoding="utf-8"))["enemies"]
@@ -193,6 +193,27 @@ def r174_a_hit_moves_the_body_standing_and_running_and_is_no_death():
     assert not refused, "\n".join(refused)
 
 
+def r175_the_blow_of_the_attack_arrives_at_the_strike_of_the_contract():
+    refused = []
+    for name, clips in NAMES.items():
+        model, strike = model_of(name), FORMAT[name]["strike"]
+        length = seconds_of(model, clips["attack"])
+        times = strike + np.arange(-int(strike / measure.FRAME), int((length - strike) / measure.FRAME) + 1) \
+            * measure.FRAME
+        scale = measure.scale_of(model, FORMAT[name]["size"])
+        part = measure.weighted_to(model, clips["striking"])
+        points = measure.skin(model, poses(name, clips["attack"], times), part) * scale
+        drawn, farthest, near = measure.blow(points[..., 2].max(axis=1), times, strike)
+        print(f"  blow {name}: drawn back to {drawn:.3f}, farthest {farthest:.3f}, at the strike {near:.3f}")
+        if farthest - drawn < 2 * measure.PIXEL:
+            refused.append(f"{name}: {clips['striking']} goes only {farthest - drawn:.3f} forward after being drawn back")
+        if farthest - near > measure.PIXEL:
+            refused.append(f"{name}: at {strike} s, a frame either way, {clips['striking']} reaches {near:.3f}; the blow "
+                           f"goes on to {farthest:.3f}, limit {measure.PIXEL} less")
+    assert not refused, "\n".join(refused)
+
+
 run(r172_r177_no_joint_turns_more_than_12_degrees_because_of_a_change_of_clip,
     r173_r177_the_feet_follow_the_ground_and_slide_at_most_half_as_much,
-    r174_a_hit_moves_the_body_standing_and_running_and_is_no_death)
+    r174_a_hit_moves_the_body_standing_and_running_and_is_no_death,
+    r175_the_blow_of_the_attack_arrives_at_the_strike_of_the_contract)
