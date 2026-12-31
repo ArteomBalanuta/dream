@@ -37,6 +37,7 @@ class GltfPrimitive:
     material: int
     tangents: np.ndarray | None = None  # optional (V,4) float32
     node: int | None = None  # rigid case: node that owns this mesh; None = extra root node
+    extras: dict | None = None
 
 
 @dataclass
@@ -44,6 +45,7 @@ class GltfAnimation:
     name: str
     rotations: dict = field(default_factory=dict)  # node -> (times (K,), quats (K,4))
     translations: dict = field(default_factory=dict)  # node -> (times (K,), vec3 (K,3))
+    extras: dict | None = None
 
 
 class _Buffer:
@@ -96,7 +98,12 @@ def _pad(b: bytes, pad: bytes) -> bytes:
     return b + pad * (-len(b) % 4)
 
 
-def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, materials) -> bytes:
+def build_glb(nodes, primitives, skin_joints, inverse_bind, animations, materials, *, extras=None, mesh_name=None,
+              small_ints=False, shared_times=False) -> bytes:
+    if (extras is not None or mesh_name is not None or small_ints or shared_times
+            or any(p.extras for p in primitives) or any(a.extras for a in animations)
+            or any({"surface_png", "occlusion", "emissive_png"} & set(m) for m in materials)):
+        raise NotImplementedError("artkit: build_glb options")
     skinned = skin_joints is not None and len(skin_joints) > 0
     if skinned:
         if len(skin_joints) > MAX_JOINTS:
