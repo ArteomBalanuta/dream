@@ -3,13 +3,14 @@ using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
+using Dream.Simulation.SkillContracts;
 using OpenTK.Mathematics;
 
 namespace Dream.Simulation.Runtime;
 
 // Timed MeleeArc swings. An accepted cast spends its mana and cooldown at once, but the arc deals its
-// damage only inside the active window of MeleeArcSwing: ticks [cast + WindupTicks, cast + WindupTicks +
-// ActiveTicks). Each tick of the window sweeps the whole cone from where the caster stands then, in the
+// damage only inside the strike window of its skill's marks: ticks [cast + StrikeBegin, cast + StrikeEnd).
+// Each tick of the window sweeps the whole cone from where the caster stands then, in the
 // direction fixed at the cast, and a per-cast hit set gives every target at most one hit. Pending swings
 // are runtime state only: never persisted, and lost with the runtime.
 public sealed partial class WorldSessionRuntime
@@ -75,8 +76,10 @@ public sealed partial class WorldSessionRuntime
         for (int read = 0; read < _pendingMeleeSwings.Count; read++)
         {
             PendingMeleeSwing swing = _pendingMeleeSwings[read];
-            ulong windowStart = swing.CastTick + MeleeArcSwing.WindupTicks;
-            ulong windowEnd = windowStart + MeleeArcSwing.ActiveTicks;
+            // Content refuses a MeleeArc without both marks.
+            SkillTiming timing = swing.Skill.Timing;
+            ulong windowStart = swing.CastTick + (ulong)timing.TickOf(SkillMarkKind.StrikeBegin);
+            ulong windowEnd = swing.CastTick + (ulong)timing.TickOf(SkillMarkKind.StrikeEnd);
             bool keep = tick < windowEnd;
             if (keep && tick >= windowStart && !SweepMeleeSwing(swing, tick))
             {
