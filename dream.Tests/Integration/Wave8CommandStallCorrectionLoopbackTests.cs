@@ -55,6 +55,9 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
     private const int WalkTicksBeforeStall = 32;
     private const int StallTicks = SimulationClock.AuthoritativeTicksPerSecond;
     private const int TicksAfterStall = 96;
+    internal const int MaxMeasuredRuns = 5;
+    private const int RepeatWindowTicks = 16;
+    private const int StallIdleToleranceTicks = 8;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(40);
 
     // The mechanism behind the fix: the stall still overflows the outbound queue and the wire still
@@ -64,13 +67,22 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
     [Fact]
     public async Task SendStall_OneSecond_ClientIdlesPastTheRepeatWindow_AndTheServerSkipsEveryStarvedTick()
     {
-        StallReport report = await RunAsync(Scenario.SendStall, "w8-send-a");
-        output.WriteLine(report.Describe("1 s send stall"));
+        StallReport report = (await MeasureInRealTimeAsync(
+            output,
+            async () => [await RunAsync(Scenario.SendStall, "w8-send-a")]))[0];
 
         Assert.True(report.MergedCommands > 0, "The stall never overflowed the outbound queue.");
         Assert.True(report.LargestSequenceJump > 16, $"largest wire sequence jump {report.LargestSequenceJump}");
-        // 64 stall ticks minus the 16-tick repeat window, give or take the send loop's timing.
-        Assert.InRange(report.SendStallIdleTicks, 40L, 56L);
+        // The stall's real length (64 ticks, more when one frame catches up several) minus the
+        // 16-tick repeat window, give or take the send loop's timing. The whole run is held to the
+        // same range, so a client that goes on idling after the stall is caught too.
+        long expected = report.StallLengthTicks - RepeatWindowTicks;
+        Assert.True(
+            Math.Abs(report.StallIdleTicks - expected) <= StallIdleToleranceTicks,
+            report.Describe($"idle ticks in the stall, expected {expected} +/- {StallIdleToleranceTicks}"));
+        Assert.True(
+            Math.Abs(report.SendStallIdleTicks - expected) <= StallIdleToleranceTicks,
+            report.Describe($"idle ticks of the whole run, expected {expected} +/- {StallIdleToleranceTicks}"));
         Assert.True(report.MaxCorrectionAfter < 0.5f, report.Describe("send"));
         Assert.Equal(0, report.SnapsAfter);
     }
@@ -116,10 +128,11 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
     [Fact]
     public async Task SteadyPlayOver200MsDelay_NeverTriggersTheIdleMirror()
     {
-        StallReport report = await RunAsync(Scenario.Steady200Ms, "w8-rtt200");
-        output.WriteLine(report.Describe("steady 200 ms uplink delay"));
+        StallReport report = (await MeasureInRealTimeAsync(
+            output,
+            async () => [await RunAsync(Scenario.Steady200Ms, "w8-rtt200")]))[0];
 
-        Assert.Equal(0L, report.SendStallIdleTicks);
+        Assert.True(report.SendStallIdleTicks == 0, report.Describe("steady play idled the client"));
         Assert.Equal(0, report.SnapsAfter);
         Assert.True(report.MaxCorrectionAfter < ClientPredictionReconciler.DefaultSnapDistance, report.Describe("steady"));
     }
@@ -144,6 +157,36 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
         Hitchy,
         NetworkStall,
         Steady200Ms
+    }
+
+    // A client or server that drops ticks has fallen behind real time, and the ack lag then rightly
+    // idles the client: what such a run shows says nothing about the game, so it is measured again.
+    // Ticks dropped while the join is applied do not count, as every run drops some there. Only the
+    // measurement is repeated: a run that kept real time is final, whatever the caller asserts on it.
+    internal static async Task<StallReport[]> MeasureInRealTimeAsync(ITestOutputHelper output, Func<Task<StallReport[]>> run)
+    {
+        List<string> invalid = [];
+        for (int attempt = 1; attempt <= MaxMeasuredRuns; attempt++)
+        {
+            StallReport[] reports = await run();
+            for (int i = 0; i < reports.Length; i++)
+            {
+                output.WriteLine(reports[i].Describe($"try {attempt}, run {i + 1} of {reports.Length}"));
+            }
+
+            if (reports.All(report => report.KeptRealTime))
+            {
+                return reports;
+            }
+
+            invalid.AddRange(reports.Select(report => report.Describe(
+                $"try {attempt} (client dropped {report.ClientDroppedInWindow} ticks, server {report.ServerDroppedInWindow})")));
+        }
+
+        Assert.Fail(
+            $"No run kept real time in {MaxMeasuredRuns} tries, so the PC was too busy to measure this. It says nothing about the game.\n" +
+            string.Join('\n', invalid));
+        return [];
     }
 
     internal async Task<StallReport> RunAsync(Scenario scenario, string sessionId, int? snapshotIntervalTicks = null)
@@ -182,6 +225,12 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
             bool stalled = false;
             bool stallDone = false;
             double nextHitchSeconds = 0d;
+            int frames = 0;
+            long clientDroppedAtWindowStart = 0;
+            long serverDroppedAtWindowStart = 0;
+            long idleTicksAtStallStart = 0;
+            long stallIdleTicks = 0;
+            long stallLengthTicks = 0;
             while (clock.Elapsed < Timeout)
             {
                 double now = clock.Elapsed.TotalSeconds;
@@ -196,6 +245,7 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
                     {
                         stalled = true;
                         client.StallStartTick = client.Ticks.LastTick;
+                        idleTicksAtStallStart = client.Ticks.SendStallIdleTicks;
                         client.ClientWalkStart = client.Position;
                         switch (scenario)
                         {
@@ -230,9 +280,19 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
                         transport.Connection!.Resume();
                         stallDone = true;
                         client.StallEndTick = client.Ticks.LastTick + 1;
+                        stallIdleTicks = client.Ticks.SendStallIdleTicks - idleTicksAtStallStart;
+                        stallLengthTicks = (long)(client.StallEndTick - client.StallStartTick) - 1;
                     }
 
                     client.Frame(elapsed);
+                    // The second frame applies the join and drops ticks doing so: the window in which
+                    // the run has to keep real time starts after it.
+                    if (++frames == 2)
+                    {
+                        clientDroppedAtWindowStart = client.Ticks.DroppedTicks;
+                        serverDroppedAtWindowStart = host.DroppedTicks;
+                    }
+
                     if (scenario == Scenario.FrameStall && stalled && !stallDone)
                     {
                         stallDone = true;
@@ -262,10 +322,38 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
             }
 
             Assert.True(stallDone, $"The scenario did not finish in {Timeout.TotalSeconds} s (self seen: {client.SelfSeen}).");
+            long serverDroppedInWindow = await ServerDroppedSinceAsync(host, serverDroppedAtWindowStart);
+            long clientDroppedInWindow = client.Ticks.DroppedTicks - clientDroppedAtWindowStart;
             transport.Connection!.Resume();
             await session.FlushOutboundAsync(TimeSpan.FromSeconds(5));
-            return client.CreateReport(transport.Connection.SentCommandSequences(), session.MergedCommandCount);
+            return client.CreateReport(transport.Connection.SentCommandSequences(), session.MergedCommandCount) with
+            {
+                StallIdleTicks = stallIdleTicks,
+                StallLengthTicks = stallLengthTicks,
+                ClientDroppedInWindow = clientDroppedInWindow,
+                ServerDroppedInWindow = serverDroppedInWindow
+            };
         }
+    }
+
+    // A server that is frozen now counts what it missed only at its next tick, so that tick is waited
+    // for. One that does not come within the limit has missed all of it.
+    private static async Task<long> ServerDroppedSinceAsync(DedicatedServerHost host, long droppedAtStart)
+    {
+        TimeSpan limit = TimeSpan.FromSeconds(5);
+        ulong tick = host.Runtime!.CurrentServerTick;
+        Stopwatch waited = Stopwatch.StartNew();
+        while (host.Runtime!.CurrentServerTick == tick)
+        {
+            if (waited.Elapsed >= limit)
+            {
+                return host.DroppedTicks - droppedAtStart + (long)(limit.TotalSeconds * SimulationClock.AuthoritativeTicksPerSecond);
+            }
+
+            await Task.Delay(1);
+        }
+
+        return host.DroppedTicks - droppedAtStart;
     }
 
     // The probe walks a fresh runtime's first remote session, which always takes the primary seat at
@@ -340,15 +428,25 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
         float MeanCorrectionAfter = 0f,
         int CorrectionSamples = 0,
         // The client player's height at the end: the walk must stay on the floor (W9-5).
-        float ClientEndHeight = float.NaN)
+        float ClientEndHeight = float.NaN,
+        // The stall's own idle ticks and length: from Stall or Hold to Resume.
+        long StallIdleTicks = 0,
+        long StallLengthTicks = 0,
+        // Ticks each side dropped after the join hitch: it could not keep real time.
+        long ClientDroppedInWindow = 0,
+        long ServerDroppedInWindow = 0)
     {
+        public bool KeptRealTime => ClientDroppedInWindow == 0 && ServerDroppedInWindow == 0;
+
         public string Describe(string label) =>
             $"{label}: max correction after {MaxCorrectionAfter:F3} m (largest smooth {MaxSmoothAfter:F3} m, snaps {SnapsAfter}, " +
             $"mean {MeanCorrectionAfter:F4} m over {CorrectionSamples} acks); " +
             $"send-stall idle ticks {SendStallIdleTicks} (ack-lag only {AckStallIdleTicks}), max unsent during stall {MaxPendingDuringStall}; stall start tick {StallStartTick}, max correction at ack {MaxCorrectionAck} (client tick {MaxCorrectionTick}); " +
             $"stall end tick {StallEndTick}, last ack {LastAcknowledged}, dropped ticks {DroppedTicks}, merged commands {MergedCommands}, " +
             $"largest sequence jump {LargestSequenceJump}, commands sent {CommandsSent}, server walked {ServerWalked:F2} m since stall start, " +
-            $"client walked {ClientWalked:F2} m since stall start, client height at end {ClientEndHeight:F2} m";
+            $"client walked {ClientWalked:F2} m since stall start, client height at end {ClientEndHeight:F2} m, " +
+            $"idle ticks in the stall {StallIdleTicks} of {StallLengthTicks}, " +
+            $"dropped after the join: client {ClientDroppedInWindow}, server {ServerDroppedInWindow}";
     }
 
     private sealed class HeadlessClient : IDisposable
@@ -681,8 +779,9 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
 // Wave 11 fix loop 1: the 32 Hz vs 64 Hz comparison runs a real-time integrated server twice and
 // asserts that steady play never idles the client. In the parallel pool a starved server tick
 // legitimately trips the ack-lag heuristic (SendStallIdleTicks > 0) and inflates the total
-// correction, so this one test runs alone (TimingSensitive). It is its own class because a named
-// collection cannot hold a SplitClasses class, and serialising all of
+// correction (a run that dropped ticks for it is measured again), so this one test runs alone
+// (TimingSensitive). It is its own class because a named collection cannot hold a SplitClasses class,
+// and serialising all of
 // Wave8CommandStallCorrectionLoopbackTests would add its ~77 s of real-time scenarios to the
 // serial phase; this test is ~19 s.
 //
@@ -700,15 +799,13 @@ public class Wave8SnapshotRateCorrectionLoopbackTests(ITestOutputHelper output)
     public async Task SteadyPlay_At32HzSnapshots_CorrectsLikeAt64Hz()
     {
         Wave8CommandStallCorrectionLoopbackTests harness = new(output);
-        Task<Wave8CommandStallCorrectionLoopbackTests.StallReport> perTickRun =
-            harness.RunAsync(Wave8CommandStallCorrectionLoopbackTests.Scenario.Steady200Ms, "w8-rate", snapshotIntervalTicks: 1);
-        Task<Wave8CommandStallCorrectionLoopbackTests.StallReport> everyOtherRun =
-            harness.RunAsync(Wave8CommandStallCorrectionLoopbackTests.Scenario.Steady200Ms, "w8-rate", snapshotIntervalTicks: 2);
-        await Task.WhenAll(perTickRun, everyOtherRun);
-        Wave8CommandStallCorrectionLoopbackTests.StallReport perTick = await perTickRun;
-        Wave8CommandStallCorrectionLoopbackTests.StallReport everyOther = await everyOtherRun;
-        output.WriteLine(perTick.Describe("64 Hz snapshots"));
-        output.WriteLine(everyOther.Describe("32 Hz snapshots"));
+        Wave8CommandStallCorrectionLoopbackTests.StallReport[] pair = await Wave8CommandStallCorrectionLoopbackTests.MeasureInRealTimeAsync(
+            output,
+            () => Task.WhenAll(
+                harness.RunAsync(Wave8CommandStallCorrectionLoopbackTests.Scenario.Steady200Ms, "w8-rate", snapshotIntervalTicks: 1),
+                harness.RunAsync(Wave8CommandStallCorrectionLoopbackTests.Scenario.Steady200Ms, "w8-rate", snapshotIntervalTicks: 2)));
+        Wave8CommandStallCorrectionLoopbackTests.StallReport perTick = pair[0];
+        Wave8CommandStallCorrectionLoopbackTests.StallReport everyOther = pair[1];
 
         foreach (Wave8CommandStallCorrectionLoopbackTests.StallReport report in new[] { perTick, everyOther })
         {
