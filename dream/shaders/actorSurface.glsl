@@ -9,9 +9,15 @@ vec3 dreamActorAlbedo(vec3 base, float trim)
     return min(base * mix(uItemTintPrimary, uItemTintAccent, trim), vec3(0.42));
 }
 
+// The direct light of a marked asset: sun with shadow and clouds, moon and point lights, scaled for actors.
+vec3 dreamActorDirect(vec3 n)
+{
+    return (dreamDirectShaded(n, fragPos) + dreamPointLights(n, fragPos)) * ActorDirectScale;
+}
+
 // The lit colour before exposure. a: albedo after tint and flash; maps: r occlusion, g roughness,
-// b metal; direct: sun with shadow and clouds, moon and point lights, scaled for actors; mapV: the
-// shadow map's visibility, which belongs to the dominant light.
+// b metal; direct: dreamActorDirect; mapV: the shadow map's visibility, which belongs to the dominant
+// light.
 vec3 dreamActorSurface(vec3 a, vec3 n, vec3 v, vec4 maps, vec3 direct, float mapV)
 {
     float o = maps.r;

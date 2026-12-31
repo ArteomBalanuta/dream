@@ -390,7 +390,7 @@ void main()
     if (uActorMaterial.x > 0.0) {
         vec4 maps = texture(uSurfaceMap, texCoord0);
         vec3 albedo = dreamActorAlbedo(unflashed, maps.a) * max(vec3(1.0) + uActorTintOffset, vec3(0.0));
-        vec3 direct = (dreamDirectShaded(n, fragPos) + dreamPointLights(n, fragPos)) * ActorDirectScale;
+        vec3 direct = dreamActorDirect(n);
         lit = dreamActorSurface(albedo, n, normalize(uEquipEye - fragPos), maps, direct, mapV);
     }
 
