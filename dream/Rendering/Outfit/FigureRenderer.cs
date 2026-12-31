@@ -21,6 +21,17 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     {
     }
 
+    internal FigureRenderer(IEquipmentCatalog catalog, IActorPoseSource poses, Action<string> logOnce, IActorMeshes meshes)
+    {
+    }
+
+    // False records nothing to cast from.
+    internal bool RecordsShadows { get; set; } = ShadowSettings.Enabled;
+
+    public void Preload()
+    {
+    }
+
     // Once, before the first Draw of a frame.
     public void BeginFrame()
     {
