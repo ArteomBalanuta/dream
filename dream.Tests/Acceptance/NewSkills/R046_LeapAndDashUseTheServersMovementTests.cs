@@ -16,7 +16,7 @@ public class R046_LeapAndDashUseTheServersMovementTests
     [NewSkillsAcceptanceFact("R046")]
     public void LeapAndDashMoveTheServersBodyInStepsAndTheClientAgrees()
     {
-        Vector3[] walked = [.. Enumerable.Range(0, 13).Select(i => new Vector3(0f, 0f, i * 0.5f))];
+        Vector3[] walked = [.. Enumerable.Range(0, 25).Select(i => new Vector3(0f, 0f, i * 0.25f))];
         Assert.True(InSteps(walked, 6f, 40), "R046: the measure refuses a way made in steps");
         Assert.False(InSteps([Vector3.Zero, new Vector3(0f, 0f, 6f)], 6f, 40), "R046: the measure accepts a single jump");
 
