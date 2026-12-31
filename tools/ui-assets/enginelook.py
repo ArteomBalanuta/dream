@@ -483,6 +483,37 @@ def m3_measure(surfaces, azimuths=M3_AZIMUTHS, height_px: int = 256, **kw) -> di
     return dict(spread=per[worst]["spread"], worst_azimuth=worst, per_azimuth=per)
 
 
+# --------------------------------------------------------------------------- marked actor assets (contracts.actor_look)
+
+
+def lights() -> dict:
+    raise NotImplementedError("lights")
+
+
+def material(kind: str):
+    raise NotImplementedError("material")
+
+
+def tint(tier: str | None):
+    raise NotImplementedError("tint")
+
+
+def tinted(albedo, trim, tint) -> np.ndarray:
+    raise NotImplementedError("tinted")
+
+
+def shade(surface, view, light, *, tint=None, flash: float = 0.0, rim=(0, 0, 0), sun_visibility=1.0):
+    raise NotImplementedError("shade")
+
+
+def ground(light, albedo=(0.20, 0.19, 0.15)) -> tuple:
+    raise NotImplementedError("ground")
+
+
+def material_report(surface, rgb, *, ground, edge) -> dict:
+    raise NotImplementedError("material_report")
+
+
 # --------------------------------------------------------------------------- the contract check
 
 # Every line the header restates, with the shader it must appear in. Each is checked three ways by

@@ -62,6 +62,9 @@ public sealed class AnimatedModelData
 
     public ModelRoot Model { get; }
 
+    // True for a marked actor asset: the file carries the marker in asset.extras.
+    public bool IsActorAsset { get; }
+
     // Indexed by Material.LogicalIndex.
     public IReadOnlyList<AnimatedModelMaterialData> Materials { get; }
 
@@ -375,6 +378,9 @@ public sealed class AnimatedModelMaterialData
     public AlphaMode AlphaMode;
     public DecodedTexture? BaseColorTexture;
     public DecodedTexture? EmissiveTexture;
+
+    // A marked actor asset's surface map: r occlusion, g roughness, b metal, a trim.
+    public DecodedTexture? SurfaceTexture;
 }
 
 public readonly record struct AnimatedModelSkinJoint(int NodeIndex, Matrix4 InverseBindMatrix);

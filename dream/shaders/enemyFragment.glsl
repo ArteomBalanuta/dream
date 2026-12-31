@@ -60,6 +60,14 @@ uniform vec4 uEquipSurface;
 // the specular half vector needs its own uniform; the equipment renderers set it once per pass.
 uniform vec3 uEquipEye;
 
+// ---- Marked actor assets (actorSurface.glsl). x > 0: on; yzw 0. ActorMesh and AnimatedModel write these
+// for each draw, and zero is every other draw: the whole branch in main() is then skipped. ----
+uniform vec4 uActorMaterial;
+uniform vec3 uItemTintPrimary;
+uniform vec3 uItemTintAccent;
+// Unit 4, pinned at link time: r occlusion, g roughness, b metal, a trim.
+uniform sampler2D uSurfaceMap;
+
 #include "lighting.glsl"
 // The fire shadow atlas lookup: pointLights.glsl calls dreamFireVisibility, so this goes above it.
 #include "fireShadows.glsl"
@@ -77,6 +85,8 @@ uniform vec3 uEquipEye;
 // (ambient 0.2, scale 3.25) this is today's 0.65 ambient, 0.75 diffuse and 0.35 floor; at night the
 // scale drops so actors stay close to terrain brightness instead of looking self-lit.
 const float ActorDirectScale = 0.75;
+
+#include "actorSurface.glsl"
 
 // ---- Equipment surface helpers. Nothing below is reachable unless uEquipSurface.y > 0.0. ----
 

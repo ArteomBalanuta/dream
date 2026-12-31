@@ -13,6 +13,33 @@ namespace Dream.Tests.Rendering.Core;
 // values were never touched while the variant was bound.
 public class Wave9AlphaMaskUniformCoverageTests
 {
+    // A marked actor asset's switch and tint are reset on a program switch and written again for each primitive,
+    // so neither an earlier draw nor the actor pass can leave them on for a model without the marker.
+    [Theory]
+    [InlineData("private void BindProgram(")]
+    [InlineData("private void SetMaterialProperties(")]
+    public void The_Marked_Asset_Uniforms_Are_Written_By_The_Reset_And_By_Every_Primitive(string method)
+    {
+        string body = MethodBody(
+            File.ReadAllText(Path.Combine(RepoRoot(), "dream", "Rendering", "Models", "AnimatedModel.cs")), method);
+
+        Assert.Contains("\"uActorMaterial\"", body);
+        Assert.Contains("\"uItemTintPrimary\"", body);
+        Assert.Contains("\"uItemTintAccent\"", body);
+    }
+
+    // The surface map keeps its unit for the program's life, like the shadow maps, on the MASK variant too.
+    [Fact]
+    public void The_Surface_Map_Unit_Is_Pinned_Where_The_Shadow_Samplers_Are()
+    {
+        string render = File.ReadAllText(Path.Combine(RepoRoot(), "dream", "Rendering", "Core", "Render.Shaders.cs"));
+
+        Assert.Contains(
+            "shader.SetInt(AnimatedModel.SurfaceMapUniform, AnimatedModel.SurfaceMapTextureUnit);",
+            MethodBody(render, "private static void BindShadowSamplers("));
+        Assert.Contains("BindShadowSamplers(shader.AlphaMaskVariant);", render);
+    }
+
     [Theory]
     [InlineData("cubeFragment.glsl")]
     [InlineData("enemyFragment.glsl")]
