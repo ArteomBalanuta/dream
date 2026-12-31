@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 import _pictures_read as read
 from _accept import run
 
-REQUIREMENTS = ("R000", "R237", "R238", "R239", "R240", "R241", "R242", "R243")
+REQUIREMENTS = ("R000", "R237", "R238", "R239", "R240", "R241", "R242", "R243", "R246", "R038")
 
 # The 27 worn and 23 held ids of the game's catalogues (D-22).
 WORN = [f"worn.{slot}.{name}" for slot, names in (
@@ -279,6 +279,57 @@ def r243_enlarged_pictures():
     assert got >= 5 * read.height(shapes["real"]), "the enlarged picture is not larger than the real one"
 
 
+def r246_every_finished_item_set_and_clip_gives_its_picture():
+    """To look at: artifacts/pictures/acceptance/R246/. The test shows that the pictures can be made, not that a
+    slice delivered them: those lie in the git-ignored artifacts/."""
+    read.need_tool()
+    manifests = sorted((read.DREAM / "animations" / "equipment").glob("*.json"))
+    assert manifests, "no finished item: dream/animations/equipment/*.json is empty"
+    cases = [("item", path.stem) for path in manifests]
+    cases += [("set", name) for name in SETS]                   # without --allow-missing: every piece is finished
+    cases += [("clip", name) for name in read.shipped_clips()]
+
+    def draw(case):
+        command, name = case
+        moment = ["--phase", "0.5"] if command == "clip" else []
+        out = read.render([command, name, *moment, *ONE, "--size", "real", "--workers", "1"],
+                          out=read.KEPT / "R246" / f"{command}-{name}")
+        read.figure(read.load(read.pictures(out, "real")[0]))
+
+    read.in_parallel(draw, cases)
+
+
+def _halves(picture):
+    middle = picture.shape[1] // 2
+    return picture[:, :middle], picture[:, middle:]
+
+
+def r038_the_new_art_beside_the_old_is_a_large_step():
+    """To look at: artifacts/pictures/acceptance/R038/: left the art of 1fbfac0d, right the new one. The user is asked
+    whether the step is large, not a tuning of today's parts; a quarter of the outline moved by more than 2 px is
+    the least that can be, and says nothing about whether it is better."""
+    read.need_tool()
+    gait, fastest = read.a_gait(read.shipped_clips())
+
+    def draw(case):
+        name, what, extra = case
+        out = read.render(["compare", what, *extra, *ONE, "--size", "real", "--workers", "1"],
+                          out=read.KEPT / "R038" / name)
+        old, new = _halves(read.load(read.pictures(out, "real")[0]))
+        return read.figure(old), read.figure(new)
+
+    large = [("player", "player", []),
+             ("walk", "player", ["--clip", gait, "--at", "0.25"]),
+             ("run", "player", ["--clip", fastest, "--at", "0.25"]),
+             *((name, name, []) for name in SETS)]
+    shapes = read.in_parallel(lambda i: draw(large[i]), list(range(len(large))))
+    for i, (name, _, _) in enumerate(large):
+        off = read.outline_difference(*shapes[i])
+        assert off >= .25, f"{name}: only {off:.0%} of the outline is more than 2 px from the old one"
+    # each item has its pair too; how far one item differs is for the eye
+    read.in_parallel(lambda item: draw((item, item, [])), [*WORN, *HELD])
+
+
 run(r000_the_figure_is_found_beside_its_label,
     r000_a_change_of_the_figure_is_seen_and_of_the_label_is_not,
     r000_an_outline_differs_by_shape_and_not_by_colour_or_place,
@@ -290,4 +341,6 @@ run(r000_the_figure_is_found_beside_its_label,
     r240_any_clip_is_drawn_at_any_moment,
     r241_the_camera_is_the_games,
     r242_pictures_at_the_real_size,
-    r243_enlarged_pictures)
+    r243_enlarged_pictures,
+    r246_every_finished_item_set_and_clip_gives_its_picture,
+    r038_the_new_art_beside_the_old_is_a_large_step)
