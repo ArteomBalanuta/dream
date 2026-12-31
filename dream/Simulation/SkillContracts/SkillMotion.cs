@@ -14,7 +14,17 @@ public readonly record struct SkillMotionSpec(
     public const float MaxMetresPerTick = 0.45f;
 
     // finite; Leap and Dash: 0 <= MoveStart < Settle <= MoveEnd - 3, MoveEnd <= HoldUntil, speed in bounds
-    public bool IsValid => throw new NotImplementedException();
+    public bool IsValid => float.IsFinite(Distance) && Kind switch
+    {
+        SkillMotionKind.Free or SkillMotionKind.Stand =>
+            HoldUntilTick >= 0 && MoveStartTick == 0 && SettleTick == 0 && MoveEndTick == 0 && Distance == 0f,
+        // In long: the ticks come from content, and MoveEndTick - 3 wraps at int.MinValue.
+        SkillMotionKind.Leap or SkillMotionKind.Dash =>
+            MoveStartTick >= 0 && MoveStartTick < SettleTick && SettleTick <= (long)MoveEndTick - 3 &&
+            MoveEndTick <= HoldUntilTick && Distance > 0f &&
+            Distance / ((long)MoveEndTick - MoveStartTick) <= MaxMetresPerTick,
+        _ => false
+    };
 }
 
 // StartSequence: the movement command that is step 0. Aim: any finite vector, only its horizontal part counts; zero keeps the facing.
@@ -79,8 +89,27 @@ public readonly record struct SkillFigure(int ActorId, Vector3 Feet, bool Square
 // Grows on demand, then allocates nothing.
 public sealed class SkillFigureSet
 {
-    public int Count => throw new NotImplementedException();
-    public void Clear() => throw new NotImplementedException();
-    public void Add(in SkillFigure figure) => throw new NotImplementedException();   // ignores non-finite places
-    public ReadOnlySpan<SkillFigure> Items => throw new NotImplementedException();
+    private SkillFigure[] _items = [];
+
+    public int Count { get; private set; }
+
+    public void Clear() => Count = 0;
+
+    public void Add(in SkillFigure figure)      // ignores non-finite places
+    {
+        Vector3 feet = figure.Feet;
+        if (!float.IsFinite(feet.X) || !float.IsFinite(feet.Y) || !float.IsFinite(feet.Z))
+        {
+            return;
+        }
+
+        if (Count == _items.Length)
+        {
+            Array.Resize(ref _items, Math.Max(8, _items.Length * 2));
+        }
+
+        _items[Count++] = figure;
+    }
+
+    public ReadOnlySpan<SkillFigure> Items => _items.AsSpan(0, Count);
 }

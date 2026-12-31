@@ -1,3 +1,4 @@
+using Dream.Simulation.SkillMovement;
 using Dream.Simulation.World;
 using Vector3 = OpenTK.Mathematics.Vector3;
 
@@ -19,7 +20,7 @@ public enum LandingProblem
 // Shortened: something is in the way, and Place is the last free one before it. Meaningful only when Problem is None.
 public readonly record struct LandingResult(LandingProblem Problem, Vector3 Place, bool Shortened)
 {
-    public Vector3 Ground => throw new NotImplementedException();
+    public Vector3 Ground => Place - new Vector3(0f, 0.5f, 0f);
 }
 
 public static class LandingCheck
@@ -31,8 +32,28 @@ public static class LandingCheck
     // point: a place on the ground. body: the caster's body centre now.
     public static LandingResult ForLeap(
         Map map, Vector3 body, Vector3 point, float range, SkillFigureSet figures, int ownActorId) =>
-        throw new NotImplementedException();
+        LeapRoute.Find(map, body, point, range, figures, ownActorId);
 
     // The farthest point in range in the same direction; height unchanged. For Falling Star too.
-    public static Vector3 MoveIntoRange(Vector3 body, Vector3 point, float range) => throw new NotImplementedException();
+    public static Vector3 MoveIntoRange(Vector3 body, Vector3 point, float range)
+    {
+        if (!float.IsFinite(body.X) || !float.IsFinite(body.Y) || !float.IsFinite(body.Z) ||
+            !float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z) || !float.IsFinite(range))
+        {
+            return body;
+        }
+
+        // In double: the square of a far point overflows a float.
+        double x = (double)point.X - body.X;
+        double z = (double)point.Z - body.Z;
+        double distance = Math.Sqrt((x * x) + (z * z));
+        double reach = Math.Max(range, 0f);
+        if (distance <= reach)
+        {
+            return point;
+        }
+
+        double scale = reach / distance;
+        return new Vector3((float)(body.X + (x * scale)), point.Y, (float)(body.Z + (z * scale)));
+    }
 }
