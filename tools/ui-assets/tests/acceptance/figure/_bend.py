@@ -373,7 +373,17 @@ PIECE_TURNS = 25        # degrees; a half joint turns by 30 of the arm's 60, a p
 
 def whole_mesh(asset):
     """Everything an asset draws, as one mesh: a part may lie in either of its meshes."""
-    return asset.mesh
+    first, second = asset.mesh, asset.second
+    if second is None:
+        return first
+    vertices, triangles = len(first.positions), len(first.faces)
+    weights = artkit.Weights(np.concatenate([first.weights.joints, second.weights.joints]),
+                             np.concatenate([first.weights.weights, second.weights.weights]))
+    return artkit.Mesh(np.concatenate([first.positions, second.positions]),
+                       np.concatenate([first.normals, second.normals]),
+                       np.concatenate([first.uvs, second.uvs]),
+                       np.concatenate([first.faces, second.faces + vertices]), weights,
+                       (*first.parts, *((name, a + triangles, b + triangles) for name, a, b in second.parts)))
 
 
 def shoulders(requirement):

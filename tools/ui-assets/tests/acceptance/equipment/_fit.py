@@ -577,7 +577,7 @@ def empty_pieces(requirement: str, pieces) -> list[str]:
 
 def clip_files(folder: Path) -> list[Path]:
     """Every shipped clip below `folder`."""
-    return sorted(folder.glob("*.glb"))
+    return sorted(folder.rglob("*.glb"))
 
 
 def require_files(requirement: str, clips: bool) -> None:

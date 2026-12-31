@@ -377,7 +377,11 @@ def _without_numbers(line: str) -> str:
 
 
 def refuses(untouched: Result, harmless: Result, worse: Result) -> bool:
+    """Whether a check turns down the damaged copy. It has to print its refusal: one that lets an exception
+    escape has crashed, and looked for no fault."""
     if None in (harmless.code, worse.code) or worse.code == 0:
+        return False
+    if any("Traceback (most recent call last)" in line for line in worse.lines):
         return False
     if harmless.code == 0:
         return untouched.code == 0

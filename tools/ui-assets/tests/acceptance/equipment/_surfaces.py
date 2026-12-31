@@ -77,11 +77,17 @@ def require(requirement, ids, body=False):
 
 def joined(asset) -> Mesh:
     """Everything an asset draws, as one welded mesh."""
-    mesh = asset.mesh
-    part = np.zeros(len(mesh.faces), np.int64)
-    for number, (_, first, end) in enumerate(mesh.parts):
-        part[first:end] = number
-    return weld(mesh.positions, mesh.faces, part)
+    meshes = [asset.mesh] + ([asset.second] if asset.second is not None else [])
+    faces, parts, vertices, charts = [], [], 0, 0
+    for mesh in meshes:
+        part = np.zeros(len(mesh.faces), np.int64)
+        for number, (_, first, end) in enumerate(mesh.parts):
+            part[first:end] = number
+        faces.append(np.asarray(mesh.faces) + vertices)
+        parts.append(part + charts)
+        vertices += len(mesh.positions)
+        charts += max(len(mesh.parts), 1)
+    return weld(np.concatenate([m.positions for m in meshes]), np.concatenate(faces), np.concatenate(parts))
 
 
 def read(path: Path) -> Mesh:
