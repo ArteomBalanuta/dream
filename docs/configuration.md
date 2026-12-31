@@ -284,6 +284,7 @@ Read only by `dream.Tests` (see `docs/build-and-run.md`, Testing):
 | `DREAM_W9_RUNS` | `Wave9NetworkMeasurementTests` | Repetitions per cell of the stall table (default 3). |
 | `DREAM_W9_SCENARIOS` | `Wave9NetworkMeasurementTests` | Comma-separated stall scenarios to run (default `SendStall,FrameStall,NetworkStall,Steady200Ms,Hitchy`). |
 | `DREAM_SOAK_REFERENCE_P99_MS` | `StoredWorldSoakTests.LongSoak_StoredWorld10k_115200Ticks_SixRestarts` | Optional. The tick p99 in milliseconds of `LongSoak_GeneratedReference_115200Ticks_SixRestarts` on the C0 build; when set, the stored soak fails if its own p99 exceeds it by more than 10%. |
+| `DREAM_ACCEPTANCE` | `NewSkillsAcceptanceFactAttribute` | `1` runs the acceptance tests of the new skills; otherwise they are skipped with a reason. One requirement is selected with `--filter "NewSkills=R023"`. |
 
 `DREAM_BULLET_PROFILER_STRESS_SECONDS` and `DREAM_TEST_MAX_COLLECTIONS` are test-only too and are described under Physics and Test Scheduling below.
 
@@ -613,14 +614,43 @@ Optional: a content directory without the file has no skills. It is read at star
 | Field | Meaning |
 | --- | --- |
 | `key`, `displayName`, `description`, `iconKey` | Required text. `iconKey` falls back to two-letter initials on the quickbar until art exists. |
-| `kind` | `MeleeArc`, `RangedBolt` or `SelfHeal`. |
+| `kind` | `MeleeArc`, `RangedBolt`, `SelfHeal`, or one of the eight with a timeline of their own: `MeleeSpin`, `LeapStrike`, `GroundWave`, `DashStrike`, `BoltFan`, `FallingStar`, `RingBurst`, `Shout`. The eight load and are checked, but cannot be cast yet: the server answers as for an unknown skill. |
 | `manaCost` | 0..1000. Required. |
 | `cooldownTicks` | 0..64000, at 64 ticks a second. Required. |
 | `range` | 0..64. `MeleeArc` and `RangedBolt` need it above 0. |
 | `arcDegrees` | 0..360. `MeleeArc` needs it above 0. |
-| `maxTargets` | 1..16; omitted on a `MeleeArc` means every target in the arc. |
+| `maxTargets` | 1..16. Omitted, it is 1 on a `RangedBolt` or `SelfHeal`, and on every other kind the skill hits every target it reaches. |
 | `damagePercent` | 0..1000, a percentage of the player's attack damage. `MeleeArc` and `RangedBolt` need it above 0. |
 | `healAmount` | 0..10000. `SelfHeal` needs it above 0. |
+| `marks` | The timeline, see below. Every kind but `RangedBolt` and `SelfHeal` needs it. |
+| `lockTicks` | 0..640, omitted is 0. Must be 0, the tick of the first mark, or the tick of the last mark but one. |
+| `radius` | 0..64. `MeleeSpin`, `LeapStrike`, `FallingStar` and `RingBurst` need it above 0. |
+| `width`, `height` | 0..16. `GroundWave`, `DashStrike` and `BoltFan` need both above 0. |
+| `bolts` | 1..8. `BoltFan` needs it. |
+| `spreadDegrees` | 0..180. Optional, on `BoltFan` only. |
+| `flightTicks` | 1..64. `BoltFan` needs it, and its release plus this must not pass the `End` mark. |
+| `clearAbove` | 0..16. `FallingStar` needs it above 0. |
+| `strengthenPercent` | 1..500. `Shout` needs it. |
+| `strengthenTicks` | 1..6400. `Shout` needs it. |
+
+`range` is also needed above 0 by `LeapStrike`, `GroundWave`, `DashStrike`, `BoltFan` and `FallingStar`, and `damagePercent` by every one of the eight but `Shout`.
+
+A kind refuses what it does not take, also with the value 0. `RangedBolt` and `SelfHeal` take none of the fields from `marks` down, and `MeleeArc` only `marks`. Of `range`, `arcDegrees`, `damagePercent` and `healAmount`, each of the eight takes only those it needs.
+
+`marks` is an array of 2 to 8 `{"at":<tick>,"is":"<mark>"}`. Ticks are 0..640, counted from the cast, each above the one before. The names, their order and their number are fixed by the kind, and the last is always `End`:
+
+| `kind` | `marks`, in order |
+| --- | --- |
+| `MeleeArc` | `StrikeBegin`, `StrikeEnd`, `End` |
+| `MeleeSpin` | 1 to 6 `Strike`, `SpinEnd`, `End` |
+| `LeapStrike`, `DashStrike` | `Depart`, `HoldBegin`, `HoldEnd`, `Arrive`, `End` |
+| `GroundWave` | `Strike`, `WaveEnd`, `End` |
+| `BoltFan` | `Release`, `End` |
+| `FallingStar` | `Release`, `Impact`, `End` |
+| `RingBurst` | `Strike`, `RingFull`, `End` |
+| `Shout` | `Strike`, `End` |
+
+On a skill with `marks`, `cooldownTicks` must not be below the tick of `End`. On `LeapStrike` and `DashStrike`, the marks, `lockTicks` and `range` must also make a valid motion: the way ends at least 3 ticks after `HoldEnd` and no later than `lockTicks`, at no more than 0.45 m a tick. The server takes the striking window and the length of a `MeleeArc` swing from its marks, so a `MeleeArc` without `marks` no longer loads.
 
 `defaultQuickbar` holds at most 6 entries, for keys 1 to 6: `{"kind":"Skill","key":...}`, `{"kind":"Item","key":...}` or `{"kind":"None"}`. A missing skill, or an item with no `use`, stops the load. The bar is per character and per world (`player_quickbar_slots`, schema 13): a character who never bound a slot has no rows and sees this default, and the first bind stores all 6 slots.
 
