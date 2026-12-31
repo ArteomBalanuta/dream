@@ -7,20 +7,27 @@ import sys
 import tempfile
 from pathlib import Path
 
+import numpy as np
+
 import _generation_watch as watch
 from _accept import run
 
-REQUIREMENTS = ("R000", "R197", "R198", "R207")
+REQUIREMENTS = ("R000", "R197", "R198", "R199", "R200", "R206", "R207")
 
 _folder = tempfile.TemporaryDirectory(prefix="generation-", ignore_cleanup_errors=True)
-_builds: dict[str, watch.Build] = {}
+_builds: dict[str, watch.Build | BaseException] = {}
 
 
 def _build(label: str, workers: int | None, stretch: float = 0.) -> watch.Build:
     """One build of every asset into a folder of its own, made once for each label."""
     if label not in _builds:
-        with watch.checkout_unchanged():
-            _builds[label] = watch.Build(Path(_folder.name) / label, workers, stretch)
+        try:
+            with watch.checkout_unchanged():
+                _builds[label] = watch.Build(Path(_folder.name) / label, workers, stretch)
+        except AssertionError as red:
+            _builds[label] = red
+    if isinstance(_builds[label], BaseException):
+        raise _builds[label]
     return _builds[label]
 
 
@@ -40,6 +47,37 @@ def _whole_build() -> dict[str, bytes]:
         code, output = watch.run([sys.executable, "-B", watch.TOOLS / "build_all.py", out / "ui"], seconds=3600)
     assert code == 0, f"build_all.py ended with {code}:\n{output[-3000:]}"
     return watch.files(out)
+
+
+def _not_on_the_shared_code(sources: dict[str, str], generators: list[str]) -> list[str]:
+    """The generator files that do not reach ArtKit, themselves or through a module they import."""
+    used = {path: {part for name in watch.imported(source) for part in name.split(".")}
+            for path, source in sources.items()}
+    shared = {path for path, names in used.items() if "artkit" in names}
+    while True:
+        stems = {Path(path).stem for path in shared}
+        more = {path for path, names in used.items() if path not in shared and names & stems}
+        if not more:
+            return [path for path in generators if path not in shared]
+        shared |= more
+
+
+def _paths_into_a_user_skill(sources: dict[str, str]) -> list[str]:
+    marks = (".claude/skills", ".claude\\skills", "skills/lowpoly-armor-generator", "mkills/skills")
+    return sorted(path for path, source in sources.items() if any(mark in source for mark in marks))
+
+
+def r000_a_generator_off_the_shared_code_is_found():
+    sources = {"equipment/direct.py": "from contracts import artkit\n",
+               "equipment/through.py": "from equipment import _item\n",
+               "equipment/_item.py": "from contracts.artkit import loft\n",
+               "equipment/alone.py": "import numpy\n"}
+    generators = ["equipment/direct.py", "equipment/through.py", "equipment/alone.py"]
+    assert _not_on_the_shared_code(sources, generators) == ["equipment/alone.py"]
+
+
+def r000_a_path_into_a_user_skill_is_found():
+    assert _paths_into_a_user_skill({"a.py": "ROOT = '~/.claude/skills/x'", "b.py": "ROOT = 'skills/x'"}) == ["a.py"]
 
 
 def r000_art_is_told_from_content():
@@ -127,6 +165,90 @@ def r207_one_four_and_sixteen_processes_give_the_same_bytes():
             assert not problems, f"{count} processes against {what}: {problems[:20]}"
 
 
+def r199_every_new_generator_builds_on_the_shared_code():
+    build = _build("default", None)
+    generators = []
+    for family, name in build.jobs:
+        folder = "clips/human" if family == "clips" else family
+        module = f"{folder}/{name}.py"
+        generators.append(module if (watch.TOOLS / module).is_file() else f"{family}/_family.py")
+    sources = {path.relative_to(watch.TOOLS).as_posix(): path.read_text(encoding="utf-8")
+               for family in ("equipment", "clips", "figure") for path in (watch.TOOLS / family).rglob("*.py")}
+    alone = _not_on_the_shared_code(sources, sorted(set(generators)))
+    assert not alone, f"generators that do not use the shared code of tools/ui-assets: {alone[:20]}"
+
+
+def _points(charts) -> list[np.ndarray]:
+    assert charts, "no chart"
+    for chart in charts:
+        assert chart.points.ndim == 3 and chart.points.size and np.isfinite(chart.points).all(), chart.name
+    return [chart.points for chart in charts]
+
+
+def r200_lofts_sheets_prisms_mirrored_parts_and_baked_occlusion_work():
+    """The methods of the lowpoly-armor-generator skill, on made-up shapes, through contracts/artkit.py."""
+    sys.path.insert(0, str(watch.TOOLS))
+    from contracts import artkit
+
+    joints = artkit.contract("human_rig")["joints"]
+    left = next(j["name"] for j in joints if j["name"].endswith("-l"))
+    around = np.linspace(0., 2. * np.pi, 12, endpoint=False)
+    sections = [np.stack([.6 + r * np.cos(around), np.full(12, y), r * np.sin(around)], axis=1)
+                for y, r in ((1., .1), (1.3, .2), (1.6, .1))]
+    loft = artkit.loft("loft", "steel", sections, artkit.rigid(left))
+    _points(loft)
+
+    def surface(u, v):
+        u, v = np.broadcast_arrays(np.asarray(u, float), np.asarray(v, float))
+        return np.stack([u, v, np.zeros_like(u)], axis=-1)
+
+    _points(artkit.sheet("sheet", "cloth", 4, 5, surface, artkit.rigid(left), layer=0))
+
+    square = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+
+    def slab(name, y):
+        return artkit.prism(name, "steel", square, (0., y, 0.), (1., 0., 0.), (0., 0., -1.), .05, artkit.rigid(left))
+
+    floor, lid = slab("floor", 0.), slab("lid", .2)
+    _points(floor)
+
+    mirrored = artkit.mirrored(loft)
+    wanted = np.sort(np.concatenate([-c.points[..., 0].ravel() for c in loft]))
+    got = np.sort(np.concatenate([p[..., 0].ravel() for p in _points(mirrored)]))
+    assert got.shape == wanted.shape and np.allclose(got, wanted), "mirrored() is not the mirror image in x"
+    names = [j["name"] for j in joints]
+    chart = mirrored[0]
+    used = {names[i] for i in np.asarray(chart.weights.joints)[np.asarray(chart.weights.weights) > 0]}
+    assert used == {left[:-2] + "-r"}, f"mirrored() binds to {sorted(used)}"
+
+    mesh, texels = artkit.build_mesh(floor, artkit.layout(floor, 128))
+    over = artkit.build_mesh(lid, artkit.layout(lid, 128))[0]
+    free = np.asarray(artkit.occlusion(texels, [mesh]), float)
+    covered = np.asarray(artkit.occlusion(texels, [mesh, over]), float)
+    top = (texels.normals[:, 1] > .9) & (np.abs(texels.positions[:, [0, 2]]).max(axis=1) < .5)
+    assert top.any() and len(free) == len(covered) == len(texels.positions)
+    change = np.abs(covered[top] - free[top]).mean()
+    assert change > .2, f"a lid .2 above the floor changes its baked occlusion by {change:.3f} only"
+
+
+def r200_no_generator_reads_the_user_skill_folder():
+    sources = {path: source for path, source in watch.tracked_sources().items()
+               if not path.startswith("tools/ui-assets/tests/")}
+    assert any(path.startswith("tools/ui-assets/") for path in sources), "no generator source found"
+    assert not _paths_into_a_user_skill(sources), _paths_into_a_user_skill(sources)
+
+
+def r206_each_asset_is_built_in_a_process_of_its_own_and_several_at_once():
+    build = _build("stretched", None, stretch=1.5)
+    problems = watch.process_problems(build.records, build.driver, build.modules())
+    assert not problems, problems[:20]
+
+
 run(r000_art_is_told_from_content, r000_a_byte_of_difference_is_found, r000_processes_are_judged,
     r000_the_watch_sees_which_process_runs_an_asset, r197_every_new_asset_has_a_generator_that_gives_its_bytes,
-    r198_generating_again_gives_the_same_art, r207_one_four_and_sixteen_processes_give_the_same_bytes)
+    r198_generating_again_gives_the_same_art, r207_one_four_and_sixteen_processes_give_the_same_bytes,
+    r000_a_generator_off_the_shared_code_is_found, r000_a_path_into_a_user_skill_is_found,
+    r199_every_new_generator_builds_on_the_shared_code,
+    r200_lofts_sheets_prisms_mirrored_parts_and_baked_occlusion_work,
+    r200_no_generator_reads_the_user_skill_folder,
+    r206_each_asset_is_built_in_a_process_of_its_own_and_several_at_once)
