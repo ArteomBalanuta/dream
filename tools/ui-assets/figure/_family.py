@@ -1,4 +1,4 @@
-"""The figure family: the body and the villagers, none of them built yet, and the table of the body form."""
+"""The figure family: the player's body, and the table of the body form. No villager is built yet."""
 from typing import TYPE_CHECKING
 
 from figure import form
@@ -9,12 +9,17 @@ if TYPE_CHECKING:
 
 def assets() -> list[str]:
     """The names of this family's assets. form.py and sculpt.py make none."""
-    return []
+    return ["human"]
 
 
 def build(name: str) -> "list[Output]":
     """Everything that belongs to one asset, as bytes."""
-    raise ValueError(f"figure: unknown asset {name!r}")
+    if name != "human":
+        raise ValueError(f"figure: unknown asset {name!r}")
+    from contracts.artkit import Output
+    from figure import player
+
+    return [Output("animations/players/human.glb", player.build())]
 
 
 def tables() -> "list[Table]":
