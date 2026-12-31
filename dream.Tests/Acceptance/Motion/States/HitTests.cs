@@ -72,7 +72,7 @@ public sealed class HitTests
             ? facts with { AttackSerial = facts.AttackSerial + 1, AttackIntervalSeconds = .8f }
             : facts with
             {
-                SkillSerial = facts.SkillSerial + 1, SkillKey = "bolt", SkillAgeSeconds = 0f, SkillDirection = Vector3.UnitZ,
+                SkillSerial = facts.SkillSerial + 1, SkillKey = "skill.bolt", SkillAgeSeconds = 0f, SkillDirection = Vector3.UnitZ,
             });
 
         Assert.True(calm.Any(f => f.Report.UpperClip is not null), $"no upper clip plays for the {action}");
