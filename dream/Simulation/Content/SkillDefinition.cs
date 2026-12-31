@@ -9,10 +9,11 @@ public enum SkillKind
 }
 
 // A skill as authored in skills.json (M4). Keys are looked up case-insensitively. Cooldowns are server
-// ticks. Range is how far in metres the skill goes from the caster: place, way, wave or bolts; ArcDegrees is the full width of a MeleeArc cone. DamagePercent scales the
-// caster's normal attack damage (100 = exactly one primary attack); HealAmount is health restored by a
-// SelfHeal. Fields a kind does not use are 0 (MaxTargets 1). A MeleeArc that omits maxTargets hits every
-// target in its arc: MaxTargets is then AllTargets.
+// ticks. Range is how far in metres the skill goes from the caster: place, way, wave or bolts. ArcDegrees
+// is the full width of a MeleeArc cone. DamagePercent scales the caster's normal attack damage (100 =
+// exactly one primary attack); HealAmount is health restored by a SelfHeal. Fields a kind does not use are
+// 0 (MaxTargets 1). A RangedBolt and a SelfHeal that omit maxTargets take 1; every other kind then hits
+// every target it reaches: MaxTargets is AllTargets.
 public sealed record SkillDefinition(
     string Key,
     string DisplayName,
