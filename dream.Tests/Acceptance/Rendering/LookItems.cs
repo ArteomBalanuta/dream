@@ -4,11 +4,13 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using Dream.Assets;
-using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Equipment;
 using Dream.Simulation.Inventory;
 using Xunit;
+using EquipmentTier = Dream.Rendering.Actors.EquipmentTier;
+using EquipmentTint = Dream.Rendering.Actors.EquipmentTint;
+using PlayerEquipmentVisuals = Dream.Rendering.Actors.PlayerEquipmentVisuals;
 
 namespace Dream.Tests.Acceptance.Rendering;
 

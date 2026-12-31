@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Equipment;
 using Dream.Tests.Support;
 using OpenTK.Mathematics;
 using Xunit;
+using EquipmentTier = Dream.Rendering.Actors.EquipmentTier;
+using EquipmentTint = Dream.Rendering.Actors.EquipmentTint;
+using PlayerEquipmentVisuals = Dream.Rendering.Actors.PlayerEquipmentVisuals;
 
 namespace Dream.Tests.Acceptance.Rendering;
 

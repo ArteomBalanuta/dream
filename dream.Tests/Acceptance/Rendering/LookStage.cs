@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading;
 using Dream.Application;
 using Dream.Client.Presentation;
-using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Outfit;
@@ -16,6 +15,7 @@ using Dream.Simulation.Players;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using Xunit;
+using PlayerEquipmentVisuals = Dream.Rendering.Actors.PlayerEquipmentVisuals;
 
 namespace Dream.Tests.Acceptance.Rendering;
 
