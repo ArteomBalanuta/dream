@@ -1,7 +1,9 @@
+using System.Reflection;
 using OpenTK.Mathematics;
 using Xunit;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Simulation.Players;
 using Dream.Simulation.World;
 using Dream.Tests.Utilities;
@@ -196,6 +198,39 @@ public class RemotePlayerModelStreamingTests
         Assert.Equal(0, bytes);
         Assert.Equal([5, 6], far);
         Assert.Empty(requests);
+    }
+
+    [Fact]
+    public void TheNewFigure_RequestsNoOldPlayerModel()
+    {
+        FigureRecorder figures = new();
+        RemotePlayerRenderer renderer = figures.Remote();
+
+        renderer.Draw(new Camera(CameraPosition), [CreatePlayer(1, 10f), CreatePlayer(2, 20f)], 0.016f);
+
+        Assert.Equal(2, figures.Requests.Count);
+        Assert.Equal(0, renderer.PendingModelCount);
+        Assert.Empty((System.Collections.IDictionary)typeof(RemotePlayerRenderer)
+            .GetField("_playerModels", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(renderer)!);
+    }
+
+    [Fact]
+    public void TheNewFigure_IsForgottenOnlyBeyondTheReleaseDistance()
+    {
+        FigureRecorder figures = new();
+        RemotePlayerRenderer renderer = figures.Remote();
+        Camera camera = new(CameraPosition);
+        renderer.Draw(camera, [CreatePlayer(1, 10f)], 0.016f);
+
+        // Past the render distance it is not handed over, and inside the release band it is kept.
+        renderer.Draw(camera, [CreatePlayer(1, RemotePlayerRenderer.ModelReleaseDistance - 1f)], 0.016f);
+        Assert.Single(figures.Requests);
+        Assert.Empty(figures.Forgotten);
+
+        renderer.Draw(camera, [CreatePlayer(1, RemotePlayerRenderer.ModelReleaseDistance + 1f)], 0.016f);
+        renderer.Draw(camera, [CreatePlayer(1, RemotePlayerRenderer.ModelReleaseDistance + 1f)], 0.016f);
+        Assert.Equal([new ActorKey(ActorKind.RemotePlayer, 1)], figures.Forgotten);
     }
 
     private static RemotePlayerPresentationState CreatePlayer(int actorId, float distance)

@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using OpenTK.Mathematics;
 using Dream.Client.Presentation;
 using Dream.Multiplayer.Diagnostics;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Models;
 using Dream.Rendering.Shadows;
@@ -74,9 +75,22 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
         return false;
     }
 
+    private readonly bool _newFigure;
+    private readonly FigureHandOver _handOver;
+    private readonly Action<ActorKey> _forget;
+
     public RemotePlayerRenderer(Render render)
+        : this(render, FigureSwitch.UseNew, render.DrawFigure, render.ForgetFigure)
+    {
+    }
+
+    // The figure and where its requests go, as values, so that Draw runs without a GL context.
+    internal RemotePlayerRenderer(Render render, bool newFigure, FigureHandOver handOver, Action<ActorKey> forget)
     {
         _render = render;
+        _newFigure = newFigure;
+        _handOver = handOver;
+        _forget = forget;
     }
 
     // Instance handles whose shared model is still decoding or waiting for upload, as of the last Draw.
@@ -86,6 +100,11 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
     {
         // Recorded afresh below: a pruned or released player must not leave a ghost shadow.
         _casters.Clear();
+        if (_newFigure)
+        {
+            return default;
+        }
+
         PruneModelEntries(remotePlayers);
         ReleaseReassignedActors(remotePlayers);
         ReleaseFarModels(camera.Position, remotePlayers);

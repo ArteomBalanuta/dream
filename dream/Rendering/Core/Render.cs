@@ -173,6 +173,16 @@ public partial class Render : IDisposable
     // until the old one has facts of its own.
     public IActorDrawFacts ActorFacts => _figureRenderer;
 
+    // The one renderer of the new figure.
+    internal FigureRenderer Figures => _figureRenderer;
+
+    // What the player renderers hand their new figures to.
+    internal bool DrawFigure(Dream.Simulation.Players.Camera camera, in FigureRequest request) => false;
+
+    internal void ForgetFigure(ActorKey actor)
+    {
+    }
+
     public Vector2i ViewportSize => GetSafeViewportSize(_currentSize);
 
     public Matrix4 ProjectionMatrix => _projection;
