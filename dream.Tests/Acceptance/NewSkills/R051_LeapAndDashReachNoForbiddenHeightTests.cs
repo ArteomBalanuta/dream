@@ -42,6 +42,7 @@ public class R051_LeapAndDashReachNoForbiddenHeightTests
             {
                 Site.Again(arena, caster, 44.5f, 40f);
                 Way open = Way.MustCast(arena, caster, skill, Vector3.UnitZ, skill == Site.Leap ? Site.Ground(44.5f, 46f) : null);
+                // At least 4 m on open ground: under both "about 5 m" of the dash and the point 6 m away (the author's own).
                 Assert.True(Measure.Flat(open.From, open.To) >= 4f, $"R051: {skill} moved the body only {Measure.Flat(open.From, open.To):0.00} m on open ground");
                 Check($"{skill} on open ground", open);
             }

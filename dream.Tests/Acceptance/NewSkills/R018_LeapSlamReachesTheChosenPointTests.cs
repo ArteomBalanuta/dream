@@ -9,6 +9,7 @@ public class R018_LeapSlamReachesTheChosenPointTests
 {
     // "Within 0.5 m" of the chosen point is the author's own reading of reaching it.
     private static bool Reached(Vector3 body, Vector3 point) =>
+        // 0.3 m up or down is the author's own leniency for a body that has just landed.
         Measure.Flat(body, point) <= 0.5f && Math.Abs(body.Y - Measure.BodyHalf - point.Y) <= 0.3f;
 
     [NewSkillsAcceptanceFact("R018")]

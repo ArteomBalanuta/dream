@@ -34,6 +34,7 @@ public class R048_LeapAndDashStayOutOfClosedTerrainTests
             {
                 Site.Again(arena, caster, 44.5f, 40f);
                 Way way = Way.MustCast(arena, caster, skill, Vector3.UnitZ, skill == Site.Leap ? Site.Ground(44.5f, 46.5f) : null);
+                // At least a metre on the way, so that standing still does not pass (the author's own; D-17).
                 if (way.To.Z < 41f || way.Path.Any(p => !BeforeThePile(p)))
                 {
                     wrong.Add($"{skill} into a pile: ended at {way.To}, farthest z {way.Path.Max(p => p.Z):0.00}");

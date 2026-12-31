@@ -29,6 +29,7 @@ public class R050_LeapAndDashEndOutsideFiguresTests
                     Vector3? target = skill == Site.Leap ? Site.Ground(44.5f, end) : null;
                     // A way on open ground first: the skill is there and moves the body.
                     Way open = Way.MustCast(arena, caster, skill, Vector3.UnitZ, target);
+                    // At least 4 m on open ground: under both "about 5 m" of the dash and the point 6 m away (the author's own).
                     Assert.True(Measure.Flat(open.From, open.To) >= 4f, $"R050: {skill} moved the body only {Measure.Flat(open.From, open.To):0.00} m on open ground");
                     Site.Again(arena, caster, 44.5f, 40f);
 

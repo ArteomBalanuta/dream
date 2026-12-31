@@ -30,6 +30,7 @@ public class R046_LeapAndDashUseTheServersMovementTests
                     // The client keeps pace with every tick, so that the server merges none of its snapshots.
                     _ => caster.Received<ServerSnapshotMessage>());
                 float length = Measure.Flat(way.From, way.To);
+                // At least 4 m on open ground: under both "about 5 m" of the dash and the point 6 m away (the author's own).
                 Assert.True(length >= 4f, $"R046: {skill} moved the server's body only {length:0.00} m");
 
                 SkillMotionSpec? motion = SkillTiming.Of(skill).Motion;
@@ -44,6 +45,7 @@ public class R046_LeapAndDashUseTheServersMovementTests
 
                 arena.Step(32);
                 Vector3 told = Way.SeenByClient(arena, caster);
+                // Agreement within 5 cm, and no more than 10 cm of settling afterwards: the author's own.
                 Assert.True(Vector3.Distance(told, caster.Position) <= 0.05f,
                     $"R046: after {skill} the client has the body at {told}, the server at {caster.Position}");
                 Assert.True(Vector3.Distance(way.To, caster.Position) <= 0.1f,
