@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Text;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R095_SmallTextHasTheSerifsOfItsFaceTests
 {
     // Letters that end on the line in an upright stem; L and E end in a bar with and without serifs.

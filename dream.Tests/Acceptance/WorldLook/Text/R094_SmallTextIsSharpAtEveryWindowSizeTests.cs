@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Text;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R094_SmallTextIsSharpAtEveryWindowSizeTests
 {
     // Bar: a HUD at rest with the bag open writes its bars, keys and titles; fewer letters means nothing was read.

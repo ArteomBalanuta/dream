@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Text;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R093_SmallTextUsesARealTypefaceTests
 {
     [WorldLookFact("R093")]

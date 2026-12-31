@@ -3,7 +3,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Text;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R153_TheTypefaceOfSmallTextFitsTheArtRuleTests
 {
     // Bar: decision D-19, the two font files that already ship and no new one.

@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Text;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R114_SettingsOfferBrightnessTests
 {
     private const int Steps = 256;

@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Fades;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R104_WindowsFadeTests
 {
     [WorldLookFact("R104")]

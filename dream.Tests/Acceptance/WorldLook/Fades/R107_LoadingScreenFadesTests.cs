@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.WorldLook.Fades;
 
-[Collection(nameof(RenderThreadAffinityCollection))]
+[Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R107_LoadingScreenFadesTests
 {
     // The nearest thing to a measurement: Game and the title screen draw the loading screen and open a window.
