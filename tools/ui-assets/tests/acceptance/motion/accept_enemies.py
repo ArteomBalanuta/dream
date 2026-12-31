@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from contracts import artkit, clip_player  # noqa: E402
 
-REQUIREMENTS = ("R172", "R177")
+REQUIREMENTS = ("R172", "R173", "R177")
 
 ROOT = Path(__file__).resolve().parents[5]
 FORMAT = json.loads((ROOT / "tools/ui-assets/contracts/clip_format.json").read_text(encoding="utf-8"))["enemies"]
@@ -130,4 +130,29 @@ def r172_r177_no_joint_turns_more_than_12_degrees_because_of_a_change_of_clip():
     assert not refused, "\n".join(refused)
 
 
-run(r172_r177_no_joint_turns_more_than_12_degrees_because_of_a_change_of_clip)
+def r173_r177_the_feet_follow_the_ground_and_slide_at_most_half_as_much():
+    refused = []
+    times = np.arange(0.0, 4.0, 1.0 / measure.CONTACT_RATE)
+    for name, clips in NAMES.items():
+        model, size, feet = model_of(name), FORMAT[name]["size"], clips["feet"]
+        scale = measure.scale_of(model, size)
+        for gait, speed, old in GAITS[name]:
+            clip = clips[gait]
+            samples = [clip_player.enemy_pose_at(name, clip, float(at), speed=speed) for at in times]
+            ground = measure.ground_error(np.array([s.ground for s in samples]), times, speed, scale)
+            if ground > measure.PIXEL:
+                refused.append(f"{name} {clip} at {speed}: the ground is up to {ground:.3f} units from speed times "
+                               f"time, limit {measure.PIXEL}")
+            paths = measure.sole_paths(model, np.array([s.joints for s in samples]), size, feet)
+            slid = measure.slide(paths, speed)
+            bound = None if old is None else measure.slide_bound(old, paths, speed)
+            limit = "no bound" if bound is None else f"limit {bound:.3f}"
+            print(f"  slide {name} {clip} at {speed}: {slid:.3f} of the ground covered ({limit})")
+            if bound is not None and slid > bound:
+                refused.append(f"{name} {clip} at {speed}: the feet slide {slid:.3f} of the ground covered, "
+                               f"{limit} (at 1fbfac0d {old})")
+    assert not refused, "\n".join(refused)
+
+
+run(r172_r177_no_joint_turns_more_than_12_degrees_because_of_a_change_of_clip,
+    r173_r177_the_feet_follow_the_ground_and_slide_at_most_half_as_much)
