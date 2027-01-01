@@ -5,6 +5,9 @@ using Dream.Client.Replication;
 using Dream.Multiplayer.Diagnostics;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
+using Dream.Rendering.Effects;
+using Dream.Rendering.Equipment;
 using Dream.Client.Input;
 using Dream.Multiplayer.Sessions;
 using Dream.Rendering.Ui;
@@ -16,6 +19,8 @@ using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Inventory;
+using Dream.Simulation.Players;
+using Dream.Simulation.Runtime;
 using Dream.Simulation.World;
 
 namespace Dream.Client.Scenes;
@@ -197,6 +202,7 @@ public partial class PlayScene
 
             // A join starts a new session: no chat lines or half-typed text from the one before.
             _chatInput.State.Clear();
+            _captureCrowd.Clear();
             _predictionReconciler.Reset();
             _serverTickClock.Reset(joinAcceptedMessage.CurrentServerTick);
             // A jump that overtook a chunked join stays (ApplyJoin keeps the newer anchor on the same timeline).
@@ -268,7 +274,8 @@ public partial class PlayScene
             _diagnostics.RecordSnapshotApplied(snapshotMessage.Snapshot, _remoteClient.SessionId);
 
             _serverTickClock.Observe(snapshotMessage.Snapshot.ServerTick);
-            _scenePresenter.ApplySnapshot(snapshotMessage.Snapshot);
+            // A capture's crowd is for the presenter alone; every other reader keeps what was received.
+            _scenePresenter.ApplySnapshot(_captureCrowd.AddTo(snapshotMessage.Snapshot, _runtime.Map));
             if (!ClientSnapshotActorCompleteness.WithholdsActors(snapshotMessage.Snapshot))
             {
                 // ApplyActors rebuilds the whole NPC list from the snapshot, with no per-actor way in,
@@ -663,7 +670,7 @@ public partial class PlayScene
     }
 
     // Records one worn slot's normalized id (null for a slot the key does not carry or a wrong-slot id).
-    private static PlayerEquipmentVisuals WithWornVisual(PlayerEquipmentVisuals visuals, EquipmentSlot slot, string? visualId)
+    internal static PlayerEquipmentVisuals WithWornVisual(PlayerEquipmentVisuals visuals, EquipmentSlot slot, string? visualId)
     {
         string? id = PlayerEquipmentVisuals.Normalize(slot, visualId);
         return slot switch
@@ -702,15 +709,122 @@ public partial class PlayScene
     }
 }
 
+// Up to eight made-up players who walk a circle, so a capture can see and time geared players without
+// eight clients. They are drawn only: AddTo puts them into a copy of a snapshot for the presenter.
 internal sealed class CaptureCrowd
 {
-    public int Count { get; }
+    private const int MaxPlayers = 8;
+    private const float Radius = 3f;
 
-    public void Show(int players, Vector3 centre) => throw new NotImplementedException();
+    // Ground is looked for from this far above the centre's feet, so a step up is walked onto.
+    private const float GroundProbeRise = 2f;
 
-    public void Clear()
+    // Every positive actor id belongs to a range of the server; the crowd takes -1 to -8.
+    private static int ActorId(int player) => -1 - player;
+
+    private static readonly (string Set, string MainHand, string OffHand)[] Kits =
+    [
+        ("leather", "held.weapon.dagger", "held.shield.buckler"),
+        ("iron", "held.weapon.mace", "held.shield.kite"),
+        ("plate", "held.weapon.sword", "held.shield.kite"),
+        ("sorcerer", "held.weapon.short-sword", "held.shield.tower"),
+    ];
+
+    private static readonly Lazy<string?[]> KitVisualKeys = new(() => Array.ConvertAll(Kits, VisualKeyOf));
+
+    private readonly string[] _sessions = new string[MaxPlayers];
+    private readonly string[] _names = new string[MaxPlayers];
+
+    // Reused for every snapshot: the presenter reads it while it applies one and keeps no reference.
+    private readonly List<ActorSnapshot> _actors = [];
+    private Vector3 _centre;
+
+    public int Count { get; private set; }
+
+    // A crowd that starts from none walks around centre, under session ids no earlier crowd had, so the
+    // presenter never slides a figure over from the old one. While it walks only its number changes.
+    public void Show(int players, Vector3 centre)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(players);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(players, MaxPlayers);
+        if (Count == 0 && players > 0)
+        {
+            _centre = centre;
+            Guid crowd = Guid.NewGuid();
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                _sessions[i] = $"capture-crowd-{crowd}-{i}";
+                _names[i] = $"Crowd {i + 1}";
+            }
+        }
+
+        Count = players;
     }
 
-    public ServerSnapshotEnvelope AddTo(ServerSnapshotEnvelope snapshot, Map map) => snapshot;
+    public void Clear() => Count = 0;
+
+    // The snapshot with the crowd behind its actors; without a crowd, the snapshot itself.
+    public ServerSnapshotEnvelope AddTo(ServerSnapshotEnvelope snapshot, Map map)
+    {
+        if (Count == 0)
+        {
+            return snapshot;
+        }
+
+        _actors.Clear();
+        _actors.AddRange(snapshot.Actors);
+
+        // A function of the server tick alone, so lost or joined snapshots make no jump.
+        double walked = snapshot.ServerTick * (double)PlayerSimulationTuning.DefaultWalkSpeed
+            / (Radius * SimulationClock.AuthoritativeTicksPerSecond);
+        for (int i = 0; i < Count; i++)
+        {
+            (double sin, double cos) = Math.SinCos((Math.Tau * i / MaxPlayers) + walked);
+            Vector3 position = new(_centre.X + (Radius * (float)cos), _centre.Y, _centre.Z + (Radius * (float)sin));
+            Vector3 probe = FxShadowRules.PlayerFeet(position) + (Vector3.UnitY * GroundProbeRise);
+            if (FxGroundProbe.TryFindGroundY(map, probe, out float ground))
+            {
+                position.Y = ground + FxShadowRules.PlayerPoseToFeet;
+            }
+
+            _actors.Add(new ActorSnapshot(
+                ActorId(i),
+                CreatureKind.Player,
+                _sessions[i],
+                position,
+                new Vector3(-(float)sin, 0f, (float)cos),
+                CurrentHealth: 100,
+                MaxHealth: 100,
+                IsAlive: true,
+                DisplayName: _names[i],
+                VisualKey: KitVisualKeys.Value[i % Kits.Length]));
+        }
+
+        return snapshot with { Actors = _actors };
+    }
+
+    // The set's pieces, the first by id where it has two for a slot, with the kit's weapon and shield.
+    private static string? VisualKeyOf((string Set, string MainHand, string OffHand) kit)
+    {
+        PlayerEquipmentVisuals visuals = new(kit.MainHand, kit.OffHand);
+        foreach (EquipmentSet set in EquipmentCatalog.Shipped.Sets)
+        {
+            if (set.Id != kit.Set)
+            {
+                continue;
+            }
+
+            foreach (EquipmentItem item in set.Items.Span)
+            {
+                if (visuals.Get(item.Slot) is not null)
+                {
+                    continue;
+                }
+
+                visuals = PlayScene.WithWornVisual(visuals, item.Slot, item.VisualId);
+            }
+        }
+
+        return PlayerEquipmentVisuals.Format(in visuals);
+    }
 }
