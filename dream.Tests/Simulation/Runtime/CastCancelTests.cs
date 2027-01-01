@@ -297,6 +297,105 @@ public sealed class CastCancelTests
         }
     }
 
+    // The six that stand or walk: the age of the cause, and along of an enemy that the cast has hit by then and of one
+    // that it would still hit. 0: there is none.
+    public static TheoryData<string, Cause, int, float, float, bool> EveryCauseOfTheOthers()
+    {
+        TheoryData<string, Cause, int, float, float, bool> data = [];
+        foreach ((string key, int age, float hit, float spared) in new[]
+        {
+            ("skill.whirlwind", 5, 0f, 2f), ("skill.whirlwind", 20, 2f, 0f),
+            ("skill.ground-slam", 10, 0f, 4f), ("skill.ground-slam", 30, 2f, 6f),
+            ("skill.multishot", 10, 0f, 3f), ("skill.multishot", 18, 3f, 12f),
+            ("skill.falling-star", 10, 0f, 3f), ("skill.falling-star", 40, 0f, 3f),
+            ("skill.frost-nova", 5, 0f, 2f), ("skill.frost-nova", 18, 2f, 4f),
+            ("skill.war-cry", 5, 0f, 0f), ("skill.war-cry", 20, 0f, 0f)
+        })
+        {
+            foreach (Cause cause in Enum.GetValues<Cause>())
+            {
+                data.Add(key, cause, age, hit, spared, false);
+                data.Add(key, cause, age, hit, spared, true);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryCauseOfTheOthers))]
+    public void Each_Cause_Ends_What_Is_Still_To_Come(
+        string key, Cause cause, int age, float hit, float spared, bool secondary)
+    {
+        using StrikeRig rig = new(A, B, secondary);
+        EnemyActor? struck = hit > 0f ? rig.Enemy(hit) : null;
+        if (spared > 0f)
+        {
+            rig.Enemy(spared);
+        }
+
+        PlayerSessionId session = rig.Caster;
+        int actorId = rig.Rig.Target(session).ActorId;
+        rig.Rig.Runtime.ExportServerSnapshotEnvelope();
+        rig.Cast(key);
+        rig.Until(age);
+        Assert.Empty(rig.Rig.Runtime.ExportServerSnapshotEnvelope().CastEnds ?? []);
+
+        PlayerCommandFrame[] commands = [];
+        switch (cause)
+        {
+            case Cause.Death:
+                WaveIRuntimeKit.Kill(rig.Rig.Runtime, session.Value);
+                break;
+            case Cause.LeftCombat:
+                commands = [CastRig.Command(session, 50) with
+                {
+                    RequestedMode = new PlayerModeSwitchIntent(PlayerInteractionMode.Building)
+                }];
+                break;
+            default:
+                rig.Rig.Runtime.DetachRemoteSession(session);
+                break;
+        }
+
+        int mana = cause == Cause.Disconnect ? 0 : rig.Rig.Target(session).Combatant.CurrentMana;
+        rig.Rig.Tick(commands);
+        IReadOnlyList<CastEndDelta> ends = rig.Rig.Runtime.ExportServerSnapshotEnvelope().CastEnds ?? [];
+        if (cause == Cause.Disconnect)
+        {
+            Assert.Empty(ends);
+        }
+        else
+        {
+            CastEndReason reason = cause == Cause.Death ? CastEndReason.Died : CastEndReason.LeftCombat;
+            Assert.Equal(new CastEndDelta(actorId, rig.Start, rig.Start + (ulong)age + 1, reason), Assert.Single(ends));
+            // No refund, and the cooldown runs on.
+            Assert.InRange(rig.Rig.Target(session).Combatant.CurrentMana, cause == Cause.Death ? 0 : mana, mana + 1);
+            Assert.False(rig.Rig.Seat(session).Cooldowns.IsReady(key, rig.Rig.Now));
+            Assert.False(rig.Rig.Runtime.IsSeatLocked(session));
+        }
+
+        Assert.Null(rig.Rig.Runtime.CaptureRunningCasts());
+        rig.Until(age + 70);
+        Assert.Equal(struck == null ? [] : [StrikeRig.Id(struck)], rig.Hits.Select(one => one.Actor));
+
+        // The caster can cast again.
+        if (cause == Cause.Disconnect)
+        {
+            rig.Rig.Host.JoinSession(session.Value, "Again");
+        }
+
+        for (int i = 0; i < 2000 && !rig.Rig.Target(session).IsAlive; i++)
+        {
+            rig.Rig.Tick([]);
+        }
+
+        rig.Rig.Tick([CastRig.Command(session, 5000, combat: true)]);
+        AuthoritativeActionResult again =
+            Assert.Single(rig.Rig.Send(rig.Rig.Request(session, 900, CastRig.Dash)));
+        Assert.True(again.Accepted, again.Rejection?.Reason);
+    }
+
     // A caster who left Combat mode on the way still dies as one: the body falls where it is.
     [Theory]
     [InlineData(false)]

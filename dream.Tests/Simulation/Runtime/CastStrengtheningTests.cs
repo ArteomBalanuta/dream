@@ -91,6 +91,103 @@ public sealed class CastStrengtheningTests
         Assert.Equal((second + 14, second + 654, 25), Fields(rig, A));
     }
 
+    // A shout that has struck, and a cast that is over.
+    private static CastRig Shouted(bool secondary, out PlayerSessionId caster, out StrengthenDelta begun)
+    {
+        CastRig rig = new(A, B);
+        caster = secondary ? B : A;
+        Assert.True(Assert.Single(rig.Send(rig.Request(caster, 1, Cry))).Accepted);
+        begun = Assert.Single(Run(rig, 70)).Delta;
+        Assert.Null(rig.Runtime.CaptureRunningCasts());
+        return rig;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Death_Ends_It_Also_Without_A_Cast(bool secondary)
+    {
+        using CastRig rig = Shouted(secondary, out PlayerSessionId caster, out StrengthenDelta begun);
+
+        WaveIRuntimeKit.Kill(rig.Runtime, caster.Value);
+        (ulong tick, StrengthenDelta delta) = Assert.Single(Run(rig, 5));
+
+        Assert.Equal(begun with { EndTick = tick }, delta);
+        Assert.Equal((0UL, 0UL, 0), Fields(rig, caster));
+        Assert.Null(rig.Runtime.CaptureStrengthenings());
+    }
+
+    // Killed by another player's attack in the tick of the strike, after the shout has been looked at.
+    [Fact]
+    public void A_Shouter_Killed_After_The_Strike_Loses_It_At_Once()
+    {
+        using StrikeRig rig = new(A, B);
+        CastRig cast = rig.Rig;
+        cast.Runtime.PvpEnabled = true;
+        WaveIRuntimeKit.EndProtection(cast.Runtime, B);
+        IAuthoritativePlayerTarget shouter = cast.Target(A);
+        IAuthoritativePlayerTarget killer = cast.Target(B);
+        Vector3 facing = new(killer.Facing.X, 0f, killer.Facing.Z);
+        facing.Normalize();
+        shouter.SetWorldPosition(killer.Position + (facing * 1.2f));
+        cast.Tick(10);
+        shouter.Combatant.Health.SetAuthoritativeState(1, shouter.Combatant.Health.MaxHealth);
+        rig.Cast(Cry);
+        rig.Until(13);
+        cast.Runtime.ExportServerSnapshotEnvelope();
+
+        cast.Send(new PlayerActionMessage(
+            B, 1, new CombatUseIntent(killer.EyePosition, killer.Facing)));
+
+        Assert.False(shouter.IsAlive);
+        ulong struck = rig.Start + 14;
+        Assert.Equal(struck, cast.Now);
+        Assert.Equal(
+            [
+                new StrengthenDelta(shouter.ActorId, struck, struck + 640, 25),
+                new StrengthenDelta(shouter.ActorId, struck, struck, 25)
+            ],
+            cast.Runtime.ExportServerSnapshotEnvelope().Strengthenings!);
+        Assert.Equal((0UL, 0UL, 0), Fields(cast, A));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void It_Outlasts_Combat_Mode(bool secondary)
+    {
+        using CastRig rig = Shouted(secondary, out PlayerSessionId caster, out StrengthenDelta begun);
+
+        rig.Tick([CastRig.Command(caster, 50) with
+        {
+            RequestedMode = new PlayerModeSwitchIntent(PlayerInteractionMode.Building)
+        }]);
+
+        Assert.Empty(Run(rig, 5));
+        Assert.Equal((begun.StartTick, begun.EndTick, 25), Fields(rig, caster));
+    }
+
+    // A disconnect says nothing; neither the next player on the seat nor the same one again is strengthened.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_Seat_That_Comes_Back_Has_None(bool secondary)
+    {
+        using CastRig rig = Shouted(secondary, out PlayerSessionId caster, out _);
+        rig.Runtime.ExportServerSnapshotEnvelope();
+
+        rig.Runtime.DetachRemoteSession(caster);
+        Assert.Empty(Run(rig, 2));
+        JoinAcceptedMessage next = rig.Host.JoinSession("cry-c", "Carol");
+        JoinAcceptedMessage again = rig.Host.JoinSession(caster.Value, "Again");
+
+        Assert.Null(next.Strengthenings);
+        Assert.Null(again.Strengthenings);
+        Assert.Equal((0UL, 0UL, 0), Fields(rig, new PlayerSessionId("cry-c")));
+        Assert.Equal((0UL, 0UL, 0), Fields(rig, caster));
+        Assert.Empty(Run(rig, 2));
+    }
+
     // Killed by an enemy in the very tick of the strike, before the strike is looked at.
     [Theory]
     [InlineData(false)]

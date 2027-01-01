@@ -164,11 +164,24 @@ public sealed class CastTimingTests
 
     // The attack button held from the tick of the start triggers nothing up to the lock's last age, and at once on
     // the tick after.
+    public static TheoryData<string, int, bool> EveryLock()
+    {
+        TheoryData<string, int, bool> data = [];
+        foreach ((string key, int locked) in new[]
+        {
+            ("skill.whirlwind", 52), ("skill.leap-slam", 50), ("skill.ground-slam", 20), ("skill.dash-strike", 21),
+            ("skill.multishot", 14), ("skill.falling-star", 32), ("skill.frost-nova", 14), ("skill.war-cry", 14)
+        })
+        {
+            data.Add(key, locked, false);
+            data.Add(key, locked, true);
+        }
+
+        return data;
+    }
+
     [Theory]
-    [InlineData(CastRig.Dash, 21, false)]
-    [InlineData(CastRig.Dash, 21, true)]
-    [InlineData(CastRig.Leap, 50, false)]
-    [InlineData(CastRig.Leap, 50, true)]
+    [MemberData(nameof(EveryLock))]
     public void A_Held_Attack_Waits_For_The_Lock(string key, int locked, bool secondary)
     {
         using CastRig rig = new(A, B);
@@ -190,10 +203,7 @@ public sealed class CastTimingTests
     }
 
     [Theory]
-    [InlineData(CastRig.Dash, 21, false)]
-    [InlineData(CastRig.Dash, 21, true)]
-    [InlineData(CastRig.Leap, 50, false)]
-    [InlineData(CastRig.Leap, 50, true)]
+    [MemberData(nameof(EveryLock))]
     public void The_Lock_Includes_Its_Tick(string key, int locked, bool secondary)
     {
         using CastRig rig = new(A, B);
@@ -206,11 +216,16 @@ public sealed class CastTimingTests
 
         AuthoritativeActionResult started = Assert.Single(rig.Send(rig.Request(caster, ++sequence, key)));
         Assert.True(started.Accepted, started.Rejection?.Reason);
-        rig.Tick(locked - 5);
+        rig.Tick(locked - 6);
+        // Enough for everything below.
+        target.Combatant.SetMana(target.Combatant.MaxMana);
         target.Combatant.Health.ApplyDamage(20);
         CombatUseIntent attack = new(target.EyePosition, target.Facing);
+        // A new skill with no cooldown of its own running.
+        string other = key == CastRig.Dash ? "skill.frost-nova" : CastRig.Dash;
 
-        // Ages locked - 4 to locked.
+        // Ages locked - 5 to locked.
+        Assert.Equal(SkillLocked, Act(new SkillUseIntent(other)).Rejection?.Reason);
         Assert.Equal(AttackLocked, Act(attack).Rejection?.Reason);
         Assert.Equal(SkillLocked, Act(new SkillUseIntent(Bolt)).Rejection?.Reason);
         AuthoritativeActionResult mend = Act(new SkillUseIntent(Mend));
@@ -227,6 +242,36 @@ public sealed class CastTimingTests
         Assert.True(cleave.Accepted, cleave.Rejection?.Reason);
         AuthoritativeActionResult swing = Act(attack);
         Assert.True(swing.Accepted, swing.Rejection?.Reason);
+        AuthoritativeActionResult next = Act(new SkillUseIntent(other));
+        Assert.True(next.Accepted, next.Rejection?.Reason);
+    }
+
+    // The next action begins, and what the older cast has let go still strikes. at: the age of the action; hit: the
+    // age at which the older cast reaches an enemy that far along.
+    [Theory]
+    [InlineData("skill.ground-slam", "skill.frost-nova", 21, 6f, 37)]
+    [InlineData("skill.ground-slam", null, 21, 6f, 37)]
+    [InlineData("skill.multishot", null, 15, 8f, 19)]
+    [InlineData("skill.falling-star", null, 33, 3f, 56)]
+    [InlineData("skill.frost-nova", null, 15, 4f, 21)]
+    public void The_Next_Action_Eats_Nothing(string key, string? next, int at, float along, int hit)
+    {
+        using StrikeRig rig = new(A, B);
+        // Out of the nova's reach, which the wave passes on the way to it.
+        EnemyActor wolf = rig.Enemy(along);
+        rig.Cast(key);
+        rig.Until(at - 1);
+        IAuthoritativePlayerTarget caster = rig.Rig.Target(A);
+        IPlayerActionPayload payload = next == null
+            // Into the sky, where it meets nobody.
+            ? new CombatUseIntent(caster.EyePosition, Vector3.UnitY)
+            : new SkillUseIntent(next);
+
+        AuthoritativeActionResult result = Assert.Single(rig.Rig.Send(new PlayerActionMessage(A, 50, payload)));
+
+        Assert.True(result.Accepted, result.Rejection?.Reason);
+        rig.Until(70);
+        Assert.Equal([(hit, StrikeRig.Id(wolf))], rig.Hits);
     }
 
     private static void InventorySlot(CastRig rig, PlayerSessionId session, out int slot, out long instance)
