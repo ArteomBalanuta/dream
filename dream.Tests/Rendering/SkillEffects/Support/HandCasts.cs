@@ -124,6 +124,9 @@ internal sealed class HandCasts : IRunningCasts
         Count = kept;
     }
 
+    // Empties the list; serials go on, so that no cast is taken for an earlier one.
+    public void Clear() => (Count, StrengtheningCount) = (0, 0);
+
     public void Strengthen(int actor, float age, float total, bool local = false) =>
         _strengthenings[StrengtheningCount++] = new Strengthening
         {

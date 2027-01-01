@@ -26,6 +26,9 @@ internal sealed class DirectorRig : IRenderFaultSink
     public int End { get; private set; }
     public List<(string Source, Exception Fault)> Faults { get; } = [];
     public Vector3 ViewCentre { get; set; }
+    public AimPreview Aim { get; set; }
+    public bool Still { get; set; }
+    public double Clock { get; set; } = 1d;
 
     public void Report(string source, Exception exception) => Faults.Add((source, exception));
 
@@ -39,9 +42,9 @@ internal sealed class DirectorRig : IRenderFaultSink
 
     public void Draw(float seconds = 0f)
     {
-        SkillFxFrame frame = new(seconds, ViewCentre, Basis, 0f, 1f, false, 1d);
+        SkillFxFrame frame = new(seconds, ViewCentre, Basis, 0f, 1f, Still, Clock);
         Director.Advance(Casts, in frame);
-        End = Director.WriteHeld(Quads, 0, AimPreview.None);
+        End = Director.WriteHeld(Quads, 0, Aim);
     }
 
     public void Run(float seconds, float step = 1f / 64f)
