@@ -29,6 +29,10 @@ internal static class PoseBlender
     // Arms take the gait of their own speed from this difference on, world units per second.
     private const float ArmsApart = .02f;
 
+    // An arm turns at most this fast, which no clip of a movement does: a speed that jumps would whip it. Out of it comes
+    // what a reaction to a hit turns the arm by on top; the least is left to the movement.
+    private const float FastestArm = 11f * 60f * MathF.PI / 180f, LeastArm = 2f * 60f * MathF.PI / 180f;
+
     private static readonly int ForearmL = HumanJoints.IndexOf(HumanJoints.ForearmL);
     private static readonly int ForearmR = HumanJoints.IndexOf(HumanJoints.ForearmR);
 
@@ -71,9 +75,39 @@ internal static class PoseBlender
         // Two bent and twisted elbows mix to one with a little bend to the side, which an elbow has none of.
         state.Turns[ForearmL] = JointLimits.Clamp(ForearmL, state.Turns[ForearmL]);
         state.Turns[ForearmR] = JointLimits.Clamp(ForearmR, state.Turns[ForearmR]);
+        HoldTheArms(state, seconds);
         state.Turns.CopyTo(state.Shown, 0);
         state.ShownPelvis = state.Pelvis;
     }
+
+    private static void HoldTheArms(HumanMotionState state, float seconds)
+    {
+        bool struck = state.HitClip >= 0;
+        if (struck)
+        {
+            // The hit layer comes later and plays this step of its clip.
+            state.Clips.Sample(state.HitClip, state.HitClipAge, state.Scratch, out _);
+            state.Clips.Sample(state.HitClip, state.HitClipAge + seconds, state.Scratch2, out _);
+        }
+
+        for (int joint = 0; joint < Arms.Length && !state.Fresh; joint++)
+        {
+            if (!Arms[joint])
+            {
+                continue;
+            }
+
+            float most = FastestArm * seconds;
+            most = struck ? MathF.Max(most - Angle(state.Scratch[joint], state.Scratch2[joint]), LeastArm * seconds) : most;
+            float asked = Angle(state.Shown[joint], state.Turns[joint]);
+            if (asked > most)
+            {
+                state.Turns[joint] = Rotations.Between(state.Shown[joint], state.Turns[joint], most / asked);
+            }
+        }
+    }
+
+    private static float Angle(Quaternion from, Quaternion to) => Rotations.ToVector(to * Rotations.Inverse(from)).Length;
 
     // How much of a source is shown over those before it, smoothstep over the fade.
     public static float Weight(in PoseSource source) =>
