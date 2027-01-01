@@ -14,8 +14,9 @@ public readonly record struct CastClocks(double LocalTicks, double RenderTick, d
 
 // Every running cast of the eight new skills and every strengthening, each with its clock, start and end.
 // Own casts come from StartLocal, those of others from the records ClientSnapshotCastApplier publishes.
-// A cast ends by its last mark, by the server's message or by a refusal.
-// Render thread only. All arrays are made once: Advance and the readers allocate nothing.
+// A cast ends by its last mark, by the server's message, by a refusal, by the caster dying or being gone from
+// a snapshot, or by the own player leaving Combat mode.
+// Render thread only. All arrays are made once: Advance, LeaveCombat and the readers allocate nothing.
 public sealed class CastBook : IRunningCasts
 {
     public const int MaxStrengthenings = 64;
@@ -38,6 +39,7 @@ public sealed class CastBook : IRunningCasts
     private int _serial;
     private int _localActorId;
     private ulong _estimatedTick;
+    private double _renderTick;
     private bool _subscribed;
 
     public int Count => _listed;
@@ -110,6 +112,7 @@ public sealed class CastBook : IRunningCasts
         events.Subscribe<CastStartReceived>(OnStart);
         events.Subscribe<CastEndReceived>(OnEnd);
         events.Subscribe<StrengthenReceived>(OnStrengthen);
+        events.Subscribe<CastActorsSeen>(OnActors);
     }
 
     // The own cast that begins with command startCommand. Returns its Serial, 0 when it is not one to list.
@@ -150,11 +153,20 @@ public sealed class CastBook : IRunningCasts
             return;
         }
 
-        ref Entry entry = ref _casts[index];
-        float age = MathF.Max(0f, entry.View.AgeSeconds);
-        if (!entry.Cut && age < LastMarkSeconds(in entry))
+        CutAtPresentAge(ref _casts[index]);
+    }
+
+    // The own player left Combat mode with that command.
+    public void LeaveCombat(ulong command)
+    {
+        for (int i = 0; i < _count; i++)
         {
-            Cut(ref entry, age, age);
+            ref Entry entry = ref _casts[i];
+            // An end of the server's that has arrived already stands.
+            if (entry.View.IsLocal && !entry.Cut && !entry.EndPending && entry.StartCommand <= command)
+            {
+                EndAfter(ref entry, command - entry.StartCommand, CastEndReason.LeftCombat);
+            }
         }
     }
 
@@ -182,6 +194,7 @@ public sealed class CastBook : IRunningCasts
     {
         _localActorId = clocks.LocalActorId;
         _estimatedTick = clocks.EstimatedTick > 0d ? (ulong)clocks.EstimatedTick : 0UL;
+        _renderTick = clocks.RenderTick;
         AdvanceCasts(in clocks);
         AdvanceStrengthenings(in clocks);
     }
@@ -223,6 +236,7 @@ public sealed class CastBook : IRunningCasts
         _shownCount = 0;
         _localActorId = 0;
         _estimatedTick = 0;
+        _renderTick = 0d;
     }
 
     private void OnStart(CastStartReceived received)
@@ -257,6 +271,8 @@ public sealed class CastBook : IRunningCasts
 
         _casts[index].EndPending = true;
         _casts[index].End = end;
+        // The server's own word on the end counts, not the tick of the snapshot that showed the death.
+        _casts[index].DeathPending = false;
     }
 
     private void OnStrengthen(StrengthenReceived received)
@@ -294,6 +310,108 @@ public sealed class CastBook : IRunningCasts
                 StartTick = delta.StartTick,
                 EndTick = delta.EndTick
             };
+        }
+    }
+
+    // What a snapshot shows of the casters. Of the own player only a death counts: the list is not asked
+    // whether they are there.
+    private void OnActors(CastActorsSeen seen)
+    {
+        // Backwards, since an entry may be removed.
+        for (int i = _count - 1; i >= 0; i--)
+        {
+            ref Entry entry = ref _casts[i];
+            int actorId = entry.View.CasterActorId;
+            bool own = entry.View.IsLocal || actorId == _localActorId;
+            if (!TryFind(seen.Actors, actorId, out bool dead))
+            {
+                if (!own && seen.Complete)
+                {
+                    EndOfGone(i);
+                }
+            }
+            else if (dead && !entry.EndPending)
+            {
+                if (entry.View.IsLocal)
+                {
+                    CutAtPresentAge(ref entry);
+                }
+                else if (!entry.Cut && !entry.DeathPending && seen.Tick >= entry.StartTick)
+                {
+                    // Others are drawn behind the snapshot: the strikes up to the death are still to come.
+                    entry.DeathPending = true;
+                    entry.DeathTick = seen.Tick;
+                }
+            }
+        }
+
+        for (int i = _strengthCount - 1; i >= 0; i--)
+        {
+            ref Strength held = ref _strengths[i];
+            bool own = held.ActorId == _localActorId;
+            if (!TryFind(seen.Actors, held.ActorId, out bool dead))
+            {
+                if (own || !seen.Complete)
+                {
+                    continue;
+                }
+
+                if (held.AgeFromTick > _renderTick)
+                {
+                    Array.Copy(_strengths, i + 1, _strengths, i, --_strengthCount - i);
+                }
+                else
+                {
+                    held.EndTick = Math.Min(held.EndTick, (ulong)_renderTick);
+                }
+            }
+            else if (dead)
+            {
+                if (own)
+                {
+                    held.EndTick = Math.Min(held.EndTick, _estimatedTick == 0 ? seen.Tick : _estimatedTick);
+                }
+                else if (held.StartTick <= seen.Tick)
+                {
+                    held.EndTick = Math.Min(held.EndTick, seen.Tick);
+                }
+            }
+        }
+    }
+
+    private static bool TryFind(IReadOnlyList<ActorSnapshot> actors, int actorId, out bool dead)
+    {
+        for (int i = 0; i < actors.Count; i++)
+        {
+            ActorSnapshot actor = actors[i];
+            if (actor.ActorId == actorId)
+            {
+                dead = !actor.IsAlive || actor.CurrentHealth <= 0;
+                return true;
+            }
+        }
+
+        dead = false;
+        return false;
+    }
+
+    // A caster who is gone has no body: nothing more of the cast is shown.
+    private void EndOfGone(int index)
+    {
+        ref Entry entry = ref _casts[index];
+        float age = entry.View.AgeSeconds;
+        if (age < 0f)
+        {
+            RemoveAt(index);
+        }
+        else if (!entry.Cut)
+        {
+            CutAtPresentAge(ref entry);
+        }
+        else if (entry.View.BodyStopsAtSeconds > age)
+        {
+            // Cut already, by leaving Combat mode in the air: the body stops travelling too.
+            Cut(ref entry, entry.View.EndedAtSeconds, MathF.Max(entry.View.EndedAtSeconds, age));
         }
     }
 
@@ -425,6 +543,11 @@ public sealed class CastBook : IRunningCasts
                 ApplyEnd(ref entry);
             }
 
+            if (entry.DeathPending && clocks.RenderTick >= entry.DeathTick)
+            {
+                ApplyDeath(ref entry);
+            }
+
             float over = entry.Cut
                 ? MathF.Max(entry.View.EndedAtSeconds, entry.View.BodyStopsAtSeconds)
                 : LastMarkSeconds(in entry);
@@ -456,7 +579,12 @@ public sealed class CastBook : IRunningCasts
         }
 
         // The end names the first tick whose strikes no longer fell.
-        ulong a = end.Tick > end.StartTick ? end.Tick - end.StartTick : 0;
+        EndAfter(ref entry, end.Tick > end.StartTick ? end.Tick - end.StartTick : 0, end.Reason);
+    }
+
+    // a: the ticks from the start to the first one whose strikes no longer fall.
+    private static void EndAfter(ref Entry entry, ulong a, CastEndReason reason)
+    {
         float endedAt = (a > 0 ? a - 1 : 0) / TicksPerSecond;
         if (endedAt >= LastMarkSeconds(in entry))
         {
@@ -465,7 +593,7 @@ public sealed class CastBook : IRunningCasts
 
         // Who leaves Combat mode in the air still comes down: the body travels on, the cast is over.
         float bodyStopsAt = endedAt;
-        if (end.Reason == CastEndReason.LeftCombat
+        if (reason == CastEndReason.LeftCombat
             && entry.Timing is { MovesBody: true, Motion: { } motion }
             && a > (ulong)motion.MoveStartTick
             && a <= (ulong)motion.MoveEndTick)
@@ -476,10 +604,32 @@ public sealed class CastBook : IRunningCasts
         Cut(ref entry, endedAt, bodyStopsAt);
     }
 
+    // A death seen in a snapshot: the strikes up to its tick fell.
+    private static void ApplyDeath(ref Entry entry)
+    {
+        entry.DeathPending = false;
+        float endedAt = (entry.DeathTick - entry.StartTick) / TicksPerSecond;
+        if (!entry.Cut && endedAt < LastMarkSeconds(in entry))
+        {
+            Cut(ref entry, endedAt, endedAt);
+        }
+    }
+
+    // Nothing ends at or after its last mark.
+    private static void CutAtPresentAge(ref Entry entry)
+    {
+        float age = MathF.Max(0f, entry.View.AgeSeconds);
+        if (!entry.Cut && age < LastMarkSeconds(in entry))
+        {
+            Cut(ref entry, age, age);
+        }
+    }
+
     private static void Cut(ref Entry entry, float endedAt, float bodyStopsAt)
     {
         entry.Cut = true;
         entry.EndPending = false;
+        entry.DeathPending = false;
         entry.View = entry.View with { EndedAtSeconds = endedAt, BodyStopsAtSeconds = bodyStopsAt };
     }
 
@@ -572,6 +722,8 @@ public sealed class CastBook : IRunningCasts
         public bool Cut;
         public bool EndPending;
         public CastEndDelta End;
+        public bool DeathPending;       // of another's cast: a snapshot showed the caster dead
+        public ulong DeathTick;
     }
 
     private struct Strength

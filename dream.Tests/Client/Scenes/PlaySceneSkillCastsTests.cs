@@ -1,6 +1,7 @@
 using System.Reflection;
 using OpenTK.Mathematics;
 using Xunit;
+using Dream.Client.Input;
 using Dream.Client.Replication;
 using Dream.Client.Scenes;
 using Dream.Client.Skills;
@@ -30,7 +31,7 @@ public sealed class PlaySceneSkillCastsTests
     private const string Bolt = "skill.bolt";
     private const BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    private sealed class Fixture : IAsyncDisposable
+    internal sealed class Fixture : IAsyncDisposable
     {
         private readonly MigrationTestDatabase _db = new();
 
@@ -48,7 +49,12 @@ public sealed class PlaySceneSkillCastsTests
 
         public T Field<T>(string name) => (T)typeof(PlayScene).GetField(name, Fields)!.GetValue(Scene)!;
 
-        public static async Task<Fixture> StartAsync()
+        public ServerSnapshotEnvelope Snapshot =>
+            Field<ClientProtocolSession>("_clientProtocol").Context.LastSnapshot!.Value;
+
+        // acknowledged: a snapshot that names one of this client's commands has arrived, as it has long before
+        // anyone casts in the game. Without one nothing is ready.
+        public static async Task<Fixture> StartAsync(bool acknowledged = true)
         {
             Fixture fixture = new();
             DedicatedServerHost host = ServerBootstrap.CreateAuthoritativeHost(ServerBootstrap.CreatePersistenceBundle(
@@ -56,6 +62,17 @@ public sealed class PlaySceneSkillCastsTests
             fixture.Server = await WireLoopbackServer.StartAsync(host);
             fixture.Client = await HeadlessPlayScene.JoinAsync(fixture.Server, Session);
             typeof(PlayScene).GetField("_commandTicks", Fields)!.SetValue(fixture.Scene, fixture.Ticks);
+            if (acknowledged)
+            {
+                await fixture.Client.SendCommandAsync(default, Vector3.UnitZ, attack: false);
+                await fixture.Server.TickAsync();
+                Assert.True(await fixture.Client.FlushAsync());
+                await fixture.Client.PumpUntilAsync(
+                    client => client.Applied.OfType<ServerSnapshotMessage>()
+                        .Any(message => message.Snapshot.LastAcceptedCommandSequences.ContainsKey(Session)),
+                    "a snapshot that acknowledges a command");
+            }
+
             fixture.Client.Quickbar.ApplyInventory(fixture.Client.Inventory!.Value with
             {
                 Quickbar =
@@ -73,14 +90,34 @@ public sealed class PlaySceneSkillCastsTests
 
         public void Update() => Scene.UpdateSkillCasting(null, null, default(WorldPointerState), gateOpen: true);
 
+        public void Bind(int slot, string skillKey) =>
+            Client.Quickbar.ApplyInventory(Client.Inventory!.Value with
+            {
+                Quickbar = [new QuickbarSlotSnapshot(slot, QuickbarEntryKind.Skill, skillKey)]
+            });
+
+        public void AdvanceTicks(int count)
+        {
+            List<PlayerCommandFrame> commands = [];
+            for (int i = 0; i < count; i++)
+            {
+                Ticks.Advance(1d / 64d, commands, static (list, command, _) => list.Add(command));
+            }
+
+            Assert.Equal(count, commands.Count);
+        }
+
         public void Press(int slot)
         {
             Assert.True(Scene.PressQuickbarSlot(slot));
             Update();
         }
 
-        // The requests the scene has made so far, and the last of them as the server read it.
-        public ulong Requests => Field<Dream.Client.Networking.ClientActionSequenceTracker>("_actionSequences").NextActionSequence() - 1;
+        // The requests the scene has made so far, and the last of them as the server read it. Read without taking
+        // a number, so that it can be asked again.
+        public ulong Requests => (ulong)typeof(Dream.Client.Networking.ClientActionSequenceTracker)
+            .GetField("_nextActionSequence", Fields)!
+            .GetValue(Field<Dream.Client.Networking.ClientActionSequenceTracker>("_actionSequences"))! - 1;
 
         public async Task<PlayerActionMessage> ReadAsync(ulong sequence)
         {
@@ -271,6 +308,137 @@ public sealed class PlaySceneSkillCastsTests
         Assert.Equal(new SkillUseIntent(Bolt), intent);
         Assert.False(f.Motion.State.IsActive);
         Assert.Equal(AimPreview.None, f.Field<AimPreview>("_aimPreview"));
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task The_Cooldown_Counts_At_The_Start_Tick(int past, bool cast)
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        f.AdvanceTicks(10);
+        ServerSnapshotEnvelope snapshot = f.Snapshot;
+        ulong acknowledged = snapshot.LastAcceptedCommandSequences[Session];
+        int starved = snapshot.Actors.Single(actor => actor.SessionId == Session).StarvedTicks;
+        // The next command is number 11.
+        ulong start = snapshot.ServerTick + (11UL - acknowledged) - (ulong)starved;
+        f.Client.Quickbar.ApplyVitals(new ServerPlayerVitals(
+            100, 100, [new AbilityCooldown(Dash, (ulong)((long)start + past))]));
+
+        f.Press(0);
+
+        Assert.Equal(cast ? 1UL : 0UL, f.Requests);
+        Assert.Equal(cast ? null : CastChecks.Say(CastRefusal.OnCooldown), f.Line);
+    }
+
+    [Fact]
+    public async Task Without_An_Acknowledged_Command_Nothing_Is_Ready()
+    {
+        await using Fixture f = await Fixture.StartAsync(acknowledged: false);
+
+        f.Press(0);
+
+        Assert.Equal(CastChecks.Say(CastRefusal.OnCooldown), f.Line);
+        Assert.Equal(0UL, f.Requests);
+    }
+
+    [Fact]
+    public async Task An_Unanswered_Cast_Holds_Its_Mana_And_Cools()
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        f.Client.Quickbar.ApplyVitals(new ServerPlayerVitals(20, 100, []));
+        f.Press(0);
+        f.AdvanceTicks(60);
+        f.Client.World.EndSkillMotion(1);
+
+        f.Press(0);
+        Assert.Equal(CastChecks.Say(CastRefusal.OnCooldown), f.Line);
+
+        // 20 less the 10 of the dash is too little for the 15 of the leap.
+        f.Press(1);
+        Assert.Equal(CastChecks.Say(CastRefusal.NotEnoughMana), f.Line);
+        Assert.Equal(1UL, f.Requests);
+
+        f.Answer(1, accepted: true);
+        f.Press(1);
+        Assert.Equal(2UL, f.Requests);
+    }
+
+    [Fact]
+    public async Task The_Newest_Mode_Counts()
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        foreach ((ulong sequence, PlayerInteractionMode mode) in new[]
+        {
+            (1000UL, PlayerInteractionMode.Building), (1001UL, PlayerInteractionMode.Combat)
+        })
+        {
+            f.Client.World.AdvancePredictionTick(
+                sequence,
+                1f / 64f,
+                PlayerCommandFrame.CreateIdle(PlayerSessionId.LocalDefault, sequence) with
+                {
+                    RequestedMode = new PlayerModeSwitchIntent(mode)
+                },
+                default(PlayerSimulationTuning).WithAuthoritativeMovement());
+        }
+
+        // A snapshot from between the two requests.
+        f.Client.World.SetAuthoritativeInteractionMode(PlayerInteractionMode.Building);
+
+        f.Press(0);
+
+        Assert.Equal(1UL, f.Requests);
+    }
+
+    [Theory]
+    [InlineData("skill.whirlwind", ClickGoalKind.Walk)]
+    [InlineData("skill.ground-slam", ClickGoalKind.None)]
+    [InlineData(Dash, ClickGoalKind.None)]
+    public async Task Whirlwind_Keeps_The_Walk(string key, ClickGoalKind after)
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        f.Bind(0, key);
+        ClickMoveController walk = (ClickMoveController)typeof(PlayScene)
+            .GetProperty("_clickMove", Fields)!.GetValue(f.Scene)!;
+        FieldInfo goal = typeof(ClickMoveController).GetField("_goal", Fields)!;
+        goal.SetValue(walk, ClickGoalKind.Walk);
+
+        f.Press(0);
+
+        Assert.Equal(1UL, f.Requests);
+        Assert.Equal(after, walk.Goal);
+    }
+
+    [Fact]
+    public async Task Jump_And_Key_Questions()
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        f.Bind(0, "skill.whirlwind");
+        Assert.False(f.Scene.SkillBarsJump());
+
+        f.Press(0);
+        Assert.True(f.Scene.SkillBarsJump());
+        f.AdvanceTicks(60);
+        Assert.False(f.Scene.SkillBarsJump());
+
+        typeof(PlayScene).GetField("_commandTicks", Fields)!.SetValue(f.Scene, null);
+        Assert.False(f.Scene.SkillBarsJump());
+
+        foreach (string key in new[]
+        {
+            "skill.whirlwind", Leap, "skill.ground-slam", Dash,
+            "skill.multishot", "skill.falling-star", "skill.frost-nova", "skill.war-cry"
+        })
+        {
+            Assert.True(PlayScene.StartsWithKeyPress(key), key);
+        }
+
+        foreach (string key in new[] { "skill.cleave", Bolt, "skill.mend", "skill.nothing" })
+        {
+            Assert.False(PlayScene.StartsWithKeyPress(key), key);
+        }
     }
 
     [Fact]

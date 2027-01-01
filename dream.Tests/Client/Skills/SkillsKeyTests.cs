@@ -25,6 +25,35 @@ public class SkillsKeyTests
         Assert.Equal(expected, SkillsKey.For(settings));
     }
 
+    [Theory]
+    [InlineData(Keys.Comma, Keys.Period, "K")]
+    [InlineData(Keys.K, Keys.Period, "L")]
+    [InlineData(Keys.L, Keys.K, "O")]
+    public void The_Name_For_The_Controls(Keys left, Keys right, string expected)
+    {
+        TacticalCameraSettings settings = TacticalCameraSettings.Default with
+        {
+            RotateLeftBinding = CameraBinding.Of(left),
+            RotateRightBinding = CameraBinding.Of(right)
+        };
+
+        Assert.Equal(expected, SkillsKey.NameFor(new CameraBindingEditor(() => settings, _ => { })));
+        Assert.Equal("Skills", SkillsKey.Effect);
+    }
+
+    [Fact]
+    public void The_Name_For_Three_Bound_Keys_Is_J()
+    {
+        TacticalCameraSettings settings = TacticalCameraSettings.Default with
+        {
+            RotateLeftBinding = CameraBinding.Of(Keys.O),
+            RotateRightBinding = CameraBinding.Of(Keys.L),
+            RotateDragBinding = CameraBinding.Of(Keys.K)
+        };
+
+        Assert.Equal("J", SkillsKey.NameFor(new CameraBindingEditor(() => settings, _ => { })));
+    }
+
     [Fact]
     public void A_Mouse_Button_Holds_No_Key()
     {
