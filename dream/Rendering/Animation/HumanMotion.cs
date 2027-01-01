@@ -13,17 +13,26 @@ internal static class HumanMotion
     // A longer drawn step is a jump to another place.
     private const float LongestStep = 3f;
 
+    // The most of one tick's way at the fastest stride that later frames still take.
+    public const float MostOwed = LocomotionSelector.FastestStride / 64f;
+
+    // A drawn correction faster than this carries feet and cloth along, world units per second.
+    private const float FastestCorrection = 6f;
+
+    // The most the drawn figure turns: 14 degrees in a frame of 60 Hz. Aim and attacks keep the game's yaw.
+    private const float FastestTurn = 840f * MathF.PI / 180f;
+
     private const float RigToWorld = HumanFigure.TargetWorldHeight / HumanFigure.RestHeight;
 
     public static void Solve(HumanMotionState state, in ActorMotionInputs inputs, float seconds)
     {
         // Stage 0: reset check.
-        Vector2 step = inputs.Position.Xz - state.LastPosition.Xz;
+        Vector3 drawn = inputs.Position - state.LastPosition;
         if (state.Fresh
             || !string.Equals(state.Identity, inputs.Identity, StringComparison.Ordinal)
             || inputs.Discontinuity
             || seconds > LongestSeconds
-            || step.Length > LongestStep
+            || drawn.Length > LongestStep
             || (inputs.IsAlive && !state.WasAlive))
         {
             state.StartFresh();
@@ -31,14 +40,22 @@ internal static class HumanMotion
 
         // Stage 1: drawn step.
         seconds = MathF.Min(seconds, LongestSeconds);
-        state.Step = state.Fresh ? 0f : step.Length;
+        state.Seconds = seconds;
+        state.Step = state.Fresh ? 0f : drawn.Xz.Length;
+        state.Moved = state.Fresh ? Vector3.Zero : WithoutCorrection(drawn, inputs.Velocity * seconds, seconds) / RigToWorld;
         state.Speed = inputs.Velocity.Xz.Length;
         state.Identity = inputs.Identity;
         state.LastPosition = inputs.Position;
         state.WasAlive = inputs.IsAlive;
         if (inputs.Facing.Xz.LengthSquared > 1e-6f)
         {
-            state.Yaw = MathF.Atan2(inputs.Facing.X, inputs.Facing.Z);
+            float turn = Rotations.Wrap(MathF.Atan2(inputs.Facing.X, inputs.Facing.Z) - state.Yaw);
+            state.YawStep = state.Fresh ? 0f : Math.Clamp(turn, -FastestTurn * seconds, FastestTurn * seconds);
+            state.Yaw = Rotations.Wrap(state.Yaw + (state.Fresh ? turn : state.YawStep));
+        }
+        else
+        {
+            state.YawStep = 0f;
         }
 
         LocomotionSelector.Apply(state, in inputs, seconds);
@@ -58,6 +75,13 @@ internal static class HumanMotion
         ContactFeed.Apply(state, in inputs, seconds);
         state.Fresh = false;
     }
+
+    // A server correction moves the whole figure: what would trail behind comes along.
+    private static Vector3 WithoutCorrection(Vector3 drawn, Vector3 own, float seconds) =>
+        new(
+            (drawn.Xz - own.Xz).Length > FastestCorrection * seconds ? own.X : drawn.X,
+            MathF.Abs(drawn.Y - own.Y) > FastestCorrection * seconds ? own.Y : drawn.Y,
+            (drawn.Xz - own.Xz).Length > FastestCorrection * seconds ? own.Z : drawn.Z);
 
     // World matrices, sockets and the report.
     private static void Publish(HumanMotionState state, in ActorMotionInputs inputs)
@@ -80,14 +104,9 @@ internal static class HumanMotion
         Matrix4 model = Matrix4.CreateScale(RigToWorld)
             * Matrix4.CreateRotationY(state.Yaw)
             * Matrix4.CreateTranslation(inputs.Position + HumanFigure.BodyCenterToFootOffset);
-        int clip = state.Clip;
+        int clip = state.ReportedClip;
         ActorAnimationReport report = new(
-            clip < 0 ? string.Empty : state.Clips.NameOf(clip),
-            state.Phase,
-            clip < 0 ? 0f : state.IsGait(clip) ? state.Speed / state.Clips.Speed(clip) : 1f,
-            null,
-            0f,
-            0f);
+            clip < 0 ? string.Empty : state.Clips.NameOf(clip), state.ReportedPhase, state.ReportedRate, null, 0f, state.StrideTurn);
         state.Pose.Publish(in model, state.HitFlash, !inputs.IsAlive, false, in report);
     }
 }

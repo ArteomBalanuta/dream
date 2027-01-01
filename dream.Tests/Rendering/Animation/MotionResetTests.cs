@@ -1,3 +1,4 @@
+using Dream.Rendering.Animation;
 using Dream.Rendering.Contracts;
 using OpenTK.Mathematics;
 using Xunit;
@@ -120,6 +121,94 @@ public sealed class MotionResetTests
         rig.System.Advance([rig.Facts], MotionRig.Frame);
 
         Assert.True(rig.Pose.Revision > before, $"{rig.Pose.Revision} after {before}");
+    }
+
+    [Fact]
+    public void ASnapThatIsPartlyHeightStartsFresh()
+    {
+        MotionRig rig = Walking();
+        rig.Facts = rig.Facts with { Position = rig.Facts.Position + new Vector3(2.5f, 2f, 0f) };
+        rig.Step();
+
+        Assert.InRange(rig.Pose.Report.Phase, .66f, .7f);
+    }
+
+    // No work grows with the frames gone by: the record's revision is set in one step, above every retired one.
+    [Fact]
+    public void ARecordTakenLateInASessionIsReadyAtOnce()
+    {
+        MotionRig rig = new();
+        for (int i = 0; i < 1000; i++)
+        {
+            rig.System.Advance([rig.Facts], MotionRig.Frame);
+        }
+
+        uint before = rig.Pose.Revision;
+        for (int i = 0; i < 20; i++)
+        {
+            rig.System.Advance([], MotionRig.Frame);
+        }
+
+        ActorMotionInputs late = rig.Facts with { Actor = new ActorKey(ActorKind.Villager, 9) };
+        rig.System.Advance([rig.Facts, late], MotionRig.Frame);
+
+        Assert.InRange(rig.System.HeldPoses, 0, 1);
+        Assert.True(rig.Solved(late.Actor).Revision > before);
+        Assert.True(rig.Pose.Revision > before);
+    }
+
+    // Everything an actor keeps between frames goes with a fresh start: it looks like one never seen before.
+    [Theory]
+    [InlineData("identity")]
+    [InlineData("teleport")]
+    [InlineData("respawn")]
+    [InlineData("absence")]
+    public void NothingOfBeforeIsLeftAfterAFreshStart(string how)
+    {
+        MadeUpMoves clips = new();
+        MotionCourse course = new(clips);
+        course.Go(4f, 30f);
+        course.Run(1f);
+        course.Facing = 120f;
+        course.Facts = course.Facts with { HitSerial = 3, HitFrom = Vector3.UnitX };
+        course.Go(1.72f, -90f);
+        course.Run(.05f);
+        course.Jump();
+        course.Run(.2f);
+
+        ActorMotionInputs facts = course.Facts with
+        {
+            Position = new Vector3(0f, .5f, 0f), Velocity = Vector3.Zero, Facing = Vector3.UnitZ, MoveIntent = false,
+            Grounded = true,
+        };
+        switch (how)
+        {
+            case "identity":
+                facts = facts with { Identity = "another" };
+                break;
+            case "teleport":
+                facts = facts with { Discontinuity = true };
+                break;
+            case "respawn":
+                course.System.Advance([course.Facts with { IsAlive = false }], MotionRig.Frame);
+                break;
+            default:
+                for (int i = 0; i < 6; i++)
+                {
+                    course.System.Advance([], .05f);
+                }
+
+                break;
+        }
+
+        course.System.Advance([facts], MotionRig.Frame);
+        ActorMotionSystem unseen = new(clips);
+        unseen.Advance([facts], MotionRig.Frame);
+
+        Assert.True(unseen.TryGet(facts.Actor, out ActorPose? fresh));
+        Assert.Equal(fresh.Joints.ToArray(), course.Pose.Joints.ToArray());
+        Assert.Equal(fresh.ModelMatrix, course.Pose.ModelMatrix);
+        Assert.Equal(fresh.HitFlash, course.Pose.HitFlash);
     }
 
     [Fact]

@@ -40,6 +40,12 @@ internal sealed class FakeHumanClips : IHumanClips
 
     public float Speed(int clip) => clip == Walk ? WalkSpeed : 0f;
 
+    public float Direction(int clip) => 0f;
+
+    public float Landing(int clip) => 0f;
+
+    public float StanceShare(int clip) => clip == Walk ? .5f : 1f;
+
     public bool Loops(int clip) => true;
 
     public bool InContact(int clip, int foot, float phase) => clip != Walk || (phase + (foot * .5f)) % 1f < .5f;
@@ -108,13 +114,16 @@ internal sealed class MotionRig
         new ActorKey(ActorKind.RemotePlayer, 3), "someone", new Vector3(0f, .5f, 0f), Vector3.UnitZ, Vector3.Zero,
         MoveIntent: false, Grounded: true, IsAlive: true, Discontinuity: false);
 
-    public MotionRig(FakeHumanClips? clips = null)
+    private readonly IHumanClips _clips;
+
+    public MotionRig(IHumanClips? clips = null)
     {
-        Clips = clips ?? new FakeHumanClips();
-        System = new ActorMotionSystem(Clips);
+        _clips = clips ?? new FakeHumanClips();
+        System = new ActorMotionSystem(_clips);
     }
 
-    public FakeHumanClips Clips { get; }
+    // The two made-up clips, of a rig that has them.
+    public FakeHumanClips Clips => (FakeHumanClips)_clips;
 
     public ActorMotionSystem System { get; }
 
