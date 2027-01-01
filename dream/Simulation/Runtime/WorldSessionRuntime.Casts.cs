@@ -255,6 +255,9 @@ public sealed partial class WorldSessionRuntime
     // strike, since an earlier cast of the same pass may have killed them.
     private void AdvanceCasts(ulong tick)
     {
+        // Before any strike, so that an older wave of a shouter is raised on the tick of the shout.
+        BeginStrengthenings(tick);
+
         // A strike publishes events but never adds a cast, so the list is stable while walking it.
         int write = 0;
         for (int read = 0; read < _casts.Count; read++)
@@ -276,6 +279,41 @@ public sealed partial class WorldSessionRuntime
 
         _casts.RemoveRange(write, _casts.Count - write);
         _struckCastTick = tick;
+    }
+
+    // A shout strengthens its caster from the tick its strike is due, if they still stand there to shout it.
+    // Whoever does not is left to KeepCast, which drops the cast and tells its end.
+    private void BeginStrengthenings(ulong tick)
+    {
+        foreach (SkillCast cast in _casts)
+        {
+            int age = (int)(tick - cast.StartTick);
+            if (cast.Skill.Kind != SkillKind.Shout
+                || cast.Announced
+                || age < cast.Skill.Timing.TickOf(SkillMarkKind.Strike)
+                || cast.Skill.Timing.IsOver(age)
+                || !_sessions.TryGet(cast.Message.SessionId, out ConnectedPlayer? player)
+                || player == null
+                || !TryResolveAuthoritativePlayerTarget(
+                    cast.Message.SessionId, out _, out IAuthoritativePlayerTarget? target)
+                || target == null
+                || !ReferenceEquals(target.Combatant, cast.Caster)
+                || !target.IsSpawned
+                || !target.IsAlive
+                || !cast.Caster.Health.IsAlive
+                || target.InteractionMode != PlayerInteractionMode.Combat)
+            {
+                continue;
+            }
+
+            // A second shout sets start and end anew.
+            player.StrengthenStartTick = tick;
+            player.StrengthenEndTick = tick + (ulong)Math.Max(0, cast.Skill.StrengthenTicks);
+            player.StrengthenPercent = cast.Skill.StrengthenPercent;
+            QueueStrengthening(new StrengthenDelta(
+                cast.ActorId, player.StrengthenStartTick, player.StrengthenEndTick, player.StrengthenPercent));
+            cast.Announced = true;
+        }
     }
 
     // Drops the casts of whoever died or left Combat mode, except that a cut that has not struck yet is left to
