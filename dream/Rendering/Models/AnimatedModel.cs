@@ -77,6 +77,16 @@ public class AnimatedModel : IDisposable
     // The view and projection of the current BeginRender, for a switch to an alpha-mask program.
     private Matrix4 _renderView = Matrix4.Identity;
     private Matrix4 _renderProjection = Matrix4.Identity;
+
+    // The surface map of a marked actor asset (enemyFragment.glsl uSurfaceMap), on a unit of its own below the
+    // shadow maps. Render pins the sampler to it for the program's life.
+    public const string SurfaceMapUniform = "uSurfaceMap";
+    public const int SurfaceMapTextureUnit = 4;
+
+    // True when a material has a surface map; only then is the eye of the render worked out.
+    private bool _hasSurfaceMaps;
+    private Vector3 _renderEye;
+
     // True between a depthOnly BeginRender and its EndRender (see BeginRender).
     private bool _depthOnly;
     // The rest pose, drawn when no instance is given; never animated.
@@ -168,8 +178,10 @@ public class AnimatedModel : IDisposable
                 EmissiveFactor = source.EmissiveFactor,
                 EmissiveUvScroll = source.EmissiveUvScroll,
                 BaseColorTexture = UploadTexture(source.BaseColorTexture),
-                EmissiveTexture = UploadTexture(source.EmissiveTexture)
+                EmissiveTexture = UploadTexture(source.EmissiveTexture),
+                SurfaceTexture = UploadTexture(source.SurfaceTexture)
             };
+            _hasSurfaceMaps |= materialData.SurfaceTexture != -1;
 
             // Set texture presence flags
             materialData.HasBaseColorTexture = materialData.BaseColorTexture != -1;
@@ -373,6 +385,11 @@ public class AnimatedModel : IDisposable
         // Kept for a switch to the program's alpha-mask variant in the middle of this render.
         _renderView = view;
         _renderProjection = projection;
+        if (_hasSurfaceMaps)
+        {
+            // The marked asset's light needs the eye, which no one else writes for these draws.
+            _renderEye = Matrix4.Invert(view).ExtractTranslation();
+        }
     }
 
     // Draws the rest pose.
@@ -624,6 +641,10 @@ public class AnimatedModel : IDisposable
         program.SetEquipmentSurface(Vector4.Zero);
         program.SetEquipmentEye(Vector3.Zero);
         program.SetEquipmentDetail(Vector4.Zero);
+        // Off until a primitive's material turns it on (SetMaterialProperties).
+        program.SetVector4("uActorMaterial", Vector4.Zero);
+        program.SetVector3("uItemTintPrimary", Vector3.Zero);
+        program.SetVector3("uItemTintAccent", Vector3.Zero);
         program.SetVector2("uWind", Wind);
         if (!instanced)
         {
@@ -733,6 +754,20 @@ public class AnimatedModel : IDisposable
         // Bind textures
         SetTexture(shader, "material.baseColorTexture", 0, material.BaseColorTexture);
         SetTexture(shader, "material.emissiveTexture", 3, material.EmissiveTexture);
+
+        // A marked actor asset is shaded by its surface map and keeps its own colours; every other material
+        // writes zeros, so the branch of the program stays off.
+        bool marked = material.SurfaceTexture != -1;
+        Vector3 tint = marked ? Vector3.One : Vector3.Zero;
+        shader.SetVector4("uActorMaterial", marked ? new Vector4(1f, 0f, 0f, 0f) : Vector4.Zero);
+        shader.SetVector3("uItemTintPrimary", tint);
+        shader.SetVector3("uItemTintAccent", tint);
+        if (marked)
+        {
+            shader.SetEquipmentEye(_renderEye);
+        }
+
+        SetTexture(shader, "uSurfaceMap", SurfaceMapTextureUnit, material.SurfaceTexture);
     }
 
 
@@ -825,6 +860,7 @@ public class AnimatedModel : IDisposable
         public AlphaMode AlphaMode;
         public int BaseColorTexture = -1;
         public int EmissiveTexture = -1;
+        public int SurfaceTexture = -1;
 
         // Add texture presence flags
         public bool HasBaseColorTexture;

@@ -1,0 +1,61 @@
+using Dream.Rendering.Contracts;
+using OpenTK.Mathematics;
+
+namespace Dream.Rendering.Animation;
+
+// A foot that landed in the newest frame.
+internal readonly record struct FootContact(ActorKey Actor, int Foot, Vector3 Position, float Speed);
+
+// The feet that landed in the newest frame, for the footsteps.
+internal sealed class ContactFeed
+{
+    private const float SoonestAgain = .12f;
+    private const float LeastWeight = .5f;
+
+    private static readonly int[] Feet = [HumanJoints.IndexOf(HumanJoints.FootL), HumanJoints.IndexOf(HumanJoints.FootR)];
+
+    private FootContact[] _contacts = new FootContact[32];
+    private int _count;
+
+    public ReadOnlySpan<FootContact> Contacts => _contacts.AsSpan(0, _count);
+
+    // Marks in the state the feet whose contact begins in this frame and can be heard.
+    public static void Apply(HumanMotionState state, in ActorMotionInputs inputs, float seconds)
+    {
+        state.Landed = 0;
+        bool quiet = state.Fresh || !inputs.Grounded || !inputs.IsAlive || PoseBlender.Weight(state) < LeastWeight;
+        for (int foot = 0; foot < Feet.Length; foot++)
+        {
+            state.SinceContact[foot] += seconds;
+            bool down = state.Clip < 0 || state.Clips.InContact(state.Clip, foot, state.Phase);
+            if (down && !state.Down[foot] && !quiet && state.SinceContact[foot] >= SoonestAgain)
+            {
+                state.Landed |= 1 << foot;
+                state.SinceContact[foot] = 0f;
+            }
+
+            state.Down[foot] = down;
+        }
+    }
+
+    public void Clear() => _count = 0;
+
+    public void Collect(HumanMotionState state)
+    {
+        for (int foot = 0; foot < Feet.Length; foot++)
+        {
+            if ((state.Landed & (1 << foot)) == 0)
+            {
+                continue;
+            }
+
+            if (_count == _contacts.Length)
+            {
+                Array.Resize(ref _contacts, _count * 2);
+            }
+
+            Vector3 place = Vector3.TransformPosition(state.Pose.Joints[Feet[foot]].Row3.Xyz, state.Pose.ModelMatrix);
+            _contacts[_count++] = new FootContact(state.Pose.Actor, foot, place, state.Speed);
+        }
+    }
+}

@@ -59,7 +59,9 @@ internal enum HudCaptureVerb : byte
     // cam:free, cam:follow set the anchor mode; cam:reset puts the camera back on the default pose.
     CamFree,
     CamFollow,
-    CamReset
+    CamReset,
+    // wear:<id>|off shows one item on the local player, on screen only; HudCaptureWearStep reads the text.
+    Wear
 }
 
 // Keys a capture script can hold, by name (keys:w+space:30).
@@ -299,6 +301,9 @@ internal readonly record struct HudCaptureStepSpec(HudCaptureVerb Verb, int A, i
                 return true;
             case "tod" when parts.Length == 2 && TryParseTimeOfDay(parts[1], out int minutes):
                 spec = new(HudCaptureVerb.TimeOfDay, minutes, 0);
+                return true;
+            case "wear" when HudCaptureWearStep.IsStep(token):
+                spec = new(HudCaptureVerb.Wear, 0, 0);
                 return true;
             case "chat" when parts.Length == 2 && (parts[1] == "open" || parts[1] == "close"):
                 spec = new(HudCaptureVerb.Chat, parts[1] == "open" ? 1 : 0, 0);

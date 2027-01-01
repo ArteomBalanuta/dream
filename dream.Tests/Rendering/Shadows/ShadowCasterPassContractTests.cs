@@ -280,6 +280,21 @@ public class ShadowCasterPassContractTests
     }
 
     [Fact]
+    public void The_New_Figures_Cast_Beside_The_Other_Actors_And_Are_Cleared_With_Them()
+    {
+        string render = Strip(Read("dream", "Rendering", "Core", "Render.Shadows.cs"));
+
+        string casters = render[render.IndexOf("internal void DrawShadowCasters(", StringComparison.Ordinal)..];
+        Match draw = Regex.Match(
+            casters,
+            @"_remotePlayerRenderer\.DrawCasters\(in view\);\s*if \(FigureSwitch\.UseNew\)\s*\{\s*_figureRenderer\.DrawCasters\(GetShader\(ShadowDepthShaderName\), in view\);\s*\}");
+        Assert.True(draw.Success, "the new figures cast after the remote players");
+
+        string prepare = render[render.IndexOf("public void PrepareShadows", StringComparison.Ordinal)..];
+        Assert.Matches(@"finally\s*\{[^{}]*_figureRenderer\.ClearCasters\(\);[^{}]*\}", prepare);
+    }
+
+    [Fact]
     public void Shadow_Lifetime_Is_Wired_Into_Render()
     {
         string lifetime = Read("dream", "Rendering", "Core", "Render.Lifetime.cs");

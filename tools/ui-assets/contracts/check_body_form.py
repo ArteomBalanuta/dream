@@ -230,8 +230,9 @@ def figure_tables(rig: dict, built: dict) -> list[str]:
     from figure import _family
 
     found = []
-    if _family.assets() != []:
-        found.append(f"figure: assets {_family.assets()} for []")
+    made = sorted(set(_family.assets()) & {"form", "sculpt", "body_form"})
+    if made:
+        found.append(f"figure: assets() names {made}; form.py and sculpt.py make no asset")
     held_artkit, real_content = sys.modules.get("artkit"), form.content
     try:
         sys.modules["artkit"] = ModuleType("artkit")

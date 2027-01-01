@@ -157,6 +157,23 @@ public class ShadowCasterSelectionTests
     }
 
     [Fact]
+    public void A_New_Figure_Is_Left_Out_Of_The_Light_It_Carries_And_No_Other()
+    {
+        Dream.Tests.Rendering.Actors.FigureRecorder figures = new();
+        Dream.Rendering.Actors.LocalPlayerRenderer local = figures.Local();
+        local.HeldLightActorId = 9;
+
+        local.Draw(
+            new Dream.Client.Presentation.LocalPlayerPresentationState(Vector3.Zero, -Vector3.UnitZ, false),
+            new Camera(Vector3.Zero),
+            0.016f);
+
+        int owner = Assert.Single(figures.Requests).ShadowOwnerId;
+        Assert.True(ShadowActorCasters.IsExcluded(owner, excludeOwner: 9));
+        Assert.False(ShadowActorCasters.IsExcluded(owner, excludeOwner: 4));
+    }
+
+    [Fact]
     public void The_Static_Walk_Does_Not_Keep_Mesh_Handles_Past_The_Pass()
     {
         RecordingStore store = new();

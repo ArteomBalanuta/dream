@@ -3,9 +3,12 @@
 Both faces of a triangle are drawn, whichever way it is wound.
 """
 import math
+import re
+from typing import NamedTuple
 
 import numpy as np
 
+from contracts import artkit as kit
 from contracts.artkit import ShapeError
 
 BATCH = 2_000_000  # pixels of bounding boxes tested at once
@@ -97,9 +100,94 @@ def _sphere(count: int) -> np.ndarray:
     return np.stack([r * np.cos(a), z, r * np.sin(a)], 1)
 
 
+# A worn item is a set of pieces, charts named "<group>.<piece>", over a body whose arms hang beside it at rest and
+# swing away when it moves.
+_GROUPS = ("under", "main", "trim")
+_ARM = re.compile(r"(?:shoulder|upperarm|forearm|hand|sleeve|cap|lame-\d)-([lr])$")
+DARKEST_CREASE = .46    # the pieces of a worn item darken each other no further: what covers a piece may move off
+
+
+class _Mesh(NamedTuple):
+    positions: np.ndarray
+    faces: np.ndarray
+
+
+def _piece(chart: str) -> str:
+    return ".".join(chart.split(".")[:2])
+
+
+def _arm(piece: str) -> str:
+    """"l" or "r" for a piece or a body part of that arm, else ""."""
+    found = _ARM.search(piece)
+    return found.group(1) if found else ""
+
+
+def _joint(mesh, faces) -> int | None:
+    """The one joint that carries all of these faces, or None for a soft piece."""
+    at = np.unique(faces)
+    joints, weights = mesh.weights.joints[at], mesh.weights.weights[at]
+    main = joints[np.arange(len(at)), weights.argmax(1)]
+    return int(main[0]) if (weights.max(1) > .999).all() and (main == main[0]).all() else None
+
+
+def _bound(mesh, faces) -> set[str]:
+    """The names of the joints these faces are bound to."""
+    at = np.unique(faces)
+    used = np.unique(mesh.weights.joints[at][mesh.weights.weights[at] > 0])
+    names = kit.load_rig().joints
+    return {names[joint] for joint in used}
+
+
+def _beside(part: str, piece: str, bound: set[str]) -> bool:
+    """Whether a part of the body keeps its place beside a piece: off the arms for a piece off the arms; for a piece
+    of an arm, that arm's shoulder and the parts it is bound to."""
+    if not _arm(piece):
+        return not _arm(part)
+    return _arm(part) == _arm(piece) and (part.startswith("shoulder") or part in bound)
+
+
 def occlusion(texels, occluders, *, directions: int = 72) -> np.ndarray:
     """(N,) 1 = open, 0 = closed in: of the directions above each texel's surface, weighted by the cosine, the share in
-    which no occluder lies beyond the texel."""
+    which no occluder lies beyond the texel.
+
+    For a worn item, given with the body below it, a piece is darkened only by what keeps its place beside it: itself,
+    the pieces rigid on its joint, and the body parts that keep their place under it (`_beside`). Pieces darken it no further
+    than DARKEST_CREASE; the body below shades it as far as it covers it.
+    """
+    chart = getattr(texels, "chart", None)
+    names = None if chart is None or not len(chart) else [str(name) for name in chart["name"]]
+    if not names or any("." not in name or name.split(".")[0] not in _GROUPS for name in names):
+        return _open(texels, occluders, directions)
+    items = [mesh for mesh in occluders if all(part.split(".")[0] in _GROUPS for part, _, _ in mesh.parts)]
+    bodies = [mesh for mesh in occluders if not any(mesh is item for item in items)]
+    if len(items) != 1 or not bodies or items[0].weights is None:
+        return _open(texels, occluders, directions)
+
+    item = items[0]
+    faces: dict[str, list] = {}
+    for part, first, end in item.parts:
+        faces.setdefault(_piece(part), []).append(item.faces[first:end])
+    faces = {piece: np.concatenate(found) for piece, found in faces.items()}
+    joints = {piece: _joint(item, found) for piece, found in faces.items()}
+    of = np.array([_piece(name) for name in names])
+    out = np.ones(len(names))
+    for piece in np.unique(of):
+        mine = of == piece
+        beside = [faces[other] for other in faces
+                  if other == piece or (joints[piece] is not None and joints[other] == joints[piece])]
+        below, bound = [], _bound(item, faces[piece])
+        for body in bodies:
+            kept = [body.faces[first:end] for part, first, end in body.parts
+                    if _beside(part, piece, bound)]
+            below.append(_Mesh(body.positions, np.concatenate(kept)))
+        here = type(texels)(texels.xy[mine], texels.positions[mine], texels.normals[mine], chart[mine], texels.size)
+        shaded = _open(here, [_Mesh(item.positions, np.concatenate(beside)), *below], directions)
+        out[mine] = np.maximum(shaded, np.minimum(_open(here, below, directions), DARKEST_CREASE))
+    return out
+
+
+def _open(texels, occluders, directions: int) -> np.ndarray:
+    """The share of open directions above each texel among all of `occluders`."""
     places, normals = np.asarray(texels.positions, float), np.asarray(texels.normals, float)
     if not (np.isfinite(places).all() and np.isfinite(normals).all()):
         raise ShapeError("texels that are not finite")

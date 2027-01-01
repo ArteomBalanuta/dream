@@ -99,24 +99,28 @@ public sealed class ActorPoseContractTests
     }
 
     [Fact]
-    public void TheShell_HasNoPoseNoEnemiesAndNoPendingClips_AndAllocatesNothing()
+    public void WithoutAnyClip_AnActorStandsInTheRestPose_WithNoEnemiesOrPendingClips_AndAllocatesNothing()
     {
         ActorMotionSystem system = new();
         ActorMotionInputs[] actors = [new(Local, "me", default, Vector3.UnitZ, default, false, true, true, false)];
-        bool found = false;
+        ActorPose? pose = null;
         int counted = 0;
 
         long bytes = AllocationAssert.AtMost(0, () =>
         {
             system.Advance(actors, 1f / 60f);
             IActorPoseSource poses = system;
-            found |= poses.TryGet(Local, out ActorPose? pose) || pose != null;
+            poses.TryGet(Local, out pose);
             counted += poses.PendingClips + ((IEnemyPoseSource)system).Enemies.Length;
         });
 
         Assert.Equal(0L, bytes);
-        Assert.False(found);
         Assert.Equal(0, counted);
+        Assert.NotNull(pose);
+        for (int joint = 0; joint < HumanJoints.Count; joint++)
+        {
+            Assert.Equal(Matrix4.CreateTranslation(HumanJoints.RestPositions[joint]), pose.Joints[joint]);
+        }
     }
 
     private static void AssertRest(ActorPose pose, int joints, int sockets)

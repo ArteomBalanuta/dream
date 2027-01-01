@@ -3,9 +3,11 @@ using Xunit;
 using Dream.Client.Presentation;
 using Dream.Client.Scenes;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Effects;
 using Dream.Rendering.Lighting;
 using Dream.Simulation.Inventory;
+using Dream.Tests.Support.Figure;
 using Dream.Tests.Utilities;
 
 namespace Dream.Tests.Client.Scenes;
@@ -253,6 +255,117 @@ public sealed class PlaySceneHeldLightsTests
         Assert.Equal(1, withGallery.Count);
         Assert.Equal(without.Lights[0].Position, withGallery.Lights[0].Position);
         Assert.Equal(without.Lights[0].Radius, withGallery.Lights[0].Radius);
+    }
+
+    // The drawn figure: the flame the draw facts name, mapped by the model matrix of the same actor's pose.
+    private static readonly Vector3 DrawnFlame = new(0.3f, 1.8f, 0.4f);
+    private static readonly Matrix4 DrawnMatrix = Matrix4.CreateScale(0.5f) * Matrix4.CreateTranslation(7f, 2f, -3f);
+    private static readonly PlayerEquipmentVisuals Lit = new(OffHand: "held.tool.lantern");
+
+    [Fact]
+    public void TheDrawnFigure_PutsTheLocalLightAtItsFlame_ThroughThePosesModelMatrix()
+    {
+        ActorKey actor = new(ActorKind.LocalPlayer, 0);
+        (StandInDrawFacts facts, StandInActorPoses poses) = Figure(actor);
+        LightCollector lights = new();
+        // A flame point of the old figure is not the drawn form's.
+        PlayScene.LocalHeldLight local = new(
+            HeldLightKind.Lantern, ActorId: 1, FirstPerson: false, Vector3.Zero, Vector3.UnitZ,
+            HasFlame: true, FlameModelPoint: new Vector3(9f, 9f, 9f), Shown: Lit, Identity: "me");
+
+        PlayScene.AddHeldLights(lights, in local, CameraPosition, CameraFront, CameraRight, CameraUp, [], 0.0, null, facts, poses);
+
+        Assert.Equal(Vector3.TransformPosition(DrawnFlame, DrawnMatrix), lights.Lights[0].Position);
+    }
+
+    [Fact]
+    public void TheDrawnFigure_PutsARemoteLightAtItsFlame_ThroughThePosesModelMatrix()
+    {
+        RemotePlayerPresentationState remote = Remote(4, new Vector3(10f, 0f, 3f), HeldLightKind.Lantern) with { Equipment = Lit };
+        (StandInDrawFacts facts, StandInActorPoses poses) = Figure(new ActorKey(ActorKind.RemotePlayer, 4));
+        LightCollector lights = new();
+        PlayScene.LocalHeldLight none = new(HeldLightKind.None, ActorId: 1, FirstPerson: false, Vector3.Zero, Vector3.UnitZ);
+
+        PlayScene.AddHeldLights(
+            lights, in none, CameraPosition, CameraFront, CameraRight, CameraUp, [remote], 0.0, new AlwaysFlames(), facts, poses);
+
+        Assert.Equal(Vector3.TransformPosition(DrawnFlame, DrawnMatrix), lights.Lights[0].Position);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void TheDrawnFigure_WithoutAPoseOrAFlamePoint_LightsFromTheBody(bool solved, bool flame)
+    {
+        ActorKey actor = new(ActorKind.LocalPlayer, 0);
+        StandInDrawFacts facts = new();
+        StandInActorPoses poses = new();
+        if (flame)
+        {
+            facts.Flame("held.tool.lantern", DrawnFlame);
+        }
+
+        facts.Pose(actor);
+        if (solved)
+        {
+            poses.Advance(actor);
+        }
+
+        Vector3 body = new(5f, 1f, 5f);
+        PlayScene.LocalHeldLight local = new(
+            HeldLightKind.Lantern, ActorId: 1, FirstPerson: false, body, Vector3.UnitX,
+            HasFlame: true, FlameModelPoint: new Vector3(9f, 9f, 9f), Shown: Lit);
+        LightCollector lights = new();
+
+        PlayScene.AddHeldLights(lights, in local, CameraPosition, CameraFront, CameraRight, CameraUp, [], 0.0, null, facts, poses);
+
+        Assert.Equal(HeldLightAnchor.Body(body, Vector3.UnitX), lights.Lights[0].Position);
+    }
+
+    [Fact]
+    public void TheDrawnFiguresLights_AllocateNothingPerFrame()
+    {
+        ActorKey actor = new(ActorKind.LocalPlayer, 0);
+        (StandInDrawFacts facts, StandInActorPoses poses) = Figure(actor);
+        PlayScene.LocalHeldLight local = new(
+            HeldLightKind.Lantern, ActorId: 1, FirstPerson: false, Vector3.Zero, Vector3.UnitZ, Shown: Lit);
+        LightCollector lights = new();
+
+        AllocationAssert.AtMost(0, () =>
+        {
+            lights.Clear();
+            PlayScene.AddHeldLights(lights, in local, CameraPosition, CameraFront, CameraRight, CameraUp, [], 0.0, null, facts, poses);
+        });
+
+        Assert.Equal(Vector3.TransformPosition(DrawnFlame, DrawnMatrix), lights.Lights[0].Position);
+    }
+
+    [Fact]
+    public void APreview_WinsForGearAndLight_AndWithoutOneTheCallersStand()
+    {
+        PlayerEquipmentVisuals gallery = PlayerEquipmentVisuals.Parse(PlayScene.LoopbackGalleryVisualKey(0f, shieldOffset: 2));
+        GearPreview preview = new();
+
+        Assert.Equal((gallery, HeldLightKind.Torch), PlayScene.ShownGear(preview, in gallery, HeldLightKind.Torch));
+        Assert.Equal((gallery, HeldLightKind.Torch), PlayScene.ShownGear(null, in gallery, HeldLightKind.Torch));
+
+        preview.ShowGear(in Lit, HeldLightKind.Lantern);
+        Assert.Equal((Lit, HeldLightKind.Lantern), PlayScene.ShownGear(preview, in gallery, HeldLightKind.Torch));
+
+        preview.ShowGear(default, HeldLightKind.None);
+        Assert.Equal((default(PlayerEquipmentVisuals), HeldLightKind.None), PlayScene.ShownGear(preview, in gallery, HeldLightKind.Torch));
+    }
+
+    private static (StandInDrawFacts, StandInActorPoses) Figure(ActorKey actor)
+    {
+        StandInDrawFacts facts = new();
+        facts.Flame("held.tool.lantern", DrawnFlame);
+        facts.Pose(actor);
+        StandInActorPoses poses = new();
+        poses.Advance(actor);
+        ActorPose pose = poses.Solved(actor);
+        pose.Publish(DrawnMatrix, 0f, false, false, pose.Report);
+        return (facts, poses);
     }
 
     private static RemotePlayerPresentationState Remote(int actorId, Vector3 position, HeldLightKind heldLight, bool isAlive = true)

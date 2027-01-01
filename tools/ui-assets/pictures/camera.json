@@ -1,0 +1,12 @@
+{
+  "pitch": 50,
+  "yaw": 45,
+  "fieldOfView": 35,
+  "distance": 18,
+  "distanceRange": [10, 22],
+  "figureHeight": 1.2,
+  "eyeHeight": 0.85,
+  "width": 1440,
+  "height": 1024,
+  "enlargedFigure": 900
+}

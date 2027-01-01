@@ -1,3 +1,4 @@
+using Dream.Simulation.Runtime;
 using OpenTK.Mathematics;
 
 namespace Dream.Client.Presentation;
@@ -7,6 +8,9 @@ public readonly record struct TickPoseSample(
     Vector3 Position,
     Vector3 Facing);
 
+// How a buffered body moves at one tick, in world units per second.
+public readonly record struct TickMotion(Vector3 Velocity, bool StillMovingAtNewest, bool RunDry);
+
 // Pose samples keyed by authoritative server tick, shared by remote players and remote enemies.
 // Several snapshots drained in one frame and ticks skipped by outbound coalescing still
 // interpolate over real tick spans. The sample list grows to MaxSamples + 1 and is then reused,
@@ -15,6 +19,9 @@ public sealed class TickInterpolationBuffer
 {
     public const int DefaultMaxSamples = 32;
     public const ulong DefaultMaxTickSpan = 64;
+
+    // Two samples closer than this are the same place.
+    private const float StandingStepSquared = 1e-6f;
 
     private readonly List<TickPoseSample> _samples = [];
     private readonly int _maxSamples;
@@ -91,6 +98,25 @@ public sealed class TickInterpolationBuffer
         {
             _samples.RemoveRange(0, pruneCount);
         }
+    }
+
+    // The central difference of what TrySample draws, one tick to each side. False below two samples.
+    public bool TryReadMotion(double renderTick, out TickMotion motion)
+    {
+        if (_samples.Count < 2)
+        {
+            motion = default;
+            return false;
+        }
+
+        TrySample(renderTick - 1d, out InterpolatedActorPose before);
+        TrySample(renderTick + 1d, out InterpolatedActorPose after);
+        TickPoseSample newest = _samples[^1];
+        motion = new TickMotion(
+            (after.Position - before.Position) * (SimulationClock.AuthoritativeTicksPerSecond / 2f),
+            (newest.Position - _samples[^2].Position).LengthSquared > StandingStepSquared,
+            renderTick > newest.ServerTick);
+        return true;
     }
 
     public bool TrySample(double renderTick, out InterpolatedActorPose pose)

@@ -2,6 +2,8 @@ using OpenTK.Mathematics;
 using Xunit;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
+using Dream.Simulation.Players;
 using Dream.Rendering.Models;
 using Dream.Tests.Utilities;
 
@@ -122,6 +124,63 @@ public class RemotePlayerActorIdReuseTests
 
         Assert.Equal(0, bytes);
         Assert.Equal(3, reassignedCount);
+    }
+
+    [Fact]
+    public void TheNewFigure_ForgetsAReassignedActor_BeforeItsNewPlayerIsHandedOver()
+    {
+        List<string> calls = [];
+        RemotePlayerRenderer renderer = new(
+            null!,
+            newFigure: true,
+            (Camera _, in Dream.Rendering.Outfit.FigureRequest request) =>
+            {
+                calls.Add($"draw {request.Actor.Id} {request.Identity}");
+                return true;
+            },
+            actor => calls.Add($"forget {actor.Id}"));
+        Camera camera = new(Vector3.Zero);
+        renderer.Draw(camera, [Player(1, "a"), Player(2, "b")], 0.016f);
+        renderer.Draw(camera, [Player(1, "a"), Player(2, "b")], 0.016f);
+        calls.Clear();
+
+        renderer.Draw(camera, [Player(1, "c"), Player(2, "b")], 0.016f);
+
+        Assert.Equal(["forget 1", "draw 1 c", "draw 2 b"], calls);
+    }
+
+    [Fact]
+    public void TheNewFigure_ForgetsAPlayerWhoLeaves_Once_AndTakesThemBackAsNew()
+    {
+        FigureRecorder figures = new();
+        RemotePlayerRenderer renderer = figures.Remote();
+        Camera camera = new(Vector3.Zero);
+        renderer.Draw(camera, [Player(1, "a"), Player(2, "b")], 0.016f);
+        Assert.Empty(figures.Forgotten);
+
+        renderer.Draw(camera, [Player(2, "b")], 0.016f);
+        renderer.Draw(camera, [Player(2, "b")], 0.016f);
+
+        Assert.Equal([new ActorKey(ActorKind.RemotePlayer, 1)], figures.Forgotten);
+        figures.Requests.Clear();
+        renderer.Draw(camera, [Player(1, "c"), Player(2, "b")], 0.016f);
+        Assert.Single(figures.Forgotten);
+        Assert.Equal(["c", "b"], figures.Requests.Select(request => request.Identity));
+    }
+
+    [Fact]
+    public void TheNewFigure_KeepsADeadPlayer_WhileItsIdIsInUse()
+    {
+        FigureRecorder figures = new();
+        RemotePlayerRenderer renderer = figures.Remote();
+        Camera camera = new(Vector3.Zero);
+        renderer.Draw(camera, [Player(1, "a")], 0.016f);
+
+        renderer.Draw(camera, [Player(1, "a") with { IsAlive = false, DeathAgeSeconds = 60f }], 0.016f);
+        renderer.Draw(camera, [Player(1, "a")], 0.016f);
+
+        Assert.Empty(figures.Forgotten);
+        Assert.Equal(2, figures.Requests.Count);
     }
 
     private static RemotePlayerPresentationState Player(int actorId, string sessionId)
