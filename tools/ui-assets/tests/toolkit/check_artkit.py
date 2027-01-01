@@ -28,7 +28,6 @@ from contracts import artkit as kit
 from contracts.artkit import Asset, ClipData, Job, Output, ShapeError, Skin
 
 GATE = "quick"
-MEASURING = ("coverage", "show_through", "stretch", "piercing", "clearance", "open_edges")
 PAINTING = ("fill", "shade", "noise", "wear", "line", "ao", "trim", "put", "textures")
 CASES = {}
 
@@ -256,22 +255,18 @@ def every_function():
         report = call("build", [Job("clips", "idle-test")], root / "out", 1)
         expect(not report.failed and len(report.written) == 1, f"built {report}")
 
-    for name in MEASURING:
-        called.add(name)
-        try:
-            getattr(kit, name)(*[None] * required(getattr(kit, name)))
-        except NotImplementedError as error:
-            expect(str(error) == f"artkit: {name}", f"{name} raises {error}")
-
+    rest = rig.rest
+    seen = call("coverage", rig, [body], rest, 45)
+    expect(seen.ndim == 2 and (seen == 0).any() and (seen == -1).any(), "coverage of the body")
+    expect(call("show_through", rig, body, [body], rest, yaws=(0,)) == 0, "show_through at rest")
+    expect(call("stretch", rig, body, rest) < 1e-9, "stretch at rest")
+    expect(call("piercing", rig, body, body, rest) == 0, "a mesh pierces itself")
+    gap = call("clearance", body, call("body_field", form))
+    expect(gap.shape == (len(body.positions),), "clearance: one distance a point")
+    expect(call("open_edges", mesh) == 0, "the closed solids of the blade have open edges")
     every = {name for name, value in vars(kit).items()
              if inspect.isfunction(value) and value.__module__ == kit.__name__ and not name.startswith("_")}
     expect(every == called, f"not called: {sorted(every - called)}; not in the contract: {sorted(called - every)}")
-    expect(len(every) - len(MEASURING) == 45, f"{len(every) - len(MEASURING)} working functions, not 45")
-
-
-def required(function):
-    return sum(p.default is p.empty and p.kind is p.POSITIONAL_OR_KEYWORD
-               for p in inspect.signature(function).parameters.values())
 
 
 # from the forms to the bytes and back ---------------------------------------------------------------
