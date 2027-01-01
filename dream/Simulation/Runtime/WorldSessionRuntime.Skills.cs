@@ -20,9 +20,16 @@ public sealed partial class WorldSessionRuntime
             || skill == null
             // The content also holds skills that nothing can cast yet. They would pass for attacks below, so only
             // the kinds with a resolution are taken.
-            || skill.Kind is not (SkillKind.MeleeArc or SkillKind.RangedBolt or SkillKind.SelfHeal))
+            || !(IsCastable(skill.Kind)
+                || skill.Kind is SkillKind.MeleeArc or SkillKind.RangedBolt or SkillKind.SelfHeal))
         {
             return CreateRejectedActionResult(message, "Skill rejected: unknown skill.");
+        }
+
+        // Only an action that no tick took beforehand comes here: it starts at once.
+        if (IsCastable(skill.Kind))
+        {
+            return StartCast(message, skill, context.Player, context.Player.LastAcceptedCommandSequence ?? 0);
         }
 
         bool isHeal = skill.Kind == SkillKind.SelfHeal;

@@ -73,6 +73,8 @@ public sealed partial class WorldSessionRuntime
         ApplyCommandFacing(commandFrame);
         // Before anybody moves or uses: a caster who is lost by now has no strike left in this tick.
         EndLostCasts();
+        // Mode and facing of the command count already, and the body moves in this very tick.
+        StartDueCasts();
         PlayerSimulationInput playerInput = CreatePlayerSimulationInput(commandFrame);
         AuthoritativeActionResult? actionResult = null;
 
