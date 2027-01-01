@@ -200,7 +200,9 @@ def plan(command: str, options, run) -> list[tuple]:
                     said.append(f"stand-in: {', '.join(stand_ins)}")
                 if enemy is not None:
                     said.append(actors.CAPTION)
-                scene = film.Scene(_halves(sheet), run.camera, look, yaw, size)
+                # an item alone floats where it is worn; down to the feet its enlarged picture would be mostly ground
+                alone = "." in what and what not in actors.VILLAGERS and not what.startswith("drop:")
+                scene = film.Scene(_halves(sheet), run.camera, look, yaw, size, grounded=not alone)
                 planned.append((name, ", ".join(said), look, yaw, size, film.make_sheet, (scene,)))
     return planned
 

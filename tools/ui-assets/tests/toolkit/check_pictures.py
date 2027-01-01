@@ -7,6 +7,8 @@ The tables of the old look and the one old drop that is drawn are copies of the 
 A neighbour that is missing (the pose functions of ClipPlayer, the functions of ActorLook) is replaced by a small fake;
 where it exists, the real one is used.
 
+--full also runs every command line of picture_tool.md on the shipped files, with 1 and with 8 workers: a few minutes.
+
 Usage: python check_pictures.py [--full] [--only PATTERN]
 """
 import argparse
@@ -36,7 +38,7 @@ sys.path.insert(0, str(TOOLS))
 
 import artkit  # noqa: E402
 from contracts import artkit as kit  # noqa: E402
-from pictures import assets, draw  # noqa: E402
+from pictures import assets, draw, partmodels  # noqa: E402
 
 SWORD, CUIRASS, SHIELD, BOW = "held.weapon.sword", "worn.body.plate-cuirass", "held.shield.kite", "held.weapon.bow"
 LANTERN, UNBUILT = "held.gear.lantern", "held.tool.builder"
@@ -907,6 +909,98 @@ def functions_of_draw(tmp: Path) -> None:
         expect(abs(measured(box_)) <= 2, f"enlarged, longest={longest}: {box_}")
 
 
+def shipped(tmp: Path, name: str, arguments: list, code: int = 0, workers: int = 1):
+    """One run of the tool as anybody calls it, on the shipped files: pictures.json and its folder, or None."""
+    folder = tmp / "shipped" / name
+    command = [sys.executable, str(TOOLS / "pictures"), *arguments, "--out", str(folder), "--workers", str(workers)]
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=900,
+                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), cwd=tmp)
+    said = done.stdout + done.stderr
+    if done.returncode != code or "Traceback" in said:
+        expect(False, f"{' '.join(arguments)[:150]}: exit {done.returncode}, not {code}: {said[-300:]}")
+        return None
+    if code:
+        expect(not folder.exists(), f"{arguments}: made files")
+        return None
+    return json.loads((folder / "pictures.json").read_text(encoding="utf-8")), folder
+
+
+def all_show(found, name: str, wanted: int) -> None:
+    """`wanted` pictures are listed and written, each with a figure that stands out of its ground."""
+    if found is None:
+        return
+    listed, folder = found
+    expect(len(listed["pictures"]) == wanted, f"{name}: {len(listed['pictures'])} pictures, not {wanted}")
+    for picture in listed["pictures"]:
+        image = pixels(folder / picture["file"])
+        box_ = picture["figure"]
+        inside = image[box_["y"]:box_["y"] + box_["height"], box_["x"]:box_["x"] + box_["width"]]
+        shows = (np.abs(inside.astype(int) - image[0, 0].astype(int)).sum(axis=2) > 8).sum()
+        expect(shows >= 8, f"{picture['file']}: {shows} pixels show")
+        width, height = picture["width"], picture["height"]
+        expect(width * height < Image.MAX_IMAGE_PIXELS, f"{picture['file']}: {width}x{height} is too large to open")
+        if name.startswith(("compare-held.", "compare-worn.")) and picture["size"] == "enlarged":
+            expect(height <= box_["height"] + 200,
+                   f"{picture['file']}: {height} px high around a figure of {box_['height']}")
+
+
+def every_shipped_command(tmp: Path) -> None:
+    """Every command line of the contract on the shipped files; what the game has no model of yet is exit 3."""
+    read = lambda path: (TOOLS.parents[1] / path).read_bytes()  # noqa: E731
+    ids, sets = partmodels.known(read), sorted(partmodels.sets(read))
+    one_view = ["--look", "neutral", "--yaw", "45"]
+    expect(len(ids) == 50 and len(sets) == 4, f"{len(ids)} ids and {len(sets)} sets")
+
+    commands = [  # name, arguments, pictures
+        ("items", ["item", *ids, "--alone", "--allow-missing", *one_view], 100),
+        ("worn-items", ["item", *ids, "--allow-missing", *one_view, "--size", "real"], 50),
+        ("item-defaults", ["item", SWORD, "--clip", "idle", "--at", ".3"], 16),
+        *[(f"set-{name}", ["set", name, "--allow-missing", "--with", f"off.{SWORD}", *one_view], 2) for name in sets],
+        ("clip-at", ["clip", "idle", "--at", "0", *one_view], 2),
+        ("clip-phase", ["clip", "forward-walk", "--phase", ".5", "--wear", "set.plate", "--allow-missing", *one_view], 2),
+        ("strip-clip", ["strip", "clip", "forward-walk", "--wear", "set.iron", "--allow-missing"], 2),
+        ("strip-transition", ["strip", "transition", "idle", "forward-walk", "--wear", SWORD, "--frames", "12",
+                              "--phase", ".25"], 2),
+        ("drops", ["drop", *ids, "--allow-missing", *one_view], 100),
+        ("enemy-hound", ["enemy", "hound", "--clip", "walk", "--at", ".2", "--speed", "2"], 16),
+        ("enemy-skeleton", ["enemy", "skeleton", "--clip", "idle", "--hit", "attack", *one_view], 2),
+        ("enemy-wolf", ["enemy", "wolf", "--clip", "walk", *one_view], 2),
+        ("strip-hound", ["strip", "enemy", "hound", "walk", "gallop"], 2),
+        ("strip-skeleton", ["strip", "enemy", "skeleton", "walk", "--hit", "attack"], 2),
+        ("strip-wolf", ["strip", "enemy", "wolf", "gallop", "--speed", "2", "--frames", "6"], 2),
+    ]
+    # old beside new: everything that is kept, as it is asked for without --look and --yaw
+    for what in [*ids, *sets, "player", "hound", "skeleton", "wolf", *[f"drop:{name}" for name in ids]]:
+        commands.append((f"compare-{what.replace(':', '-')}", ["compare", what, "--allow-missing"], 4))
+
+    with ThreadPoolExecutor(8) as threads:
+        def tried(command):
+            name, arguments, wanted = command
+            current.failures = []
+            all_show(shipped(tmp, name, arguments), name, wanted)
+            return current.failures
+
+        found = [message for failures in threads.map(tried, commands) for message in failures]
+    current.failures.extend(found)
+
+    for arguments in (["villager", "smith"], ["villager", "vendor", "--fresh"], ["compare", "warden"],
+                      ["set", "plate"], ["drop", HELM], ["compare", HELM]):
+        shipped(tmp, "refused", arguments, code=3)
+    shipped(tmp, "no-strike", ["clip", "idle", "--strike"], code=2)
+
+    # one process or eight: the same pixels
+    for number, arguments in enumerate((["item", *ids[:12], "--alone", "--allow-missing"],
+                                        ["compare", "wolf"], ["strip", "clip", "idle"])):
+        runs = [shipped(tmp, f"same{number}-{workers}", arguments, workers=workers) for workers in (1, 8)]
+        if None in runs:
+            continue
+        (one_listed, one_folder), (eight_listed, eight_folder) = runs
+        expect(one_listed["pictures"] == eight_listed["pictures"], f"{arguments}: pictures.json differs with 8 workers")
+        differ = [p["file"] for p in one_listed["pictures"]
+                  if not np.array_equal(pixels(one_folder / p["file"]), pixels(eight_folder / p["file"]))]
+        expect(not differ, f"{arguments}: other pixels with 8 workers: {differ[:3]}")
+
+
 CASES = [wrong_use, other_commands, unknown_names, missing_or_broken, item_files, the_games_camera, tints_and_materials,
          hidden_regions_and_hands, moments, same_pixels_twice, worn_and_held_entries, bad_entries,
          sets_and_their_pieces, stand_ins, drops, missing_drops, nothing_but_the_out_folder, two_sided_parts, functions_of_draw]
@@ -915,11 +1009,12 @@ CASES = [wrong_use, other_commands, unknown_names, missing_or_broken, item_files
 def main() -> int:
     global full
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true", help="nothing more than without it")
+    parser.add_argument("--full", action="store_true", help="also every command on the shipped files")
     parser.add_argument("--only", metavar="PATTERN", help="names of cases")
     arguments = parser.parse_args()
     full = arguments.full
-    cases = [case for case in CASES if fnmatch.fnmatch(case.__name__, arguments.only or "*")]
+    every = CASES + ([every_shipped_command] if full else [])
+    cases = [case for case in every if fnmatch.fnmatch(case.__name__, arguments.only or "*")]
     if not cases:
         print(f"no case matches {arguments.only!r}")
         return 2

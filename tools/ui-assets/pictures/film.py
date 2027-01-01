@@ -46,6 +46,7 @@ class Scene(NamedTuple):
     look: str
     yaw: float
     size: str                    # "real" or "enlarged"
+    grounded: bool = True        # the sheet reaches down to the feet; False: just around the figures
 
 
 def _frames(value: str) -> int:
@@ -305,7 +306,8 @@ def _extents(scene: Scene) -> tuple[dict, np.ndarray, np.ndarray]:
     tallest = max((np.ptp(points[:, 1]) for at, points in about.items() if scene.rows[at[0]][at[1]].zoom is None),
                   default=0.0)
     shared = TALLEST / tallest if scene.size == "enlarged" and tallest > 0 else 1.0
-    zooms, low, high = {}, np.zeros(2), np.zeros(2)
+    zooms = {}
+    low, high = (np.zeros(2), np.zeros(2)) if scene.grounded else (np.full(2, np.inf), np.full(2, -np.inf))
     for at, cell in _cells(scene):
         if at in about:
             zooms[at] = shared if cell.zoom is None else cell.zoom
@@ -317,6 +319,8 @@ def _extents(scene: Scene) -> tuple[dict, np.ndarray, np.ndarray]:
                 origin = np.array(cell.old[1])
                 low = np.minimum(low, (columns.min(), rows.min()) - origin)
                 high = np.maximum(high, (columns.max() + 1, rows.max() + 1) - origin)
+    if not np.isfinite(low).all():  # nothing to see
+        low, high = np.zeros(2), np.zeros(2)
     return zooms, np.ceil(-low).astype(int), np.ceil(high).astype(int)
 
 
