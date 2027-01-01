@@ -89,6 +89,15 @@ public sealed class R138_LateArrivalsSeeRunningCastsTests
         Assert.False(TellsOfCast([other], 7, 500, 520));
         Assert.True(TellsOfStrengthening(["""{"Strengthenings":[{"ActorId":7,"StartTick":300,"EndTick":954,"Percent":25}]}"""], 7, 300, 954));
         Assert.False(TellsOfStrengthening([other], 7, 300, 954));
+
+        // The same entries as the protocol writes them, with names in camel case.
+        string sent = """{"runningCasts":[{"actorId":7,"kind":3,"origin":{"x":1,"y":0,"z":2},"direction":{"x":0,"y":0,"z":1},"range":0,"skillKey":"skill.whirlwind","startTick":500}]}""";
+        Assert.True(TellsOfCast([sent], 7, 500, 520));
+        Assert.False(TellsOfCast([sent.Replace("\"startTick\":500", "\"startTick\":520")], 7, 500, 520));
+        Assert.False(TellsOfCast([sent.Replace("\"actorId\":7", "\"actorId\":8")], 7, 500, 520));
+        Assert.True(TellsOfStrengthening(["""{"strengthenings":[{"actorId":7,"startTick":314,"endTick":954,"percent":25}]}"""], 7, 300, 954));
+        Assert.False(TellsOfStrengthening(["""{"strengthenings":[{"actorId":7,"startTick":514,"endTick":1154,"percent":25}]}"""], 7, 300, 954));
+        Assert.False(TellsOfStrengthening([sent], 7, 500, 954));
     }
 
     // Some message holds an entry for this actor with the Whirlwind and either its start or its age.
