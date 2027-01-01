@@ -27,7 +27,7 @@ internal static class LocomotionSelector
         int idle = clips.Find(IdleClip);
         int clip = gait ? walk : idle;
 
-        // Idle breathes on while the figure walks.
+        // Idle breathes on under the fade into the walk.
         state.IdleSeconds = state.Fresh ? 0f : state.IdleSeconds + seconds;
         if (idle >= 0 && clips.Loops(idle))
         {
@@ -42,6 +42,11 @@ internal static class LocomotionSelector
         else if (clip != state.Clip)
         {
             Change(state, in inputs, clip, gait);
+            if (!gait)
+            {
+                // Idle starts at its beginning when it is shown anew, as "gait-to-idle" has it.
+                state.IdleSeconds = seconds;
+            }
         }
 
         int stride = state.IsGait(state.Clip) ? state.Clip

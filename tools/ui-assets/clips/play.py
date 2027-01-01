@@ -2,7 +2,8 @@
 
 The functions that end in `_of` take the clips and the action table as arguments; those of the contract hand in the
 shipped ones. A pose is built in the game's order: the base clip or the cross-fade of two, the hold of each hand, the
-clip on top, the second hand, the helper joints. Cloth stays at rest and no foot is moved to the ground.
+clip on top, the second hand, the helper joints. Cloth stays at rest. During a change the figure is moved up or down
+until its lowest sole stands on the ground, as the game does it; a pose of one clip is left as the clip has it.
 
 `ground` is the way the actor has gone, so it grows towards +Z while walking forward.
 """
@@ -25,6 +26,8 @@ _TWO_HANDED = ("two-hand", "staff")
 _HOLD_WHILE_MOVING = 0.75
 _LET_GO_OVER = 0.15             # rig units past the arm's reach in which the second hand comes off the shaft
 _CACHE: dict = {}
+# Heel, inner ball, outer ball and tip of the left boot at rest, rig units, as the game's foot stage has them.
+_SOLE = (("foot", 0.155, -0.08), ("toe", 0.12, 0.13), ("toe", 0.215, 0.13), ("toe", 0.17, 0.18))
 
 
 class _Body(NamedTuple):
@@ -315,6 +318,31 @@ def _finish(rig, body: _Body, hands: _Hands, clip: ClipData, second_hand, ground
     return PoseSample(kit.pose(rig, body.turns, pelvis=body.pelvis, root=body.root), ground, hands.left)
 
 
+def _grounded(rig, sample: PoseSample) -> PoseSample:
+    """The pose with the pelvis and all it carries moved so that the lowest point of the soles is on the ground."""
+    rest = kit.pose(rig, {})
+    heights = []
+    for side, sign in zip(_SIDES, (1.0, -1.0)):
+        for part, x, z in _SOLE:
+            name = f"{part}-{side}"
+            if name not in rig.joints:      # a made-up rig without feet
+                return sample
+            index = rig.joints.index(name)
+            offset = np.array([sign * x, 0.0, z]) - rest[index][:3, 3]
+            heights.append(sample.joints[index][1, 3] + sample.joints[index][1, :3] @ offset)
+    carried = [rig.joints.index("pelvis")]
+    carried += [i for i in range(len(rig.joints)) if i != carried[0] and _hangs_on(rig, i, carried[0])]
+    joints = sample.joints.copy()
+    joints[carried, 1, 3] -= min(heights)
+    return sample._replace(joints=joints)
+
+
+def _hangs_on(rig, joint: int, on: int) -> bool:
+    while joint >= 0 and joint != on:
+        joint = rig.parents[joint]
+    return joint == on
+
+
 # poses -------------------------------------------------------------------------------------------
 
 def _travel(rig, clip: ClipData, seconds: float) -> np.ndarray:
@@ -408,7 +436,8 @@ def transition_of(clips, table, first: str, second: str, seconds, *, switch_at: 
             to = _held(_in_actor(_sample(new, offset + since), new), new, hands.holds, float(moment))
             body = _blend(body, to, weight)
         ground = _travel(rig, old, min(float(moment), switch_at)) + _travel(rig, new, since)
-        samples.append(_finish(rig, body, hands, new if since >= 0 else old, second_hand, ground))
+        sample = _finish(rig, body, hands, new if since >= 0 else old, second_hand, ground)
+        samples.append(_grounded(rig, sample) if 0.0 < weight < 1.0 else sample)
     return samples
 
 
