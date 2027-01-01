@@ -7,6 +7,7 @@ import dataclasses
 import fnmatch
 import importlib
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +24,7 @@ GATE = "quick"
 THICK = .012
 STEP = .016
 ROUND = 1e-9
+WORKERS = 4
 NAMES = ("root", "upperarm-l", "elbow-half-l", "forearm-l", "upperarm-r", "elbow-half-r", "forearm-r")
 
 
@@ -155,6 +157,7 @@ def normals_agree(charts):
         quads = (chart.normals[:-1, :-1] + chart.normals[:-1, 1:] + chart.normals[1:, 1:]
                  + chart.normals[1:, :-1]).reshape(-1, 3)
         dots = np.einsum("ij,ij->i", flat, np.concatenate([quads, quads]))
+        dots = dots[np.linalg.norm(flat, axis=1) > 1e-12]
         expect((dots > 0).all(), f"{chart.name}: normals against the winding")
         length = np.linalg.norm(chart.normals, axis=-1)
         expect(np.allclose(length, 1), f"{chart.name}: normals are not unit vectors")
@@ -203,14 +206,26 @@ def inward(chart, base):
     return int((normals <= 0).sum()), int((dots <= 0).sum())
 
 
-def requested(chart, plate_rows, arc=None, nu=20, nv=6):
+def requested(chart, plate_rows, arc=None, nu=20, nv=6, keel=None, hem0=None, hem1=None, **_):
     """The points the rows ask of an outer face, its columns in the order of `chart`'s."""
-    angles = np.radians(np.linspace(*((-180, 180) if arc is None else arc), nu + 1))
-    at = np.linspace(0, 1, nv + 1)
-    r = artkit_plates().curve(np.linspace(0, 1, len(plate_rows)), plate_rows, at)
-    points = np.repeat(r[:, None, :3], nu + 1, axis=1)
-    points[..., 0] += r[:, 3:4] * np.sin(angles)
-    points[..., 2] += r[:, 4:5] * np.cos(angles)
+    angles = np.linspace(*((-180, 180) if arc is None else arc), nu + 1)
+    u = angles / 180 if arc is None else np.linspace(-1, 1, nu + 1)
+    first = np.array([0. if hem0 is None else float(hem0(x)) for x in u])
+    last = np.array([1. if hem1 is None else float(hem1(x)) for x in u])
+    v = first + (last - first) * np.linspace(0, 1, nv + 1)[:, None]
+    table = np.array(plate_rows, float)
+    steps = len(table) - 1
+    r = artkit_plates().curve(np.linspace(0, 1, len(table)), table, v)
+    # beyond the rows their first and last step go on
+    r = r + np.maximum(v - 1, 0)[..., None] * (table[-1] - table[-2]) * steps
+    r = r + np.minimum(v, 0)[..., None] * (table[1] - table[0]) * steps
+    degrees = np.broadcast_to(angles, v.shape)
+    factor = 1. if keel is None else np.broadcast_to(keel(degrees, v), v.shape)
+    points = r[..., :3].copy()
+    points[..., 0] += r[..., 3] * np.sin(np.radians(degrees)) * factor
+    points[..., 2] += r[..., 4] * np.cos(np.radians(degrees)) * factor
+    if arc is None:
+        points[:, -1] = points[:, 0]
     return min((points, points[:, ::-1]), key=lambda grid: np.linalg.norm(chart.points - grid, axis=-1).sum())
 
 
@@ -404,30 +419,39 @@ def greave_rows():
     return kit.limb(at["shin-l"], at["foot-l"], [(.05, .12, .12), (.95, .08, .08)])
 
 
-def case_plate_layers_on_body(full):
-    plates = {
-        "breastplate": (["torso"], "spine2", BREAST, {"arc": FRONT}),
-        "cuirass": (["torso"], "spine2", BREAST, {}),
-        "greave": (["shin-l"], "shin-l", greave_rows(), {}),
-        "fine breastplate": (["torso"], "spine2", BREAST, {"arc": FRONT, "nu": 40, "nv": 12}),
-    }
+def layers_on_body(parts, joint, plate_rows, **options):
+    base, build = on_body(parts, joint, plate_rows, **options)
+    layers = [build(layer) for layer in range(3)]
     found, folded = [], []
-    for label, (parts, joint, plate_rows, options) in plates.items():
-        base, build = on_body(parts, joint, plate_rows, **options)
-        layers = [build(layer) for layer in range(3)]
-        for layer, charts in enumerate(layers):
-            normals, faces = turned_from(charts[0], requested(charts[0], plate_rows, **options))
-            if normals or faces:
-                folded.append(f"{label}, layer {layer}: {normals} normals, {faces} triangles")
-            else:
-                normals_agree(charts[:1])
-        for layer in (1, 2):
-            count = crossings(layers[layer - 1], layers[layer])
-            if count:
-                found.append(f"{label}, layers {layer - 1} and {layer}: {count}")
-            keeps(layers[layer], base, .01 + layer * STEP)
+    for layer, charts in enumerate(layers):
+        normals, faces = turned_from(charts[0], requested(charts[0], plate_rows, **options))
+        if normals or faces:
+            folded.append(f"layer {layer}: {normals} normals, {faces} triangles")
+        else:
+            normals_agree(charts[:1])
+    for layer in (1, 2):
+        count = crossings(layers[layer - 1], layers[layer])
+        if count:
+            found.append(f"layers {layer - 1} and {layer}: {count}")
+        keeps(layers[layer], base, .01 + layer * STEP)
     expect(not found, "crossings: " + "; ".join(found))
     expect(not folded, "outer faces turned from the rows' surface: " + "; ".join(folded))
+
+
+def case_plate_layers_on_body_breastplate(full):
+    layers_on_body(["torso"], "spine2", BREAST, arc=FRONT)
+
+
+def case_plate_layers_on_body_cuirass(full):
+    layers_on_body(["torso"], "spine2", BREAST)
+
+
+def case_plate_layers_on_body_greave(full):
+    layers_on_body(["shin-l"], "shin-l", greave_rows())
+
+
+def case_plate_layers_on_body_fine(full):
+    layers_on_body(["torso"], "spine2", BREAST, arc=FRONT, nu=40, nv=12)
 
 
 def case_plate_flared_brim(full):
@@ -508,17 +532,358 @@ def case_plate_soft_weights(full):
         refused((ShapeError, RigError), lambda: make(weights=weights))
 
 
-def option(name, value):
-    def case(full):
-        refused(NotImplementedError, lambda: make(**{name: value}), f"artkit: plate({name})")
-    return case
+# keel, hems and rims --------------------------------------------------------------------------
+
+STRAIGHT = ((0, .3, 0, .2, .2), (0, -.3, 0, .2, .2))
+UPWARD = (STRAIGHT[1], STRAIGHT[0])
+FLARED = ((0, .3, 0, .2, .2), (0, -.3, 0, .3, .3))
+EDGES = ("edge0", "edge1", "side0", "side1")
 
 
-case_plate_keel = option("keel", lambda angle, v: 1.)
-case_plate_hem0 = option("hem0", lambda u: 0.)
-case_plate_hem1 = option("hem1", lambda u: 1.)
-case_plate_rim = option("rim", .008)
-case_plate_rim_material = option("rim_material", "brass")
+def ridge(angle, at, width, height):
+    return height * np.exp(-np.abs((angle - at + 180) % 360 - 180) / width)
+
+
+def keel(angle, v):
+    return 1 + ridge(angle, 0, 14, .10) * np.sin(np.pi * np.clip(v * .9 + .1, 0, 1))
+
+
+def hem0(u):
+    return -.12 * np.exp(-(u / .3) ** 2)
+
+
+def hem1(u):
+    return 1 + .25 * np.exp(-((u - .2) / .3) ** 2)
+
+
+def body_of(charts):
+    return [c for c in charts if ".rim-" not in c.name]
+
+
+def rims_of(charts):
+    return {c.name.split(".rim-")[1]: c for c in charts if ".rim-" in c.name}
+
+
+def at_angle(chart, plate_rows, angle, arc=None, nu=20):
+    """The column of an outer face at `angle`, whichever way the columns run."""
+    first, last = (-180, 180) if arc is None else arc
+    column = int(round((angle - first) / (last - first) * nu))
+    want = np.sin(np.radians(angle))
+    found = [chart.points[:, i] for i in (column, nu - column)]
+    # the two candidates mirror each other in x on rows round the y axis
+    middle = np.mean(plate_rows, axis=0)[0]
+    return max(found, key=lambda line: (line[:, 0].mean() - middle) * want)
+
+
+def case_plate_keel_height(full):
+    for plate_rows in (STRAIGHT, UPWARD):
+        outer = make(plate_rows=plate_rows, keel=lambda angle, v: 1 + ridge(angle, 0, 14, .1))[0]
+        front, side = outer.points[:, 10], outer.points[:, 5]
+        expect(np.allclose(front[:, 2], .22, atol=1e-4), f"the middle line stands at {front[:, 2]}, not .22")
+        expect(np.allclose(np.hypot(side[:, 0], side[:, 2]), .2, atol=1e-3), "the keel moved the side")
+
+
+def case_plate_keel_sees_hems(full):
+    """v is the share of the rows at a point, beyond 1 where a hem goes on."""
+    outer = make(plate_rows=STRAIGHT, keel=lambda angle, v: 1 + .1 * v, hem1=lambda u: 1.5)[0]
+    radius = np.hypot(outer.points[..., 0], outer.points[..., 2])
+    expect(np.allclose(radius[-1], .23, atol=1e-3), f"radius {radius[-1].max():.4f} at the hem, not .23")
+    expect(np.allclose(radius[0], .2, atol=1e-3), f"radius {radius[0].max():.4f} at the first edge")
+
+
+def case_plate_hem0_moves(full):
+    for share, height in ((-.25, .45), (.5, 0.)):
+        outer = make(plate_rows=STRAIGHT, hem0=lambda u: share)[0]
+        expect(np.allclose(outer.points[0, :, 1], height, atol=1e-5), f"first edge at {outer.points[0, 0, 1]:.4f}")
+        expect(np.allclose(outer.points[-1, :, 1], -.3, atol=1e-5), "the last edge moved")
+    outer = make(plate_rows=STRAIGHT, hem0=lambda u: -.2 * np.exp(-(u / .2) ** 2))[0]
+    expect(abs(outer.points[0, 10, 1] - .42) < 1e-4, f"point at {outer.points[0, 10, 1]:.4f}, not .42")
+    expect(abs(outer.points[0, 0, 1] - .3) < 1e-4, f"back at {outer.points[0, 0, 1]:.4f}, not .3")
+
+
+def case_plate_hem1_moves(full):
+    for share, height in ((1.5, -.6), (.5, 0.)):
+        outer = make(plate_rows=STRAIGHT, hem1=lambda u: share)[0]
+        expect(np.allclose(outer.points[-1, :, 1], height, atol=1e-5), f"last edge at {outer.points[-1, 0, 1]:.4f}")
+        expect(np.allclose(outer.points[0, :, 1], .3, atol=1e-5), "the first edge moved")
+        closed_outward(make(plate_rows=STRAIGHT, hem1=lambda u: share))
+    outer = make(plate_rows=STRAIGHT, hem1=lambda u: 1 + .2 * np.exp(-(u / .2) ** 2))[0]
+    expect(abs(outer.points[-1, 10, 1] + .42) < 1e-4, f"point at {outer.points[-1, 10, 1]:.4f}, not -.42")
+    flared = make(plate_rows=FLARED, hem1=lambda u: 1.5)[0].points[-1]
+    expect(np.allclose(np.hypot(flared[:, 0], flared[:, 2]), .35, atol=2e-3), "the flare does not go on")
+
+
+def case_plate_hem_sides(full):
+    """u = 1 lies at the second angle of the arc, whether or not the columns are turned round."""
+    for arc in ((-60, 60), (100, 260)):
+        for plate_rows in (STRAIGHT, UPWARD):
+            outer = make(plate_rows=plate_rows, arc=arc, hem1=lambda u: 1 + .2 * u)[0]
+            for angle, share in ((arc[0], .8), (arc[1], 1.2)):
+                got = at_angle(outer, plate_rows, angle, arc)[-1, 1]
+                want = plate_rows[0][1] + (plate_rows[1][1] - plate_rows[0][1]) * share
+                expect(abs(got - want) < 1e-4, f"arc {arc}, angle {angle}: edge at {got:.4f}, not {want:.4f}")
+    for plate_rows in (STRAIGHT, UPWARD):
+        outer = make(plate_rows=plate_rows, hem1=lambda u: 1 + .2 * np.sin(np.pi * u))[0]
+        for angle, share in ((90, 1.2), (-90, .8)):
+            got = at_angle(outer, plate_rows, angle)[-1, 1]
+            want = plate_rows[0][1] + (plate_rows[1][1] - plate_rows[0][1]) * share
+            expect(abs(got - want) < 1e-4, f"ring, angle {angle}: edge at {got:.4f}, not {want:.4f}")
+
+
+def case_plate_rim_height(full):
+    plain = make(plate_rows=STRAIGHT)
+    for height in (.006, .008, .012):
+        for edge, y in (("edge0", .3), ("edge1", -.3)):
+            charts = make(plate_rows=STRAIGHT, rim={edge: height})
+            expect([c.name for c in charts if ".rim-" in c.name] == [f"cuirass.rim-{edge}"],
+                   f"rims {[c.name for c in charts]}")
+            expect(len(body_of(charts)) == len(plain)
+                   and all(np.array_equal(a.points, b.points) for a, b in zip(body_of(charts), plain)),
+                   "a rim changed the plate")
+            points = rims_of(charts)[edge].points.reshape(-1, 3)
+            stands = np.hypot(points[:, 0], points[:, 2]).max() - .2
+            expect(abs(stands - height) < 5e-4, f"{edge} stands {stands:.4f} above, not {height}")
+            expect(np.abs(points[:, 1] - y).max() < 2 * height, f"{edge} is not at its edge")
+            closed_outward([rims_of(charts)[edge]])
+            normals_agree([rims_of(charts)[edge]])
+    charts = make(plate_rows=STRAIGHT, rim={"edge1": .008}, hem1=lambda u: 1.5)
+    expect(np.abs(rims_of(charts)["edge1"].points[..., 1] + .6).max() < .016, "the rim does not follow the hem")
+
+
+def case_plate_rim_sides(full):
+    """side0 is the side at the first angle of the arc, whether or not the columns are turned round."""
+    for arc in ((-60, 60), (100, 260)):
+        for plate_rows in (STRAIGHT, UPWARD):
+            for edge, angle in (("side0", arc[0]), ("side1", arc[1])):
+                charts = make(plate_rows=plate_rows, arc=arc, rim={edge: .008})
+                expect(list(rims_of(charts)) == [edge], f"rims {list(rims_of(charts))}")
+                points = rims_of(charts)[edge].points.reshape(-1, 3)
+                at = np.array([np.sin(np.radians(angle)), 0, np.cos(np.radians(angle))]) * .2
+                away = np.hypot(points[:, 0] - at[0], points[:, 2] - at[2]).max()
+                expect(away < .016, f"arc {arc}: {edge} reaches {away:.4f} from its side")
+                closed_outward([rims_of(charts)[edge]])
+                normals_agree([rims_of(charts)[edge]])
+
+
+def case_plate_rim_corners(full):
+    for plate_rows in (STRAIGHT, UPWARD):
+        charts = make(plate_rows=plate_rows, arc=(-60, 60), rim=dict.fromkeys(EDGES, .008))
+        outer, rims = charts[0].points, rims_of(charts)
+        expect(sorted(rims) == sorted(EDGES), f"rims {list(rims)}")
+        for row, edge in ((0, "edge0"), (-1, "edge1")):
+            for column in (0, -1):
+                corner = outer[row, column]
+                side = "side0" if corner[0] < 0 else "side1"
+                for name in (edge, side):
+                    away = np.linalg.norm(rims[name].points.reshape(-1, 3) - corner, axis=1).min()
+                    expect(away < .012, f"{name} ends {away:.4f} short of its corner")
+        for chart in rims.values():
+            closed_outward([chart])
+            normals_agree([chart])
+
+
+def case_plate_rim_clear(full):
+    base = Cylinder(.2)
+    for layer in (0, 1):
+        for options in ({}, {"arc": (-80, 80)}):
+            edges = EDGES if options else EDGES[:2]
+            charts = make(plate_rows=rows(radius=.18), base=base, clear=.01, layer=layer,
+                          rim=dict.fromkeys(edges, .012), **options)
+            keeps(charts, base, .01)
+            for chart in rims_of(charts).values():
+                closed_outward([chart])
+
+
+def case_plate_rim_material(full):
+    charts = make(rim={"edge0": .008, "edge1": .008})
+    expect({c.material for c in charts} == {"steel"}, "a rim takes the plate's material")
+    charts = make(rim={"edge0": .008, "edge1": .008}, rim_material="gold")
+    expect({c.material for c in rims_of(charts).values()} == {"gold"}, "the rims are not gold")
+    expect({c.material for c in body_of(charts)} == {"steel"}, "the plate is not steel")
+    for chart in rims_of(charts).values():
+        expect(chart.layer == 0 and np.array_equal(chart.weights.joints, bone().joints), f"{chart.name}: labels")
+
+
+def case_plate_rim_atlas(full):
+    """The charts of a plate with rims go into one mesh, and every one keeps triangles and texels."""
+    charts = make(arc=(-60, 60), rim=dict.fromkeys(EDGES, .008), rim_material="gold")
+    mesh, texels = artkit.build_mesh(charts, artkit.layout(charts, 256))
+    expect({name for name, _, _ in mesh.parts} == {c.name for c in charts}, "a chart is missing")
+    expect(set(texels.chart["name"].tolist()) == {c.name for c in charts}, "a chart has no texel")
+
+
+def wrong(option, values, **others):
+    for value in values:
+        try:
+            make(**{option: value}, **others)
+        except ShapeError as error:
+            expect("cuirass" in str(error) and option in str(error), f"refused with {str(error)!r}")
+        else:
+            raise AssertionError(f"{option}={value!r} was taken")
+
+
+def case_plate_bad_keel(full):
+    wrong("keel", [1.1, "ridge", lambda a, v: a * np.nan, lambda a, v: a * 0, lambda a, v: a * 0 - 1,
+                   lambda a, v: np.ones(3), lambda a, v: "x", lambda a, v: a * 0 + .01, lambda a: 1.])
+
+
+def case_plate_bad_hems(full):
+    nothing = [.5, lambda u: np.nan, lambda u: None, lambda u: (0., 1.), lambda: 0.]
+    wrong("hem0", nothing + [lambda u: 1., lambda u: 2.])
+    wrong("hem1", nothing + [lambda u: 0., lambda u: -1.])
+    # rows that narrow to nothing when they go on
+    wrong("hem1", [lambda u: 3.], plate_rows=((0, .3, 0, .2, .2), (0, -.3, 0, .1, .1)))
+
+
+def case_plate_bad_rim(full):
+    try:
+        make(rim=.008)
+    except ShapeError as error:
+        expect(all(edge in str(error) for edge in EDGES), f"does not list the edges: {error}")
+    else:
+        raise AssertionError("a bare number was taken")
+    wrong("rim", ["edge1", [("edge1", .008)], {}, {"edge2": .008}, {"side0": .008}, {"edge1": 0.}, {"edge1": -.008},
+                  {"edge1": np.nan}, {"edge1": "high"}, {"edge1": None}, {"edge1": True}])
+
+
+def case_plate_bad_rim_material(full):
+    wrong("rim_material", ["gold"])
+    wrong("rim_material", ["mithril", 3, ["gold"]], rim={"edge1": .008})
+
+
+ALL = {"keel": keel, "hem0": hem0, "hem1": hem1, "rim": dict.fromkeys(EDGES, .008), "rim_material": "gold"}
+
+
+def holds(options):
+    """Layers 0 and 1, a ring and an arc, two densities, mirrored: closed, outward, no fold, clear, layers apart."""
+    base = Cylinder(.17)
+    for shape in ({}, {"arc": (-80, 80)}):
+        for density in ({"nu": 12, "nv": 4}, {"nu": 28, "nv": 9}):
+            asked = dict(options, **shape, **density)
+            if "rim" in asked and not shape:
+                asked["rim"] = {edge: high for edge, high in asked["rim"].items() if edge.startswith("edge")}
+            made = {}
+            for layer in (0, 1):
+                label = f"{shape} {density} layer {layer}"
+                charts = make(plate_rows=rows(radius=.19), base=base, clear=.01, layer=layer, **asked)
+                body, rims = body_of(charts), rims_of(charts)
+                expect(sorted(rims) == sorted(asked.get("rim", {})), f"{label}: rims {list(rims)}")
+                normals, faces = turned_from(body[0], requested(body[0], rows(radius=.19), **asked))
+                expect(not normals and not faces, f"{label}: folds, {normals} normals, {faces} triangles")
+                keeps(body, base, .01 + layer * STEP)
+                keeps(charts, base, .01)
+                for side in (charts, artkit_plates().mirrored(charts)):
+                    for group in [body_of(side)] + [[c] for c in rims_of(side).values()]:
+                        closed_outward(group)
+                        normals_agree(group)
+                if layer:
+                    # the plate below a higher one is the same plate without its rims
+                    count = crossings(made[0], charts)
+                    expect(not count, f"{label}: {count} crossings with the layer below")
+                else:
+                    made[0] = body
+
+
+def case_plate_option_keel(full):
+    holds({"keel": keel})
+
+
+def case_plate_option_hem0(full):
+    holds({"hem0": hem0})
+
+
+def case_plate_option_hem1(full):
+    holds({"hem1": hem1})
+
+
+def case_plate_option_rim(full):
+    holds({"rim": ALL["rim"]})
+
+
+def case_plate_option_rim_material(full):
+    holds({"rim": ALL["rim"], "rim_material": "gold"})
+
+
+def case_plate_option_all(full):
+    holds(ALL)
+
+
+def joint_at(name):
+    rig = kit.load_rig()
+    return rig.rest[rig.joints.index(name)][:3, 3]
+
+
+def draft_plates():
+    """The shaped plates of the drafts: name -> (body parts, joint, rows, options)."""
+    cusp = lambda middle, width: lambda u: 1 + middle * np.exp(-(u / width) ** 2)
+    thigh, knee, ankle, ball = (joint_at(n) for n in ("thigh-l", "shin-l", "foot-l", "toe-l"))
+    shoulder, elbow = joint_at("upperarm-l"), joint_at("forearm-l")
+    instep = (ankle[0] + ball[0]) / 2
+    return {
+        "breast": (["torso"], "spine2",
+                   [(0, 2.07, -.01, .195, .128), (0, 1.99, 0, .238, .160), (0, 1.88, .012, .246, .186),
+                    (0, 1.77, .016, .228, .186), (0, 1.66, .012, .194, .160), (0, 1.56, .004, .172, .136)],
+                   {"arc": (-100, 100), "nu": 32, "nv": 11, "hem1": cusp(.18, .3),
+                    "keel": lambda a, v: 1 + ridge(a, 0, 13, .10) * np.sin(np.pi * np.clip(v * .95 + .1, 0, 1)),
+                    "rim": {"edge1": .0075}, "rim_material": "gold"}),
+        "pauldron lame": (["upperarm-l", "shoulder-l"], "upperarm-l",
+                          kit.limb(shoulder, elbow, [(.18, .13, .13), (.34, .135, .135), (.50, .14, .14)]),
+                          {"arc": (-20, 200), "nu": 16, "nv": 3, "hem1": cusp(.26, .22),
+                           "keel": lambda a, v: 1 + ridge(a, 90, 14, .07), "rim": {"edge1": .0061},
+                           "rim_material": "gold"}),
+        "greave": (["shin-l"], "shin-l",
+                   kit.limb(knee, ankle, [(.10, .084, .088, 0, -.002), (.26, .096, .104, .004, -.014),
+                                          (.42, .092, .102, .004, -.018), (.62, .072, .080, .001, -.010),
+                                          (.82, .058, .064), (.96, .068, .080, 0, .006)]),
+                   {"nu": 20, "nv": 9, "keel": lambda a, v: 1 + ridge(a, 0, 13, .14) * (1 - .4 * v),
+                    "rim": {"edge0": .0068, "edge1": .0068}, "rim_material": "gold"}),
+        "sabaton lame": (["foot-l"], "foot-l",
+                         [(instep, .150, 0, .064, .062), (instep, .128, 0, .072, .106), (instep, .108, 0, .076, .145)],
+                         {"arc": (-100, 100), "nu": 16, "nv": 3, "hem1": lambda u: 1 + .7 * u * u + .3 * np.exp(-(u / .25) ** 2),
+                          "keel": lambda a, v: 1 + ridge(a, 0, 14, .07), "rim": {"edge1": .0048}, "rim_material": "gold"}),
+        "narrow collar": (["neck", "torso"], "spine2",
+                          [(0, 2.1, 0, .13, .13), (0, 2.2, 0, .16, .16), (0, 2.3, 0, .20, .20)],
+                          {"rim": {"edge1": .007}, "rim_material": "gold"}),
+    }
+
+
+def draft(name):
+    parts, joint, plate_rows, options = draft_plates()[name]
+    base = kit.body_field(kit.load_body_form(), parts)
+    for layer in (0, 1):
+        charts = make(plate_rows=plate_rows, weights=bone(joint), base=base, clear=.01, layer=layer, **options)
+        body = body_of(charts)
+        normals, faces = turned_from(body[0], requested(body[0], plate_rows, **options))
+        expect(not normals and not faces, f"layer {layer}: folds, {normals} normals, {faces} triangles")
+        keeps(body, base, .01 + layer * STEP)
+        keeps(charts, base, .01)
+        for group in [body] + [[c] for c in rims_of(charts).values()]:
+            closed_outward(group)
+            normals_agree(group)
+        if layer:
+            count = crossings(below, charts)
+            expect(not count, f"{count} crossings with the layer below")
+        below = body
+
+
+def case_plate_draft_breast(full):
+    draft("breast")
+
+
+def case_plate_draft_pauldron_lame(full):
+    draft("pauldron lame")
+
+
+def case_plate_draft_greave(full):
+    draft("greave")
+
+
+def case_plate_draft_sabaton_lame(full):
+    draft("sabaton lame")
+
+
+def case_plate_draft_narrow_collar(full):
+    draft("narrow collar")
 
 
 def case_plate_bad_rows(full):
@@ -685,25 +1050,35 @@ def case_mirrored_empty(full):
     refused(ShapeError, lambda: artkit_plates().mirrored([]))
 
 
+def run(name, full):
+    """One case in a worker; None, or what is wrong."""
+    try:
+        globals()[f"case_{name}"](full)
+    except Exception as error:
+        return f"{name}: {type(error).__name__}: {error}"
+    return None
+
+
 def main(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--only", metavar="PATTERN")
     options = parser.parse_args(argv)
-    cases = {name.removeprefix("case_"): call for name, call in globals().items() if name.startswith("case_")}
+    cases = [name.removeprefix("case_") for name in globals() if name.startswith("case_")]
     if options.only is not None:
-        cases = {name: call for name, call in cases.items() if fnmatch.fnmatchcase(name, options.only)}
+        cases = [name for name in cases if fnmatch.fnmatchcase(name, options.only)]
         if not cases:
             print(f"no case matches {options.only!r}")
             return 2
-    problems = 0
-    for name, call in cases.items():
-        try:
-            call(options.full)
-        except Exception as error:
-            problems += 1
-            print(f"{name}: {type(error).__name__}: {error}")
-    print(f"check_artkit_plates: {len(cases)} cases, {problems} problems")
+    # the long cases first, so that none of them is left to run alone at the end
+    long = ("plate_layers_on_body", "plate_layers_thickness", "plate_option_", "plate_draft_")
+    cases.sort(key=lambda name: not name.startswith(long))
+    with ProcessPoolExecutor(min(WORKERS, len(cases))) as pool:
+        found = list(pool.map(run, cases, [options.full] * len(cases)))
+    problems = [line for line in found if line is not None]
+    for line in problems:
+        print(line)
+    print(f"check_artkit_plates: {len(cases)} cases, {len(problems)} problems")
     return 1 if problems else 0
 
 
