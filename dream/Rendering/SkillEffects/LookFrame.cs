@@ -1,5 +1,6 @@
 using Dream.Rendering.Effects;
 using Dream.Simulation.Content;
+using Dream.Simulation.Runtime;
 using OpenTK.Mathematics;
 
 namespace Dream.Rendering.SkillEffects;
@@ -14,12 +15,14 @@ internal readonly record struct LookLight(Vector3 Place, float Radius, Vector3 C
 // One cast as a look sees it in one frame.
 internal readonly struct LookFrame
 {
+    private const float TicksPerSecond = SimulationClock.AuthoritativeTicksPerSecond;
+
     public CastView Cast { get; init; }
     public SkillDefinition Skill { get; init; }
     public LookDetail Detail { get; init; }
     public LookRoom Room { get; init; }
     public float Age { get; init; }              // seconds; stands still from an early end on
-    public float Ticks => 0f;
+    public float Ticks => Age * TicksPerSecond;  // for SkillShapes
     public float BodyAge { get; init; }          // goes on to BodyStopsAtSeconds
     public float Fade { get; init; }             // 1, and after an early end down to 0 in 0.2 s
     public float BodyFade { get; init; }         // the same from BodyStopsAtSeconds on
@@ -34,13 +37,24 @@ internal readonly struct LookFrame
     public bool Still { get; init; }
     public FxViewBasis Basis { get; init; }
     public CastMemory Memory { get; init; }
-    public float Pitch => 0f;
+    // 1 +- 4 %, from the serial.
+    public float Pitch => new FxRandom(Seed(-1)).Range(0.96f, 1.04f);
 
     // Seconds; +infinity when the cast has no such mark.
-    public float Mark(int index) => float.PositiveInfinity;
+    public float Mark(int index) =>
+        (uint)index < (uint)Cast.Marks.Length ? Cast.Marks.Span[index] : float.PositiveInfinity;
 
-    public FxRandom Random(int cue) => default;
+    // Jitter that is the same in every frame and on every run.
+    public FxRandom Random(int cue) => new(Seed(cue));
 
     // A look numbers its particles 0..47; a coarser level takes fewer of them.
-    public bool Takes(int particle) => false;
+    public bool Takes(int particle) => Detail switch
+    {
+        LookDetail.Full => true,
+        LookDetail.Half => particle % 2 == 0,
+        _ => particle % 5 == 0
+    };
+
+    private uint Seed(int cue) =>
+        unchecked(((uint)Cast.Serial * 0x9E3779B1u) ^ ((uint)(cue + 2) * 0x85EBCA6Bu));
 }
