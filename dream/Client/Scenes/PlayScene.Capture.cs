@@ -618,7 +618,7 @@ public partial class PlayScene
                 _captureWritesPng = false;
                 _capturePhase = CapturePhase.Idle;
                 _captureIdleFrames = 1;
-                Console.WriteLine("[hud-capture] crowd failed: not joined yet");
+                Console.WriteLine(ApplyCrowdStep(name, n => _captureCrowd.Show(n, _runtime.Player.GetWorldPosition())));
                 break;
             case HudCaptureVerb.TimeOfDay:
                 _captureWritesPng = false;

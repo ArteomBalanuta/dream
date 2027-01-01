@@ -19,6 +19,7 @@ using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
 using Dream.Simulation.World;
+using Dream.Tests.Acceptance.Toolkit.Captures;
 using Dream.Tests.Integration;
 using Dream.Tests.Server.Persistence.Migrations;
 
@@ -529,5 +530,55 @@ public sealed class PlaySceneCaptureCrowdSceneTests
         Assert.Equal(0, stage.Crowd.Count);
         await stage.StepAsync();
         Assert.Empty(stage.DrawnCrowd());
+    }
+}
+
+// The crowd: step as a capture script takes it in a joined scene.
+[Collection(CaptureConsole.Name)]
+public sealed class PlaySceneCaptureCrowdStepTests
+{
+    private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    [Fact]
+    public async Task The_Step_Sets_The_Number_Around_The_Player_And_Changes_Nothing_Else()
+    {
+        await using CaptureScene scene = await CaptureScene.OpenAsync();
+        object client = typeof(CaptureScene).GetField("_client", Members)!.GetValue(scene)!;
+        PlayScene play = (PlayScene)client.GetType().GetProperty("Scene", Members)!.GetValue(client)!;
+        T Field<T>(string name) => (T)typeof(PlayScene).GetField(name, Members)!.GetValue(play)!;
+        string inventory = CaptureMeasures.Fingerprint(scene.Inventory);
+
+        // Without its session the scene cannot send: a step that tried would throw, which Run reports.
+        FieldInfo remote = typeof(PlayScene).GetField("_remoteClient", Members)!;
+        object session = remote.GetValue(play)!;
+
+        void Step(string step, string line, int players)
+        {
+            remote.SetValue(play, null);
+            StepRun run = scene.Run(step);
+            remote.SetValue(play, session);
+            Assert.True(run.Read && run.Error is null, run.Describe(step));
+            Assert.Equal($"[hud-capture] {line}", run.Log.Trim());
+            Assert.Equal(players, Field<CaptureCrowd>("_captureCrowd").Count);
+        }
+
+        Step("crowd:8", "crowd 8", 8);
+
+        await scene.StepServerAsync();
+        Vector3 centre = Field<ClientWorldSession>("_runtime").Player.GetWorldPosition();
+        RemotePlayerPresentationState[] crowd = Field<ClientScenePresenter>("_scenePresenter")
+            .BuildRemotePlayerStates(double.MaxValue / 2)
+            .Where(state => state.ActorId < 0)
+            .ToArray();
+        Assert.Equal(8, crowd.Length);
+        Assert.All(crowd, state => Assert.Equal(
+            3f, new Vector2(state.Pose.Position.X - centre.X, state.Pose.Position.Z - centre.Z).Length, 2));
+
+        Step("crowd:9", "crowd failed: 9 is not 0 to 8", 8);
+        Step("crowd:3", "crowd 3", 3);
+        Step("crowd:0", "crowd 0", 0);
+
+        await scene.StepServerAsync();
+        Assert.Equal(inventory, CaptureMeasures.Fingerprint(scene.Inventory));
     }
 }
