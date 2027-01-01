@@ -15,7 +15,7 @@ internal readonly record struct JointRange(
 /// the pool and appears at once, so a fallback is never taken for a clip that is only late. A file that breaks a rule
 /// is refused as a whole and logged once. Mirrored clips are made while loading.
 /// </summary>
-internal sealed class HumanClipLibrary
+internal sealed class HumanClipLibrary : IHumanClips
 {
     internal const int Version = 1;
     internal const string ExtrasKey = "dreamClip";

@@ -18,9 +18,15 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     // The highest revision of a pooled pose: none is handed out again at or below it.
     private uint _retired;
 
-    // Without clips every actor stands in the rest pose.
+    // The old figure poses nothing by this system, so it loads no clip: every actor stands in the rest pose.
     public ActorMotionSystem()
-        : this(new NoClips())
+        : this(FigureSwitch.UseNew ? HumanClipLibrary.Shipped : new NoClips())
+    {
+    }
+
+    // The clips of an animations folder, whichever figure is drawn.
+    internal ActorMotionSystem(string animations, Action<string> log)
+        : this(new HumanClipLibrary(Path.Combine(animations, "clips", "human"), log))
     {
     }
 
