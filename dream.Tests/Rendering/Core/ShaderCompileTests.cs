@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Dream.Rendering.Core;
 using Dream.Tests.Integration;
 using Dream.Tests.Support;
+using OpenTK.Graphics.OpenGL4;
 using Xunit;
 
 namespace Dream.Tests.Rendering.Core;
@@ -65,6 +66,26 @@ public sealed class ShaderCompileTests
             }
 
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
+        });
+    }
+
+    // The marked actor branch is live in both actor programs: its uniforms survive linking, so a draw that
+    // writes them reaches the shader.
+    [GlFact]
+    public void The_Actor_Programs_Read_The_Marked_Asset_Uniforms()
+    {
+        string directory = ShaderDirectory;
+        HiddenGlContext.Run(() =>
+        {
+            foreach (ShaderProgram program in Programs.Where(p => p.Name.StartsWith("enemy", StringComparison.Ordinal)))
+            {
+                using Shader shader = new(
+                    Path.Combine(directory, program.Vertex), Path.Combine(directory, program.Fragment), program.Define);
+                foreach (string uniform in new[] { "uActorMaterial", "uItemTintPrimary", "uItemTintAccent", "uSurfaceMap" })
+                {
+                    Assert.True(GL.GetUniformLocation(shader.Handle, uniform) >= 0, $"{program.Name}: {uniform} is not read");
+                }
+            }
         });
     }
 

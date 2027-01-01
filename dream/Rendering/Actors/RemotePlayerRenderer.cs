@@ -2,8 +2,10 @@ using System.Runtime.ExceptionServices;
 using OpenTK.Mathematics;
 using Dream.Client.Presentation;
 using Dream.Multiplayer.Diagnostics;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Models;
+using Dream.Rendering.Outfit;
 using Dream.Rendering.Shadows;
 using Dream.Simulation.Players;
 using Dream.Simulation.World;
@@ -41,6 +43,9 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
     private readonly HeldWeaponRenderer _heldWeapons = new();
     private readonly WornArmourRenderer _wornArmour = new();
     private readonly ShadowActorCasters _casters = new();
+    // The actor ids the new figure's renderer holds an outfit and a shadow record for. A dictionary, so that
+    // the far release of the old models' handles serves it too; the values say nothing.
+    private readonly Dictionary<int, bool> _figureActorIds = [];
 
     // The remote players the last Draw put on screen, drawn depth-only into a shadow map (see ShadowActorCasters).
     public int DrawCasters(in ShadowCasterView view) => _casters.Draw(_render, in view);
@@ -74,9 +79,22 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
         return false;
     }
 
+    private readonly bool _newFigure;
+    private readonly FigureHandOver _handOver;
+    private readonly Action<ActorKey> _forget;
+
     public RemotePlayerRenderer(Render render)
+        : this(render, FigureSwitch.UseNew, render.DrawFigure, render.ForgetFigure)
+    {
+    }
+
+    // The figure and where its requests go, as values, so that Draw runs without a GL context.
+    internal RemotePlayerRenderer(Render render, bool newFigure, FigureHandOver handOver, Action<ActorKey> forget)
     {
         _render = render;
+        _newFigure = newFigure;
+        _handOver = handOver;
+        _forget = forget;
     }
 
     // Instance handles whose shared model is still decoding or waiting for upload, as of the last Draw.
@@ -86,6 +104,11 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
     {
         // Recorded afresh below: a pruned or released player must not leave a ghost shadow.
         _casters.Clear();
+        if (_newFigure)
+        {
+            return DrawFigures(camera, remotePlayers);
+        }
+
         PruneModelEntries(remotePlayers);
         ReleaseReassignedActors(remotePlayers);
         ReleaseFarModels(camera.Position, remotePlayers);
@@ -168,6 +191,64 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
             CountAlive(remotePlayers),
             _visiblePlayers.Count,
             readyModels);
+    }
+
+    // The new figure's frame: who is visible, and the release distance, are as for the old models. No model
+    // is requested here; the figure renderer loads what it draws.
+    private RemotePlayerRenderStats DrawFigures(Camera camera, IReadOnlyList<RemotePlayerPresentationState> remotePlayers)
+    {
+        ForgetDroppedFigures(camera.Position, remotePlayers);
+
+        SelectVisiblePlayers(camera, remotePlayers, _visiblePlayers);
+        int drawn = 0;
+        for (int i = 0; i < _visiblePlayers.Count; i++)
+        {
+            RemotePlayerPresentationState remotePlayer = _visiblePlayers[i];
+            _figureActorIds[remotePlayer.ActorId] = true;
+            FigureRequest request = FigureRequestFor(in remotePlayer);
+            if (_handOver(camera, in request))
+            {
+                drawn++;
+            }
+        }
+
+        return new RemotePlayerRenderStats(
+            remotePlayers.Count,
+            CountAlive(remotePlayers),
+            _visiblePlayers.Count,
+            drawn);
+    }
+
+    private static FigureRequest FigureRequestFor(in RemotePlayerPresentationState player) =>
+        new(
+            new ActorKey(ActorKind.RemotePlayer, player.ActorId), player.SessionId, HumanFigure.PlayerModelPath,
+            player.Equipment, player.ActorId, false, Vector3.Zero, Vector3.Zero);
+
+    // Forgets the players who left, whose id another session now holds, and who are far enough away that
+    // the old figure would have released their model.
+    private void ForgetDroppedFigures(Vector3 cameraPosition, IReadOnlyList<RemotePlayerPresentationState> remotePlayers)
+    {
+        CollectActiveActorIds(remotePlayers, _activeActorIds);
+        CollectStaleActorIds(_figureActorIds, _activeActorIds, _staleActorIds);
+        ForgetFigures(_staleActorIds);
+
+        PruneStaleSessions(_actorSessionIds, _activeActorIds, _staleActorIds);
+        CollectReassignedActorIds(remotePlayers, _actorSessionIds, _reassignedActorIds);
+        ForgetFigures(_reassignedActorIds);
+
+        CollectFarModelActorIds(cameraPosition, remotePlayers, _figureActorIds, _modelActorIds);
+        ForgetFigures(_modelActorIds);
+    }
+
+    private void ForgetFigures(List<int> actorIds)
+    {
+        for (int i = 0; i < actorIds.Count; i++)
+        {
+            if (_figureActorIds.Remove(actorIds[i]))
+            {
+                _forget(new ActorKey(ActorKind.RemotePlayer, actorIds[i]));
+            }
+        }
     }
 
     public static IReadOnlyList<RemotePlayerPresentationState> SelectVisiblePlayers(
@@ -484,6 +565,7 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
     {
         _activeActorIds.Clear();
         _actorSessionIds.Clear();
+        _figureActorIds.Clear();
 
         List<Exception>? failures = null;
         foreach (AnimatedModelInstanceHandle model in _playerModels.Values)

@@ -2,6 +2,7 @@ using OpenTK.Mathematics;
 using Dream.Application;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Lighting;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Physics;
@@ -17,13 +18,6 @@ public partial class PlayScene
 {
     // The light of the local player's equipped item, from the latest inventory snapshot.
     private HeldLightKind _localHeldLight;
-
-    // DEBUG MODE ONLY (DREAM_LOOPBACK_REMOTE_PLAYERS): the light of the item the gallery is DRAWING
-    // in the local hands this frame, which is not the item the inventory says is equipped. Set by
-    // PushLocalAvatarInputs, which runs first in CollectHeldLights, and read only while the gallery
-    // is on. Without it the flame comes from the real equipped item while the hand is drawn holding
-    // something else, so it finds no flame point and hangs in the air beside the figure.
-    private HeldLightKind _loopbackGalleryHeldLight;
 
     // What the local player holds in each hand, from the latest inventory snapshot; drawn in the
     // hands of the third-person and isometric avatar.
@@ -46,7 +40,8 @@ public partial class PlayScene
     {
         Player player = _runtime.Player;
         Camera camera = presentation.Camera;
-        PushLocalAvatarInputs(player);
+        (PlayerEquipmentVisuals shown, HeldLightKind shownLight) = ResolveShownGear();
+        PushLocalAvatarInputs(player, in shown);
         // The server-numbered id, the key remote casters use; the registry id is 1 on every client and would collide
         // with the first remote player. 0 (no exclusion) until the join list names the local actor.
         int carrierId = _serverLocalActorId;
@@ -56,32 +51,36 @@ public partial class PlayScene
         bool firstPerson = _settings.CameraViewMode == CameraViewMode.FirstPerson;
         bool hasFlame = false;
         Vector3 flameModelPoint = default;
-        if (!firstPerson)
+        bool newFigure = FigureSwitch.UseNew;
+        if (!firstPerson && !newFigure)
         {
             hasFlame = _render.LocalPlayers.TryGetHeldFlameModelPoint(out flameModelPoint);
         }
 
-        // The gallery draws items the inventory does not have, so the light has to follow what is
-        // DRAWN or the two disagree; outside the gallery this is exactly _localHeldLight as before.
-        HeldLightKind heldLight = _enableLoopbackRemotePlayers ? _loopbackGalleryHeldLight : _localHeldLight;
+        // A preview or the gallery draws items the inventory does not have, so the light follows what is
+        // DRAWN; otherwise this is exactly _localHeldLight.
         LocalHeldLight local = new(
-            player.Combatant.Health.IsAlive ? heldLight : HeldLightKind.None,
+            player.Combatant.Health.IsAlive ? shownLight : HeldLightKind.None,
             player.Combatant.Actor.Id,
             firstPerson,
             _runtime.LocalRenderPose.Position,
             _runtime.LocalRenderPose.Facing,
             hasFlame,
             flameModelPoint,
-            carrierId);
+            carrierId,
+            shown,
+            _remoteClient.SessionId);
         AddHeldLights(
             lights, in local, camera.Position, camera.Front, camera.Right, camera.Up, remotePlayers,
-            FireClockSeconds, _render.RemotePlayers);
+            FireClockSeconds, _render.RemotePlayers,
+            newFigure ? _render.ActorFacts : null,
+            newFigure ? _render.ActorMotion : null);
     }
 
-    // Hands the local avatar renderer this frame's held items and animation events: a swing when the
-    // prediction tick used the primary action, a hit when health dropped, a jump or fall when the
-    // body moves vertically. Runs before the actors draw; the Draw signature stays the pose alone.
-    private void PushLocalAvatarInputs(Player player)
+    // Counts a swing when the prediction tick used the primary action and a hit when health dropped. The
+    // motion and the light hand-over both ask, whichever comes first counts, and asking again in the same
+    // frame counts nothing.
+    private void CountLocalActionSerials(Player player)
     {
         var health = player.Combatant.Health;
         int currentHealth = health.CurrentHealth;
@@ -98,18 +97,15 @@ public partial class PlayScene
             _localAttackSerial++;
             _localLastAttackSeconds = _clientPresentationTimeSeconds;
         }
+    }
 
+    // Hands the local avatar renderer this frame's held items and animation events, with a jump or fall
+    // when the body moves vertically. Runs before the actors draw; the Draw signature stays the pose alone.
+    private void PushLocalAvatarInputs(Player player, in PlayerEquipmentVisuals equipment)
+    {
+        CountLocalActionSerials(player);
+        var health = player.Combatant.Health;
         OpenTK.Mathematics.Vector3 velocity = player.PhysicsBody.LinearVelocity.ToOpenTK();
-        // The loopback debug mode (DREAM_LOOPBACK_REMOTE_PLAYERS) also puts the item gallery in the local hands.
-        PlayerEquipmentVisuals equipment = _localEquipmentVisuals;
-        if (_enableLoopbackRemotePlayers)
-        {
-            equipment = PlayerEquipmentVisuals.Parse(
-                LoopbackGalleryVisualKey((float)_clientPresentationTimeSeconds, shieldOffset: 2));
-            // Keep the held light on the item the gallery is about to draw (see the field's comment).
-            _loopbackGalleryHeldLight = LoopbackGalleryHeldLight(in equipment);
-        }
-
         _render.LocalPlayers.SetFrameInputs(new LocalPlayerFrameInputs(
             equipment,
             health.IsAlive,
@@ -132,7 +128,30 @@ public partial class PlayScene
         bool HasFlame = false,
         Vector3 FlameModelPoint = default,
         // The server-numbered id the actor shadow casters are owned by; 0 while unknown (no shadow exclusion).
-        int CarrierActorId = 0);
+        int CarrierActorId = 0,
+        // For the drawn figure's flame: the items drawn on the player and the identity motion knows it by.
+        PlayerEquipmentVisuals Shown = default,
+        string? Identity = null);
+
+    // What is drawn on the local player and the light it gives: a capture's preview, else what the caller has.
+    internal static (PlayerEquipmentVisuals Equipment, HeldLightKind Light) ShownGear(
+        GearPreview? preview, in PlayerEquipmentVisuals equipment, HeldLightKind light) =>
+        preview is { HasGear: true } ? (preview.Gear, preview.HeldLight) : (equipment, light);
+
+    private (PlayerEquipmentVisuals Equipment, HeldLightKind Light) ResolveShownGear()
+    {
+        // The loopback debug mode (DREAM_LOOPBACK_REMOTE_PLAYERS) also puts the item gallery in the local hands.
+        PlayerEquipmentVisuals equipment = _localEquipmentVisuals;
+        HeldLightKind light = _localHeldLight;
+        if (_enableLoopbackRemotePlayers)
+        {
+            equipment = PlayerEquipmentVisuals.Parse(
+                LoopbackGalleryVisualKey((float)_clientPresentationTimeSeconds, shieldOffset: 2));
+            light = LoopbackGalleryHeldLight(in equipment);
+        }
+
+        return ShownGear(_gearPreview, in equipment, light);
+    }
 
     // Adds one light per lit player: the local one (anchored to the camera in first person, to the
     // body in third person) and each living remote player whose HeldLight is not None. Static, with
@@ -146,7 +165,9 @@ public partial class PlayScene
         Vector3 cameraUp,
         IReadOnlyList<RemotePlayerPresentationState> remotePlayers,
         double timeSeconds,
-        IHeldFlamePointLookup? remoteFlames = null)
+        IHeldFlamePointLookup? remoteFlames = null,
+        IActorDrawFacts? facts = null,
+        IActorPoseSource? poses = null)
     {
         if (local.Kind != HeldLightKind.None)
         {
@@ -154,10 +175,14 @@ public partial class PlayScene
             // fixed body anchor.
             Vector3 anchor = local.FirstPerson
                 ? HeldLightAnchor.FirstPerson(cameraPosition, cameraFront, cameraRight, cameraUp)
-                : local.HasFlame
-                    ? Vector3.TransformPosition(
-                        local.FlameModelPoint, PlayerRenderState.CreateModelMatrix(local.BodyPosition, local.BodyFacing))
-                    : HeldLightAnchor.Body(local.BodyPosition, local.BodyFacing);
+                : facts != null && poses != null
+                    ? DrawnFlameOrBody(
+                        facts, poses, new ActorKey(ActorKind.LocalPlayer, 0), local.Identity, local.Shown,
+                        local.BodyPosition, local.BodyFacing)
+                    : local.HasFlame
+                        ? Vector3.TransformPosition(
+                            local.FlameModelPoint, PlayerRenderState.CreateModelMatrix(local.BodyPosition, local.BodyFacing))
+                        : HeldLightAnchor.Body(local.BodyPosition, local.BodyFacing);
             if (HeldLightCatalog.TryCreate(local.Kind, anchor, timeSeconds, local.ActorId, out PointLight light, local.CarrierActorId))
             {
                 lights.Add(in light);
@@ -173,14 +198,32 @@ public partial class PlayScene
                 continue;
             }
 
-            Vector3 anchor = remoteFlames != null && remoteFlames.TryGetHeldFlameModelPoint(
-                remote.ActorId, remote.SessionId, remote.Equipment, out Vector3 flame)
-                ? Vector3.TransformPosition(flame, PlayerRenderState.CreateModelMatrix(remote.Pose.Position, remote.Pose.Facing))
-                : HeldLightAnchor.Body(remote.Pose.Position, remote.Pose.Facing);
+            Vector3 anchor = facts != null && poses != null
+                ? DrawnFlameOrBody(
+                    facts, poses, new ActorKey(ActorKind.RemotePlayer, remote.ActorId), remote.SessionId, remote.Equipment,
+                    remote.Pose.Position, remote.Pose.Facing)
+                : remoteFlames != null && remoteFlames.TryGetHeldFlameModelPoint(
+                    remote.ActorId, remote.SessionId, remote.Equipment, out Vector3 flame)
+                    ? Vector3.TransformPosition(flame, PlayerRenderState.CreateModelMatrix(remote.Pose.Position, remote.Pose.Facing))
+                    : HeldLightAnchor.Body(remote.Pose.Position, remote.Pose.Facing);
             if (HeldLightCatalog.TryCreate(remote.HeldLight, anchor, timeSeconds, remote.ActorId, out PointLight light, remote.ActorId))
             {
                 lights.Add(in light);
             }
         }
     }
+
+    // The new figure's flame: where the drawn form has it, mapped with the model matrix of the same
+    // actor's pose of this frame. Without a pose or a flame point, the body anchor.
+    private static Vector3 DrawnFlameOrBody(
+        IActorDrawFacts facts,
+        IActorPoseSource poses,
+        ActorKey actor,
+        string? identity,
+        in PlayerEquipmentVisuals shown,
+        Vector3 bodyPosition,
+        Vector3 bodyFacing) =>
+        poses.TryGet(actor, out ActorPose? pose) && facts.TryGetFlamePoint(actor, identity, in shown, out Vector3 point)
+            ? Vector3.TransformPosition(point, pose.ModelMatrix)
+            : HeldLightAnchor.Body(bodyPosition, bodyFacing);
 }

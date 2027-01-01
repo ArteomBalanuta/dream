@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "marker": {"at": "asset.extras", "key": "dreamActor", "fields": ["version", "kind", "rig"]},
+  "regionsExtra": "dreamRegions",
+  "container": {
+    "format": "glb",
+    "buffers": 1,
+    "scenes": 1,
+    "animations": 0,
+    "cameras": 0,
+    "lights": 0,
+    "requiredExtensions": 0,
+    "mode": "triangles",
+    "alphaMode": "OPAQUE",
+    "doubleSided": false,
+    "forbiddenAttributes": ["TANGENT"]
+  },
+  "kinds": {
+    "body": {"skin": true, "meshNodes": 1, "identityTransform": true, "maxPrimitives": 1, "origin": "rig", "regions": true},
+    "worn": {"skin": true, "meshNodes": 1, "identityTransform": true, "maxPrimitives": 2, "origin": "rig", "regions": false},
+    "held": {"skin": false, "meshNodes": 1, "identityTransform": true, "maxPrimitives": 2, "origin": "grip", "regions": false},
+    "drop": {"skin": false, "meshNodes": 1, "identityTransform": true, "maxPrimitives": 2, "origin": "ground", "regions": false}
+  },
+  "attributes": {
+    "POSITION": {"type": "VEC3", "components": 3, "componentTypes": ["float"], "skinnedOnly": false},
+    "NORMAL": {"type": "VEC3", "components": 3, "componentTypes": ["float"], "skinnedOnly": false},
+    "TEXCOORD_0": {"type": "VEC2", "components": 2, "componentTypes": ["float"], "skinnedOnly": false},
+    "JOINTS_0": {"type": "VEC4", "components": 4, "componentTypes": ["uint8", "uint16"], "skinnedOnly": true},
+    "WEIGHTS_0": {"type": "VEC4", "components": 4, "componentTypes": ["float", "unorm8"], "skinnedOnly": true},
+    "indices": {"type": "SCALAR", "components": 1, "componentTypes": ["uint16", "uint32"], "skinnedOnly": false}
+  },
+  "maps": {
+    "base": {"slots": ["baseColorTexture"], "channels": ["red", "green", "blue", "alpha"], "alpha": 255, "required": true},
+    "surface": {
+      "slots": ["metallicRoughnessTexture", "occlusionTexture"],
+      "channels": ["occlusion", "roughness", "metal", "trim"],
+      "sizeOfBase": [1, 0.5],
+      "required": true
+    },
+    "glow": {"slots": ["emissiveTexture"], "channels": ["red", "green", "blue"], "factor": "emissiveFactor", "required": false}
+  },
+  "texture": {
+    "mime": "image/png",
+    "bits": 8,
+    "square": true,
+    "powerOfTwo": true,
+    "encoding": "linear",
+    "factors": {"baseColorFactor": 1, "metallicFactor": 1, "roughnessFactor": 1}
+  },
+  "sizes": {"figure": 512, "bodySlot": 512, "drop": 128, "wisp": 128, "other": 256},
+  "limits": {
+    "fileBytes": 16000000,
+    "vertices": 40000,
+    "triangles": 60000,
+    "texturePixels": 512,
+    "textures": 2,
+    "glowMaps": 1,
+    "joints": 64,
+    "regions": 32,
+    "albedoPercentile": 99.9,
+    "plateAlbedoMeanTolerance": 0.25
+  },
+  "trimShare": [0.05, 0.25],
+  "rules": [
+    "Unreadable",
+    "Marker",
+    "Version",
+    "Kind",
+    "RigVersion",
+    "Joint",
+    "InverseBind",
+    "Attribute",
+    "Index",
+    "NotFinite",
+    "Weights",
+    "Region",
+    "Primitives",
+    "Texture",
+    "Limit"
+  ],
+  "inverseBindTolerance": 0.0005,
+  "weightSumTolerance": 0.01,
+  "albedoCeiling": 0.42,
+  "materials": {
+    "steel": {"albedo": [0.3, 0.315, 0.345], "metal": 1, "roughness": 0.3, "roughnessRange": [0.22, 0.42], "trim": 0},
+    "iron": {"albedo": [0.115, 0.115, 0.13], "metal": 0.85, "roughness": 0.55, "roughnessRange": [0.45, 0.68], "trim": 0},
+    "gold": {"albedo": [0.36, 0.24, 0.075], "metal": 1, "roughness": 0.3, "roughnessRange": [0.22, 0.42], "trim": 0},
+    "leather": {"albedo": [0.125, 0.068, 0.043], "metal": 0, "roughness": 0.52, "roughnessRange": [0.42, 0.64], "trim": 0.25},
+    "cloth": {"albedo": null, "metal": 0, "roughness": 0.95, "roughnessRange": [0.9, 1.0], "trim": 0},
+    "wood": {"albedo": [0.25, 0.165, 0.085], "metal": 0, "roughness": 0.8, "roughnessRange": [0.72, 0.84], "trim": 0.1},
+    "bone": {"albedo": [0.4, 0.365, 0.29], "metal": 0, "roughness": 0.46, "roughnessRange": [0.38, 0.56], "trim": 0.2},
+    "lacquer": {"albedo": null, "metal": 0.55, "roughness": 0.3, "roughnessRange": [0.22, 0.4], "trim": 0},
+    "skin": {"albedo": null, "metal": 0, "roughness": 0.6, "roughnessRange": null, "trim": 0},
+    "hair": {"albedo": null, "metal": 0, "roughness": 0.7, "roughnessRange": null, "trim": 0},
+    "glow": {"albedo": null, "metal": 0, "roughness": 0.6, "roughnessRange": null, "trim": 0}
+  },
+  "tints": {
+    "Common": {"primary": [1.0, 1.0, 1.0], "accent": [1.0, 1.0, 1.0]},
+    "Uncommon": {"primary": [0.96, 1.0, 0.96], "accent": [0.72, 0.98, 0.8]},
+    "Rare": {"primary": [0.94, 0.97, 1.04], "accent": [0.66, 0.82, 1.05]},
+    "Epic": {"primary": [0.98, 0.92, 1.04], "accent": [0.92, 0.66, 1.08]},
+    "Legendary": {"primary": [1.02, 0.96, 0.84], "accent": [1.05, 0.86, 0.58]}
+  },
+  "look": {
+    "setKinds": {"lights": ["day", "neutral", "torch"], "minLab": 8},
+    "steelContrast": {"lights": ["day", "neutral"], "percentiles": [95, 20], "min": 1.8},
+    "glare": {"above": 0.9, "maxShare": 0.05},
+    "crease": {"max": 0.75},
+    "outline": {"ratio": 1.25, "day": 0.45, "night": 0.9}
+  }
+}

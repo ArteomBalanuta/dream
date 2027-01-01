@@ -167,6 +167,27 @@ public sealed class HudCapturePointerPlanTests : IDisposable
         Assert.Equal(Path.Combine("shots", "05-drag-ring1-ring2.png"), script.FilePath(4));
     }
 
+    // Any wear: text is read, so a bad one reaches the step, which says why it is refused.
+    [Theory]
+    [InlineData("wear:held.weapon.sword")]
+    [InlineData("wear:off")]
+    [InlineData("wear:no.such")]
+    [InlineData("wear:set.plate+held.shield.kite")]
+    [InlineData("wear:")]
+    public void Grammar_ParsesEveryWearText(string token)
+    {
+        Assert.True(HudCaptureStepSpec.TryParse(token, out HudCaptureStepSpec spec));
+        Assert.Equal(new HudCaptureStepSpec(HudCaptureVerb.Wear, 0, 0), spec);
+    }
+
+    [Fact]
+    public void Script_KeepsAWearStep_AndDropsTheBareWord()
+    {
+        HudCaptureScript script = HudCaptureScript.Parse("shots", "play,Wear:held.weapon.sword,wear,snap")!;
+
+        Assert.Equal(["play", "wear:held.weapon.sword", "snap"], script.Steps);
+    }
+
     [Fact]
     public void Script_HoldsAFullRunOfSteps()
     {

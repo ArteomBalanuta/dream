@@ -32,4 +32,7 @@ public readonly record struct RemotePlayerPresentationState(
     int SkillSwingSerial = 0,
     // Seconds since the latest counted skill swing (infinity when none), so a remote player first drawn long after
     // its cast does not replay it.
-    float SkillSwingAgeSeconds = float.PositiveInfinity);
+    float SkillSwingAgeSeconds = float.PositiveInfinity,
+    // How the body moves at the tick Pose is drawn at; standing below two samples. IsMoving, Airborne, HorizontalSpeed
+    // and TravelDirection are those of the newest snapshot, which is ahead of it, and actor motion does not read them.
+    TickMotion DrawnMotion = default);

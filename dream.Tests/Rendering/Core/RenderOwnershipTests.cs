@@ -85,7 +85,8 @@ public class RenderOwnershipTests
             "_staticTerrainTextures",
             "_worldRenderer",
             "_localPlayerRenderer",
-            "_remotePlayerRenderer"
+            "_remotePlayerRenderer",
+            "_figureRenderer"
         ];
 
         foreach (string name in expected)
@@ -94,6 +95,17 @@ public class RenderOwnershipTests
             Assert.NotNull(field);
             Assert.NotEqual(FieldKind.None, Classify(field.FieldType));
         }
+    }
+
+    // Render owns the new figure's one renderer; the player renderers only hand requests to it.
+    [Theory]
+    [InlineData(typeof(LocalPlayerRenderer))]
+    [InlineData(typeof(RemotePlayerRenderer))]
+    public void Player_Renderers_Hold_No_Figure_Renderer_Of_Their_Own(Type owner)
+    {
+        Assert.DoesNotContain(
+            owner.GetFields(BindingFlags.Instance | BindingFlags.NonPublic),
+            field => field.FieldType == typeof(Dream.Rendering.Outfit.FigureRenderer));
     }
 
     [Fact]
