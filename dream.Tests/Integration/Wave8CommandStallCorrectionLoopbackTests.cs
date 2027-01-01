@@ -50,48 +50,16 @@ namespace Dream.Tests.Integration;
 // send stall 0.000 / 0.000 both; frame stall 0.37-0.84 m vs 0.84 m; network stall 0.000 both;
 // steady 200 ms 0.56-0.65 m (mean 0.0021-0.0024) vs 0.56-0.65 m (0.0042-0.0066); hitchy 0.46 m
 // (0.0017) vs 0.46 m (0.0033). No snaps. The max is the join settle at ack ~40 in every run.
+//
+// The two tests that judge only a run without dropped ticks are in Wave8RealTimeStallLoopbackTests
+// below. The four here have limits that a busy PC does not break, so they stay in the parallel pool.
 public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
 {
     private const int WalkTicksBeforeStall = 32;
     private const int StallTicks = SimulationClock.AuthoritativeTicksPerSecond;
     private const int TicksAfterStall = 96;
     internal const int MaxMeasuredRuns = 5;
-    private const int RepeatWindowTicks = 16;
-    private const int StallIdleToleranceTicks = 8;
-    // Half a second: well above the few ticks a short late answer costs, well below the ticks after the stall.
-    private const int MaxTrailingIdleTicks = 32;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(40);
-
-    // The mechanism behind the fix: the stall still overflows the outbound queue and the wire still
-    // carries folded frames with sequence jumps, but the client idled past the repeat window and the
-    // server counted and skipped every starved tick, so there is next to no correction instead of
-    // the 4.53 m snap measured before (0.000 m measured).
-    [Fact]
-    public async Task SendStall_OneSecond_ClientIdlesPastTheRepeatWindow_AndTheServerSkipsEveryStarvedTick()
-    {
-        StallReport report = (await MeasureInRealTimeAsync(
-            output,
-            async () => [await RunAsync(Scenario.SendStall, "w8-send-a")]))[0];
-
-        Assert.True(report.MergedCommands > 0, "The stall never overflowed the outbound queue.");
-        Assert.True(report.LargestSequenceJump > 16, $"largest wire sequence jump {report.LargestSequenceJump}");
-        // The stall's real length (64 ticks, more when one frame catches up several) minus the
-        // 16-tick repeat window, give or take the send loop's timing. The whole run is held to the
-        // same range without the ticks only the ack lag idled: a late answer after the stall rightly
-        // costs a few of those. A client that never walks again is caught by how the run ends.
-        long expected = report.StallLengthTicks - RepeatWindowTicks;
-        Assert.True(
-            Math.Abs(report.StallIdleTicks - expected) <= StallIdleToleranceTicks,
-            report.Describe($"idle ticks in the stall, expected {expected} +/- {StallIdleToleranceTicks}"));
-        Assert.True(
-            Math.Abs(report.SendStallIdleTicks - report.AckStallIdleTicks - expected) <= StallIdleToleranceTicks,
-            report.Describe($"idle ticks of the whole run without the ack lag's own, expected {expected} +/- {StallIdleToleranceTicks}"));
-        Assert.True(
-            report.TrailingIdleTicks < MaxTrailingIdleTicks,
-            report.Describe($"the client did not walk again after the stall, expected under {MaxTrailingIdleTicks} idle ticks at the end"));
-        Assert.True(report.MaxCorrectionAfter < 0.5f, report.Describe("send"));
-        Assert.Equal(0, report.SnapsAfter);
-    }
 
     [Fact]
     public async Task SendStall_OneSecond_TargetCorrectsBelowSnapDistance()
@@ -130,19 +98,6 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
         Assert.Equal(0, report.SnapsAfter);
     }
 
-    // S-D: steady play over a constant 200 ms delay never idles the player.
-    [Fact]
-    public async Task SteadyPlayOver200MsDelay_NeverTriggersTheIdleMirror()
-    {
-        StallReport report = (await MeasureInRealTimeAsync(
-            output,
-            async () => [await RunAsync(Scenario.Steady200Ms, "w8-rtt200")]))[0];
-
-        Assert.True(report.SendStallIdleTicks == 0, report.Describe("steady play idled the client"));
-        Assert.Equal(0, report.SnapsAfter);
-        Assert.True(report.MaxCorrectionAfter < ClientPredictionReconciler.DefaultSnapDistance, report.Describe("steady"));
-    }
-
     [Fact]
     public async Task HitchyLoop_SteadyWalk_CorrectsBelowSnapDistance()
     {
@@ -154,8 +109,8 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
         Assert.True(report.ClientEndHeight > 1f, report.Describe("the client fell off the world"));
     }
 
-    // Internal (not private) so Wave8SnapshotRateCorrectionLoopbackTests below can run the same
-    // harness; Wave9NetworkMeasurementTests still finds them by reflection as non-public members.
+    // Internal (not private) so the classes below can run the same harness;
+    // Wave9NetworkMeasurementTests still finds them by reflection as non-public members.
     internal enum Scenario
     {
         SendStall,
@@ -364,7 +319,7 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
 
     // The probe walks a fresh runtime's first remote session, which always takes the primary seat at
     // the runtime player's spawn: the walk depends on the floor size, not on the session id. So it
-    // runs once per floor size for every scenario of both classes (ARCH-1c) instead of building
+    // runs once per floor size for every scenario of all classes here (ARCH-1c) instead of building
     // four startup-world runtimes in each of them, all at the start of the run.
     private static readonly ProbeCache<int, Vector3> OpenFacings = new(floorSize => MostOpenFacing(floorSize, "w8-probe"));
 
@@ -789,14 +744,73 @@ public class Wave8CommandStallCorrectionLoopbackTests(ITestOutputHelper output)
     }
 }
 
+// A run of these two tests counts only when neither the client nor the server dropped a tick. In the
+// parallel pool every real-time test starts with the suite, when the PC is busiest, and a full run
+// there once found no such run in five tries; so they run alone (TimingSensitive). They are their
+// own class for the reason Wave8SnapshotRateCorrectionLoopbackTests gives below. The two add about
+// 11 s to the serial phase. Other programs that keep the PC busy can still make a try invalid.
+[Collection(TimingSensitiveCollection.Name)]
+public class Wave8RealTimeStallLoopbackTests(ITestOutputHelper output)
+{
+    private const int RepeatWindowTicks = 16;
+    private const int StallIdleToleranceTicks = 8;
+    // Half a second: well above the few ticks a short late answer costs, well below the ticks after the stall.
+    private const int MaxTrailingIdleTicks = 32;
+
+    // The mechanism behind the fix: the stall still overflows the outbound queue and the wire still
+    // carries folded frames with sequence jumps, but the client idled past the repeat window and the
+    // server counted and skipped every starved tick, so there is next to no correction instead of
+    // the 4.53 m snap measured before (0.000 m measured).
+    [Fact]
+    public async Task SendStall_OneSecond_ClientIdlesPastTheRepeatWindow_AndTheServerSkipsEveryStarvedTick()
+    {
+        Wave8CommandStallCorrectionLoopbackTests harness = new(output);
+        Wave8CommandStallCorrectionLoopbackTests.StallReport report = (await Wave8CommandStallCorrectionLoopbackTests.MeasureInRealTimeAsync(
+            output,
+            async () => [await harness.RunAsync(Wave8CommandStallCorrectionLoopbackTests.Scenario.SendStall, "w8-send-a")]))[0];
+
+        Assert.True(report.MergedCommands > 0, "The stall never overflowed the outbound queue.");
+        Assert.True(report.LargestSequenceJump > 16, $"largest wire sequence jump {report.LargestSequenceJump}");
+        // The stall's real length (64 ticks, more when one frame catches up several) minus the
+        // 16-tick repeat window, give or take the send loop's timing. The whole run is held to the
+        // same range without the ticks only the ack lag idled: a late answer after the stall rightly
+        // costs a few of those. A client that never walks again is caught by how the run ends.
+        long expected = report.StallLengthTicks - RepeatWindowTicks;
+        Assert.True(
+            Math.Abs(report.StallIdleTicks - expected) <= StallIdleToleranceTicks,
+            report.Describe($"idle ticks in the stall, expected {expected} +/- {StallIdleToleranceTicks}"));
+        Assert.True(
+            Math.Abs(report.SendStallIdleTicks - report.AckStallIdleTicks - expected) <= StallIdleToleranceTicks,
+            report.Describe($"idle ticks of the whole run without the ack lag's own, expected {expected} +/- {StallIdleToleranceTicks}"));
+        Assert.True(
+            report.TrailingIdleTicks < MaxTrailingIdleTicks,
+            report.Describe($"the client did not walk again after the stall, expected under {MaxTrailingIdleTicks} idle ticks at the end"));
+        Assert.True(report.MaxCorrectionAfter < 0.5f, report.Describe("send"));
+        Assert.Equal(0, report.SnapsAfter);
+    }
+
+    // S-D: steady play over a constant 200 ms delay never idles the player.
+    [Fact]
+    public async Task SteadyPlayOver200MsDelay_NeverTriggersTheIdleMirror()
+    {
+        Wave8CommandStallCorrectionLoopbackTests harness = new(output);
+        Wave8CommandStallCorrectionLoopbackTests.StallReport report = (await Wave8CommandStallCorrectionLoopbackTests.MeasureInRealTimeAsync(
+            output,
+            async () => [await harness.RunAsync(Wave8CommandStallCorrectionLoopbackTests.Scenario.Steady200Ms, "w8-rtt200")]))[0];
+
+        Assert.True(report.SendStallIdleTicks == 0, report.Describe("steady play idled the client"));
+        Assert.Equal(0, report.SnapsAfter);
+        Assert.True(report.MaxCorrectionAfter < ClientPredictionReconciler.DefaultSnapDistance, report.Describe("steady"));
+    }
+}
+
 // Wave 11 fix loop 1: the 32 Hz vs 64 Hz comparison runs a real-time integrated server twice and
 // asserts that steady play never idles the client. In the parallel pool a starved server tick
 // legitimately trips the ack-lag heuristic (SendStallIdleTicks > 0) and inflates the total
-// correction (a run that dropped ticks for it is measured again), so this one test runs alone
+// correction (a run that dropped ticks for it is measured again), so this test runs alone
 // (TimingSensitive). It is its own class because a named collection cannot hold a SplitClasses class,
-// and serialising all of
-// Wave8CommandStallCorrectionLoopbackTests would add its ~77 s of real-time scenarios to the
-// serial phase; this test is ~19 s.
+// and serialising all of Wave8CommandStallCorrectionLoopbackTests would add the ~32 s of its four
+// real-time tests to the serial phase.
 //
 // ARCH-1c: the two rates run side by side, each on its own integrated server, instead of one after
 // the other. The serial phase leaves the machine to this test, so two real-time sessions still
