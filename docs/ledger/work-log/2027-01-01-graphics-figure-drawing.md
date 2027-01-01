@@ -45,6 +45,8 @@ document.
 Median luma at 18 m, and the ratio to each ground as pictured in `2027-01-01-world-look-figures.md`. The figure
 pictures and the ground readings come from different scenes, so the ratios are a guide, not a measurement.
 
+Each ratio is the lighter over the darker: skin over the ground, the ground over hair, trousers and boots.
+
 | Part | Luma | Grass .240 | Dirt .289 | Sand .294 | Stone .314 |
 | --- | --- | --- | --- | --- | --- |
 | skin | .376 | 1.57 | 1.30 | 1.28 | 1.20 |
@@ -68,11 +70,47 @@ Debug build, RTX 4090, milliseconds. "Before" is the base's figure code, "after"
 | after, alone (`head/`) | .309 | 1.854 | .381 | 1.473 | 4.97 |
 
 - Drawing is inside the 1.5 ms limit in every run.
-- **The limit of 1.0 ms more for equipment shadows is not settled.** The first run of the base met it; every later run,
-  of the base and of the joined branch alike, missed it. The joined branch is no slower than the base when both run one
-  after the other. The GL state reads of the shadow views take .015 ms, so removing them would not close the gap. Other
-  work may have run on the machine.
+- **The limit of 1.0 ms more for equipment shadows (D-13) is open: to be timed on a quiet PC, base `1c06de3b` and head
+  in turn, limit 1.0 ms.** The GL state reads of the shadow views take .015 ms, so removing them would not close the gap.
 - The first sight of a geared player is clearly shorter.
+
+### Paired runs, testhost at priority High (`paired-*/`)
+
+Base `1c06de3b`, head `c676d2f8`, milliseconds, 16 logical processors, RTX 4090. CPU is the mean load of the whole PC
+while the testhost ran, GPU the range. Other builds and tests were running. Limit of D-13 for equipment shadows: 1.0.
+
+| Pair, order | Side | Visible pass | Shadows, full gear | Shadows, bare | Equipment shadows | CPU | GPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1, base first | base | 0.345 | 2.191 | 0.392 | 1.799 | 86 % | 0 to 28 % |
+| 1, base first | head | 0.813 | 4.425 | 0.417 | 4.008 | 100 % | 0 to 28 % |
+| 2, base first | base | 0.447 | 2.658 | 0.387 | 2.271 | 97 % | 0 to 25 % |
+| 2, base first | head | 0.839 | 4.378 | 0.402 | 3.976 | 100 % | 0 to 56 % |
+| 3, base first | base | 1.674 | 6.855 | 0.397 | 6.458 | 100 % | 1 to 73 % |
+| 3, base first | head | 1.802 | 10.709 | 0.422 | 10.287 | 100 % | 0 to 50 % |
+| 4, head first | head | 0.814 | 4.410 | 0.394 | 4.016 | 98 % | 0 to 59 % |
+| 4, head first | base | 1.133 | 5.477 | 0.402 | 5.075 | 100 % | 0 to 75 % |
+
+Head was more than a fifth slower in all three pairs run base first. In pair 4, run head first, the base was the slower
+one, and each testhost used under one of the 16 processors at 88 to 100 % total load. The code between the two does not
+touch the path that submits the draws. These pairs measure the PC and the order, not the code.
+
+## Acceptance tests at base and head
+
+Base `805b85ec`, head `c676d2f8`: R009 R014 R035 R062 R066 to R074 R076 to R079 R101 R113 R114 R132 to R134 R188 to
+R196 R255 R257 R258 R260 R261 R265. Both sides: the same 27 C# tests pass and the same 10 fail with the same messages,
+and R188 fails. No test that passed at the base fails at the head.
+
+| Red, base and head | Measured, the same on both | Turns green with |
+| --- | --- | --- |
+| R035, R255 | 5 of the plate pieces and 6 of the 8 worn and held models are not shipped | S15 |
+| R067 | the kite stand-in is 40.1 px from `shield-l` with the hand raised, at most 6 | open, test repair ordered by the Mayor |
+| R076 | the attack moves no joint | the clips of S12 |
+| R077, R079 | 0 of 3 villager models | S17 |
+| R188 | the body is darker than the ground on 7 % of its edge, at least 90 % | S08 |
+| R192, R193, R194 | noon tiles moved: terrain 501, props 262, sky 84 of 768 | recorded anew when the systems are joined (red since the current daylight came in, S34) |
+| R258 | 2 of 26 worn and held models | S15, S16, S18, S19, S28 to S32 |
+
+R067: the stand-in rides the forearm, as designed, and the test raises the hand alone.
 
 ## Failure table of the figure (section 4)
 
