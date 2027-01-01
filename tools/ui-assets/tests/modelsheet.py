@@ -18,11 +18,15 @@ Feed it the OBJ dumps that EquipmentShapeLibraryTests writes:
 """
 import math
 import os
-import re
 import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# the readers are the picture tool's, so the sheet and the tool cannot disagree about a model
+from pictures.partmodels import load_obj, read_models, read_palette  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 ARMOUR = os.path.join(REPO, "dream", "Rendering", "Actors", "ArmourMeshCatalog.cs")
@@ -33,58 +37,6 @@ YAW = math.radians(45.0)
 LIGHT = np.array([0.45, 0.80, 0.40])
 LIGHT /= np.linalg.norm(LIGHT)
 GAIN = 2.0  # the world pass has no tonemap; this stands in for a mid-day gain
-
-
-def read_palette(path, enum_name):
-    src = open(path, encoding="utf-8-sig").read()
-    block = src[src.index(f"BaseColor({enum_name} material)"):]
-    block = block[:block.index("};")]
-    out = {}
-    for m in re.finditer(rf"{enum_name}\.(\w+)\s*=>\s*new Vector4\(([-\d.f, ]+)\)", block):
-        nums = [float(x.strip().rstrip("f")) for x in m.group(2).split(",")]
-        out[m.group(1)] = np.array(nums[:3])
-    return out
-
-
-def read_models(path, enum_name):
-    """Every Add/Hand/Shield/... block, as (visual id, [(centre, size, material, kw), ...])."""
-    src = open(path, encoding="utf-8-sig").read()
-    models = []
-    for m in re.finditer(r'\b\w+\(\s*"((?:worn|held)\.[a-z]+\.[a-z0-9-]+)"(.*?)\);\s*\n', src, re.S):
-        vid, body = m.group(1), m.group(2)
-        parts = []
-        for call in re.finditer(r"Box\(([^()]*?)\)(?=,\s*\n|\s*$)", body, re.S):
-            toks = [t.strip() for t in call.group(1).split(",")]
-            try:
-                nums = [float(t.rstrip("f")) for t in toks[:6]]
-            except ValueError:
-                continue
-            mat = toks[6].split(".")[-1]
-            kw = {"pitch": 0.0, "roll": 0.0, "yaw": 0.0, "shape": "Box"}
-            for t in toks[7:]:
-                if ":" not in t:
-                    continue
-                k, v = [x.strip() for x in t.split(":", 1)]
-                kw[k] = v.split(".")[-1] if k == "shape" else float(v.rstrip("f"))
-            parts.append((np.array(nums[:3]), np.array(nums[3:6]), mat, kw))
-        if parts:
-            models.append((vid, parts))
-    return models
-
-
-def load_obj(path):
-    pos, nrm, faces = [], [], []
-    for line in open(path):
-        t = line.split()
-        if not t:
-            continue
-        if t[0] == "v":
-            pos.append([float(x) for x in t[1:4]])
-        elif t[0] == "vn":
-            nrm.append([float(x) for x in t[1:4]])
-        elif t[0] == "f":
-            faces.append([int(x.split("/")[0]) - 1 for x in t[1:4]])
-    return np.array(pos), np.array(nrm), np.array(faces, dtype=np.int64)
 
 
 def rot_x(d):
