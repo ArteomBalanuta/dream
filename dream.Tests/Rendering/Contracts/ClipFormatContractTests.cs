@@ -107,6 +107,23 @@ public class ClipFormatContractTests
     }
 
     [Fact]
+    public void Contacts_NameTheTwoFeetAndNothingElse()
+    {
+        Assert.Equal(["left", "right"], Strings("fields/contacts/feet"));
+        Assert.Contains("left and right and nothing else", At("fields/contacts/value").GetString());
+    }
+
+    [Theory]
+    [InlineData("gait", "new phase = (new landing + old phase - old landing) modulo 1")]
+    [InlineData("gait-reversal", "new phase = (new landing + stance share of the running gait - (old phase - old landing)) modulo 1")]
+    [InlineData("gait-reversal", "landing is the start of the left foot's first stance")]
+    [InlineData("landing-run", "startPhase is counted from the gait's landing")]
+    public void Blends_CountAGaitsPhaseFromItsLanding(string name, string rule)
+    {
+        Assert.Contains(rule, At($"blends/{name}/value").GetString());
+    }
+
+    [Fact]
     public void Tracks_AreLinearOnOneGridAndRootMovesLittle()
     {
         Assert.Equal("LINEAR", At("tracks/interpolation").GetString());

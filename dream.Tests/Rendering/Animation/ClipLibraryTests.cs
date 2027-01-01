@@ -367,6 +367,25 @@ public sealed class ClipLibraryTests : IDisposable
         Assert.True(library.Find("idle") >= 0);
     }
 
+    [Theory]
+    [InlineData("gait", "foot-l")]
+    [InlineData("hold", "foot-l")]
+    [InlineData("hold", "Left")]
+    [InlineData("hold", "")]
+    public void AFootOfAnotherNameIsRefusedAndNamed(string type, string foot)
+    {
+        JsonObject feet = new() { ["left"] = new JsonArray(new JsonArray(0, .5)), [foot] = new JsonArray() };
+        JsonObject facts = type == "gait"
+            ? MadeUpClip.Facts("loop", "body", ("speed", .64), ("direction", 0), ("contacts", feet))
+            : MadeUpClip.Facts("hold", "body", ("contacts", feet));
+        new MadeUpClip("feet", 1f, 5, facts).Turn(HumanJoints.Spine1, Quaternion.Identity).Write(_folder);
+
+        HumanClipLibrary library = Load();
+
+        Assert.Equal(-1, library.Find("feet"));
+        Assert.Contains($"a foot '{foot}'", Assert.Single(_log));
+    }
+
     [Fact]
     public void AFileWithABadNameIsRefused()
     {
@@ -524,6 +543,7 @@ public sealed class ClipLibraryTests : IDisposable
         Assert.Equal(root.GetProperty("turnPerKey").GetDouble(), HumanClipLibrary.RootTurnPerKey);
         Assert.Equal(Strings(format.GetProperty("kinds")), HumanClipLibrary.Kinds);
         Assert.Equal(Strings(format.GetProperty("layers")), HumanClipLibrary.Layers);
+        Assert.Equal(Strings(format.GetProperty("fields").GetProperty("contacts").GetProperty("feet")), HumanClipLibrary.Feet);
         Assert.Equal(format.GetProperty("fields").EnumerateObject().Select(f => f.Name), HumanClipLibrary.Fields);
         Assert.Equal(Strings(format.GetProperty("tracks").GetProperty("neverKeyed")), HumanClipLibrary.NeverKeyed);
 

@@ -59,6 +59,8 @@ def _check_value(name: str, field, value, form) -> None:
     elif kind == "feet":
         _require(isinstance(value, dict), f"{name} is not an object of feet")
         for foot, stances in value.items():
+            _require(foot in field["feet"],
+                     f"{name} names a foot {foot!r}, not {' or '.join(field['feet'])}")
             _require(isinstance(stances, list), f"{name} of {foot} is not a list")
             for stance in stances:
                 _require(isinstance(stance, list) and len(stance) == 2 and all(_number(v) for v in stance)

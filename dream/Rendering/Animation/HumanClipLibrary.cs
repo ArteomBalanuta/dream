@@ -40,6 +40,8 @@ internal sealed class HumanClipLibrary : IHumanClips
 
     internal static IReadOnlyList<string> Layers { get; } = ["body", "upper", "right-arm", "left-arm"];
 
+    internal static IReadOnlyList<string> Feet { get; } = ["left", "right"];
+
     internal static IReadOnlyList<string> Fields { get; } =
     [
         "version", "kind", "layer", "speed", "direction", "contacts", "strike", "marks", "grip", "legs", "chainAt",
@@ -421,7 +423,7 @@ internal sealed class HumanClipLibrary : IHumanClips
             loops,
             meta.TryGetProperty("speed", out _),
             meta.TryGetProperty("mirror", out JsonElement mirror) ? mirror.GetString() : null,
-            [Stances(meta, "left"), Stances(meta, "right")],
+            [Stances(meta, Feet[0]), Stances(meta, Feet[1])],
             dense,
             pelvis);
     }
@@ -532,6 +534,15 @@ internal sealed class HumanClipLibrary : IHumanClips
         {
             Require(present.Add(field.Name), $"{field.Name} twice");
             JsonElement value = field.Value;
+            if (field.Name == "contacts")
+            {
+                foreach (JsonProperty foot in value.EnumerateObject())
+                {
+                    Require(Feet.Contains(foot.Name, StringComparer.Ordinal),
+                        $"contacts names a foot '{foot.Name}', not {string.Join(" or ", Feet)}");
+                }
+            }
+
             bool good = field.Name switch
             {
                 "version" => value.TryGetInt32(out int version) && version == Version,

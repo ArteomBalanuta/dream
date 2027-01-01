@@ -27,7 +27,8 @@
       "for": ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"],
       "required": false,
       "requiredFor": ["gait", "turn", "landing", "air", "step", "led legs"],
-      "value": "per foot a list of [start, end] as fractions of the clip; end may pass 1"
+      "feet": ["left", "right"],
+      "value": "per foot a list of [start, end] as fractions of the clip; end may pass 1; the feet are named left and right and nothing else"
     },
     "strike": {"type": "number", "for": ["swing"], "required": true, "unit": "seconds"},
     "marks": {"type": "numbers", "for": ["skill"], "required": false, "unit": "seconds, ascending"},
@@ -102,7 +103,7 @@
   },
   "jointRangeSums": [{"joints": ["spine1", "spine2"], "twist": 72, "bend": 60}],
   "blends": {
-    "gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": true, "startPhase": 0},
+    "gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": true, "startPhase": 0, "value": "the shared phase is counted from each gait's landing, see gait-reversal; new phase = (new landing + old phase - old landing) modulo 1"},
     "idle-to-gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0.67},
     "idle-to-gait-right": {
       "seconds": 0.2,
@@ -118,14 +119,14 @@
       "startPhase": 0,
       "mirrorPhase": true,
       "overDegrees": 100,
-      "value": "travel turns by more than overDegrees; new phase = (stance share of the running gait - old phase) modulo 1"
+      "value": "travel turns by more than overDegrees; new phase = (new landing + stance share of the running gait - (old phase - old landing)) modulo 1; a gait's landing is the start of the left foot's first stance"
     },
     "landing-run": {
       "seconds": 0.12,
       "easing": "smoothstep",
       "matchPhase": false,
       "startPhase": 0.02,
-      "value": "landing while moving, together with the additive clip jump-land-run"
+      "value": "landing while moving, together with the additive clip jump-land-run; startPhase is counted from the gait's landing"
     },
     "gait-to-idle": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "takeoff": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
