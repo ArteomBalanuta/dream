@@ -1,7 +1,9 @@
 using Dream.Application;
 using Dream.Client.Presentation;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Effects;
+using Dream.Rendering.Equipment;
 using Dream.Rendering.Mist;
 using Dream.Rendering.Post;
 using Dream.Rendering.Sky;
@@ -22,6 +24,7 @@ public partial class PlayScene
     // the driver's recompile messages on world entry.
     public ShaderWarmupReport? WarmUpShaders()
     {
+        PreloadFigure(FigureSwitch.UseNew);
         if (!ShaderWarmup.IsEnabled(Environment.GetEnvironmentVariable))
         {
             Console.WriteLine($"[startup] shader warm-up: off ({ShaderWarmup.EnvironmentVariable}=0)");
@@ -122,6 +125,17 @@ public partial class PlayScene
                 }
             });
         });
+    }
+
+    // The new figure's body and the items are read behind the loading screen, whether shaders are warmed or not.
+    // The old figure asks for no file of the new one.
+    internal void PreloadFigure(bool newFigure)
+    {
+        if (newFigure && _render is not null)
+        {
+            _ = EquipmentCatalog.Shipped;
+            _render.Figures.Preload();
+        }
     }
 
     // A small colour-only target standing in for the window in the post chain's last pass.
