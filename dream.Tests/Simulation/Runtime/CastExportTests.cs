@@ -129,4 +129,30 @@ public sealed class CastExportTests
         runtime.DetachRemoteSession(A);
         Assert.Null(host.JoinSession(A.Value, "Alice").Strengthenings);
     }
+
+    [Fact]
+    public void A_Running_Leap_Is_Carried_Too()
+    {
+        using CastRig rig = new(A, B);
+        WorldSessionRuntime runtime = rig.Runtime;
+        Assert.True(Assert.Single(rig.Send(rig.Request(A, 1, CastRig.Leap))).Accepted);
+        ulong start = rig.Now;
+
+        JoinAcceptedMessage join = rig.Host.JoinSession("cast-runs-c", "Carol");
+        ServerSnapshotEnvelope resync = runtime.ExportWorldResyncEnvelope();
+        CastEventDelta cast = Assert.Single(rig.Casts());
+
+        Assert.Equal((CastRig.Leap, start, SkillKind.LeapStrike), (cast.SkillKey, cast.StartTick, cast.Kind));
+        Assert.NotNull(cast.Target);
+        Assert.Equal([cast], join.RunningCasts!);
+        Assert.Equal([cast], resync.RunningCasts!);
+        Assert.Null(resync.CastEvents);
+        Assert.Empty(rig.Casts());
+
+        // The leap runs through its last mark, at age 75.
+        rig.Tick(75);
+        Assert.Equal([cast], runtime.ExportWorldResyncEnvelope().RunningCasts!);
+        rig.Tick(1);
+        Assert.Null(runtime.ExportWorldResyncEnvelope().RunningCasts);
+    }
 }
