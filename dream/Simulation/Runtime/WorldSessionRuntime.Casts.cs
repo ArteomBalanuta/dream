@@ -338,6 +338,31 @@ public sealed partial class WorldSessionRuntime
 
         _casts.RemoveRange(write, _casts.Count - write);
         EndMotionsOfTheDead();
+        EndStrengtheningsOfTheDead();
+    }
+
+    // With or without a cast; leaving Combat mode does not end a strengthening. A walk by index allocates nothing.
+    private void EndStrengtheningsOfTheDead()
+    {
+        ulong tick = CurrentServerTick;
+        var players = _sessions.Players;
+        for (int i = 0; i < players.Count; i++)
+        {
+            ConnectedPlayer player = players[i];
+            if (player.StrengthenEndTick <= tick
+                || !TryResolveAuthoritativePlayerTarget(player.SessionId, out _, out IAuthoritativePlayerTarget? target)
+                || target == null
+                || target.IsAlive)
+            {
+                continue;
+            }
+
+            QueueStrengthening(new StrengthenDelta(
+                player.ActorId, player.StrengthenStartTick, tick, player.StrengthenPercent));
+            player.StrengthenStartTick = 0;
+            player.StrengthenEndTick = 0;
+            player.StrengthenPercent = 0;
+        }
     }
 
     // Also of a caster whose cast is gone already: a way goes on after leaving Combat mode.
