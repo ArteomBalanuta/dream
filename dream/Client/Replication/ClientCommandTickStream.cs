@@ -82,6 +82,7 @@ public sealed class ClientCommandTickStream : ISkillMotionObserver
     private bool _hasPendingInput;
     private PlayerCommandFrame _heldInput;
     private bool _hasHeldInput;
+    private ISkillMotion? _skillMotion;
 
     public ClientCommandTickStream(
         PlayerSessionId fallbackSessionId,
@@ -134,8 +135,10 @@ public sealed class ClientCommandTickStream : ISkillMotionObserver
             : null;
     }
 
+    // The motion of the own body: the commands of the ticks it holds go out without walking or without jumping.
     public void ObserveSkillMotion(ISkillMotion motion)
     {
+        _skillMotion = motion;
     }
 
     // Merges one render frame's input into the input the next tick consumes. Its sequence is
@@ -202,7 +205,36 @@ public sealed class ClientCommandTickStream : ISkillMotionObserver
             SendStallIdleTicks++;
         }
 
-        return command;
+        return WithoutHeldMovement(command, tick);
+    }
+
+    // Facing, mode and use stay; so do the noclip and freeze presses, which end a motion. The held input keeps the
+    // keys, so they count again on the first free tick.
+    private PlayerCommandFrame WithoutHeldMovement(PlayerCommandFrame command, ulong tick)
+    {
+        if (_skillMotion == null)
+        {
+            return command;
+        }
+
+        PlayerMoveIntent move = command.MoveIntent;
+        if (_skillMotion.HoldsMovementAt(tick))
+        {
+            move = new PlayerMoveIntent(
+                0f,
+                0f,
+                0f,
+                move.JumpPressed,
+                move.FreezePressed,
+                move.ToggleNoclipPressed);
+        }
+
+        if (_skillMotion.HoldsJumpAt(tick))
+        {
+            move = move with { JumpPressed = false };
+        }
+
+        return command with { MoveIntent = move };
     }
 
     // Whether the ack lag says the server has idled this player (see the class comment). Updates
