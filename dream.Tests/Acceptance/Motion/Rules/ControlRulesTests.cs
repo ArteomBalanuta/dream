@@ -14,9 +14,9 @@ namespace Dream.Tests.Acceptance.Motion.Rules;
 
 /// <summary>
 /// R008: the controls stay as they are. The default bindings and the commands they give equal those of commit
-/// <c>1fbfac0d</c>. Every key is tried, so a key that gains a command is as red as one that loses it. The keys the
-/// scene reads by itself (Q, R, E, V, Z, Tab, Escape, F3, the mouse buttons) are held by the game's own table of
-/// taken keys; what the scene then does with them needs its window.
+/// <c>1fbfac0d</c>, with K added, which opens the skills window since. Every key is tried, so a key that gains a
+/// command is as red as one that loses it. The keys the scene reads by itself (Q, R, E, V, Z, K, Tab, Escape, F3, the
+/// mouse buttons) are held by the game's own table of taken keys; what the scene then does with them needs its window.
 /// </summary>
 public sealed class ControlRulesTests
 {
@@ -65,6 +65,7 @@ public sealed class ControlRulesTests
         [Keys.E] = "Interact / pick up",
         [Keys.V] = "Inventory and character",
         [Keys.Z] = "Walk",
+        [Keys.K] = "Skills",
         [Keys.LeftSuper] = "the system", [Keys.RightSuper] = "the system",
         [Keys.Menu] = "the system", [Keys.PrintScreen] = "the system",
     };

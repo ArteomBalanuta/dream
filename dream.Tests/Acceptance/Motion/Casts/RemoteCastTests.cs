@@ -15,7 +15,7 @@ public sealed class RemoteCastTests
     [InlineData("skill.mend", "cast-mend")]
     public async Task R284_AnotherPlayersCastPlaysFromTheCastEvent(string skill, string clip)
     {
-        Assert.Equal(23, TransportEnvelope.CurrentProtocolVersion);
+        Assert.Equal(24, TransportEnvelope.CurrentProtocolVersion);
 
         await using CastScene scene = await CastScene.OpenAsync();
         (Figure before, List<Figure> after) = await scene.CastAsync(skill);
