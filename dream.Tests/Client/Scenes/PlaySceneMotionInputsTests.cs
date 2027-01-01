@@ -27,20 +27,21 @@ public sealed class PlaySceneMotionInputsTests
             Airborne = true,
             HorizontalSpeed = 2f,
             TravelDirection = Vector3.UnitX,
+            DrawnMotion = new TickMotion(new Vector3(0f, 1f, 3f), StillMovingAtNewest: false, RunDry: false),
             AttackSerial = 3,
             HitSerial = 4,
             Equipment = new PlayerEquipmentVisuals(MainHand: "held.weapon.sword", OffHand: "held.tool.torch", Body: "worn.body.plate-cuirass"),
         };
 
-        ActorMotionInputs inputs = PlayScene.RemoteInputs(in remote);
+        ActorMotionInputs inputs = PlayScene.RemoteInputs(in remote, grounded: true);
 
         Assert.Equal(new ActorKey(ActorKind.RemotePlayer, 7), inputs.Actor);
         Assert.Equal("session-7", inputs.Identity);
         Assert.Equal(remote.Pose.Position, inputs.Position);
         Assert.Equal(remote.Pose.Facing, inputs.Facing);
-        Assert.Equal(new Vector3(2f, 0f, 0f), inputs.Velocity);
-        Assert.True(inputs.MoveIntent);
-        Assert.False(inputs.Grounded);
+        Assert.Equal(new Vector3(0f, 1f, 3f), inputs.Velocity);
+        Assert.False(inputs.MoveIntent);
+        Assert.True(inputs.Grounded);
         Assert.True(inputs.IsAlive);
         Assert.False(inputs.Discontinuity);
         Assert.Equal((3, 4, 0), (inputs.AttackSerial, inputs.HitSerial, inputs.SkillSerial));
@@ -62,7 +63,7 @@ public sealed class PlaySceneMotionInputsTests
             Equipment = new PlayerEquipmentVisuals(Back: back, Body: body, Legs: legs, Head: head),
         };
 
-        ActorMotionInputs inputs = PlayScene.RemoteInputs(in remote);
+        ActorMotionInputs inputs = PlayScene.RemoteInputs(in remote, grounded: false);
 
         Assert.Equal((new ActorKey(ActorKind.RemotePlayer, 2), cloth), (inputs.Actor, inputs.WearsCloth));
     }
@@ -231,7 +232,7 @@ public sealed class PlaySceneMotionInputsTests
         MaxHealth: 100,
         IsAlive: true);
 
-    private sealed class Fixture : IAsyncDisposable
+    internal sealed class Fixture : IAsyncDisposable
     {
         public const double Now = 100.0;
 

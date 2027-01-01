@@ -95,14 +95,14 @@ public partial class PlayScene
     }
 
     // Remote casts are not handed over yet: the presenter keeps no line of them.
-    internal static ActorMotionInputs RemoteInputs(in RemotePlayerPresentationState remote) => new(
+    internal static ActorMotionInputs RemoteInputs(in RemotePlayerPresentationState remote, bool grounded) => new(
         new ActorKey(ActorKind.RemotePlayer, remote.ActorId),
         remote.SessionId,
         remote.Pose.Position,
         remote.Pose.Facing,
-        remote.TravelDirection * remote.HorizontalSpeed,
-        MoveIntent: remote.IsMoving,
-        Grounded: !remote.Airborne,
+        remote.DrawnMotion.Velocity,
+        MoveIntent: remote.DrawnMotion.StillMovingAtNewest,
+        Grounded: grounded,
         IsAlive: remote.IsAlive,
         Discontinuity: false,
         AttackSerial: remote.AttackSerial,
@@ -130,7 +130,8 @@ public partial class PlayScene
         // Indexed, not foreach: the list is an interface here, and its enumerator would box.
         for (int i = 0; i < remotePlayers.Count; i++)
         {
-            _motionInputs[i + 1] = RemoteInputs(remotePlayers[i]);
+            RemotePlayerPresentationState remote = remotePlayers[i];
+            _motionInputs[i + 1] = RemoteInputs(in remote, IsGrounded(remote.Pose.Position));
         }
 
         return _motionInputs.AsSpan(0, count);
@@ -180,15 +181,13 @@ public partial class PlayScene
             _localSkillSerial++;
         }
 
-        Vector3 feet = FxShadowRules.PlayerFeet(position);
-        bool grounded = FxGroundProbe.TryFindGroundY(_runtime.Map, feet, out float groundY) && feet.Y - groundY < GroundedHeight;
         return new LocalMotionFacts(
             _remoteClient.SessionId,
             position,
             _runtime.LocalRenderPose.Facing,
             player.PhysicsBody.LinearVelocity.ToOpenTK(),
             _localPlayerWasMoving,
-            grounded,
+            IsGrounded(position),
             alive,
             discontinuity,
             _localAttackSerial,
@@ -199,6 +198,13 @@ public partial class PlayScene
             _localSkillSerial,
             _localCast,
             (float)(_clientPresentationTimeSeconds - _localCast.ArrivedSeconds));
+    }
+
+    // Whether the feet of a player drawn here stand on the ground.
+    private bool IsGrounded(Vector3 position)
+    {
+        Vector3 feet = FxShadowRules.PlayerFeet(position);
+        return FxGroundProbe.TryFindGroundY(_runtime.Map, feet, out float groundY) && feet.Y - groundY < GroundedHeight;
     }
 
     private static bool WearsCloth(in PlayerEquipmentVisuals shown) =>
