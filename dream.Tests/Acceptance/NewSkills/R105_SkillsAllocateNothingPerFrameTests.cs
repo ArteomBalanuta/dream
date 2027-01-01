@@ -11,12 +11,17 @@ namespace Dream.Tests.Acceptance.NewSkills;
 // R105: the new skills allocate nothing per frame. Measured on the scene as it runs: a frame of a running cast or of
 // aiming allocates no more on the drawing thread than a frame without one. The frames of a cast that allocate more than
 // the usual frame without one are counted, and a few are let through for what happens once, as when the message of a
-// cast arrives.
+// cast arrives. The usual frame of the scene moves by itself for stretches of many frames, so it is measured before and
+// after each cast: a measurement counts only when both agree, and it is taken again when they do not or when it refuses.
 [Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R105_SkillsAllocateNothingPerFrameTests
 {
     private const string Id = "R105";
-    private const int IdleFrames = 64;
+    // As many as the longest stretch that is measured beside them, or a shorter set would pass too easily.
+    private const int IdleFrames = 71;
+
+    // How often a measurement is taken before it is believed.
+    private const int Tries = 3;
 
     // Frames after which the cooldown and the pictures of the last cast are gone from the screen.
     private const int SettleFrames = 100;
@@ -28,7 +33,7 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
     private const int Told = 4;
 
     // How many frames of one cast, or of one time of aiming, may allocate more than a frame without a cast: one-off work
-    // such as an arriving message. Own reading; Cleave at the base has at most one such frame.
+    // such as an arriving message, or a rare count of the scene's own. Own reading.
     private const int OneOffFrames = 4;
 
     [NewSkillsAcceptanceFact(Id)]
@@ -39,6 +44,7 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         Assert.True(Allocates(quiet, [164, 164, 164, 164, 164]) is not null, $"{Id}: the measure missed an allocation of every frame");
         long[] everyThird = [.. Enumerable.Range(0, 24).Select(i => i % 3 == 0 ? 4196L : 100L)];
         Assert.True(Allocates(quiet, everyThird) is not null, $"{Id}: the measure missed an allocation of every third frame");
+        CheckTheChoiceAmongTries(quiet);
         Skills.RequireCasts(Id, Skills.All);
 
         Stage.Run(Id, stage =>
@@ -48,62 +54,155 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
             stage.Point(pointer.X, pointer.Y);
             List<string> faults = [];
 
-            // One round to warm up, one to measure.
-            Round(stage, faults: null);
-            Round(stage, faults);
+            // One round to warm up, so that only what happens on every cast is measured.
+            foreach (string skill in Skills.All)
+            {
+                Reset(stage, skill, Told);
+                if (Skills.IsAimed(skill))
+                {
+                    Aim(stage, frames: 4);
+                }
+
+                Cast(stage, skill);
+            }
+
+            foreach (string skill in Skills.All)
+            {
+                if (Skills.IsAimed(skill))
+                {
+                    Add(Measure(stage, $"aiming {skill}", skill, () => Aim(stage, AimFrames)));
+                }
+
+                Add(Measure(stage, skill, skill, () =>
+                {
+                    if (Skills.IsAimed(skill))
+                    {
+                        Aim(stage, frames: 4);
+                    }
+
+                    return Cast(stage, skill);
+                }));
+            }
 
             Assert.True(faults.Count == 0, $"{Id}: looked for frames of casting that allocate nothing. {string.Join("; ", faults)}");
+
+            void Add(string? fault)
+            {
+                if (fault != null)
+                {
+                    faults.Add(fault);
+                }
+            }
         });
     }
 
     // What is wrong with the frames of a cast beside those without one; null when nothing is.
     private static string? Allocates(IReadOnlyList<long> idle, IReadOnlyList<long> busy)
     {
-        long usual = idle.Order().ElementAt(idle.Count / 2);
+        long usual = Usual(idle);
         long[] over = [.. busy.Where(bytes => bytes > usual).Select(bytes => bytes - usual)];
         return over.Length > OneOffFrames
             ? $"{over.Length} of {busy.Count} frames allocate up to {over.Max()} bytes more than the {usual} of a frame without a cast"
             : null;
     }
 
-    private static void Round(Stage stage, List<string>? faults)
+    private static long Usual(IReadOnlyList<long> idle) => idle.Order().ElementAt(idle.Count / 2);
+
+    // Whether the scene held still from the frames before to those after: only then do they say what a frame without a cast
+    // allocates.
+    private static bool HeldStill(long[] before, long[] after) =>
+        Usual(before) == Usual(after) && Allocates(before, before) == null && Allocates(before, after) == null;
+
+    // The first measurement during which the scene held still and that is not refused clears the cast. Null when one does;
+    // otherwise what the last valid one found, or that there was none.
+    private static string? Judge(string what, Func<(long[] Before, long[] Busy, long[] After)> measure)
     {
-        foreach (string skill in Skills.All)
+        string? refused = null;
+        for (int i = 0; i < Tries; i++)
         {
-            stage.Place(PushRecording.Home);
-            stage.Refresh();
-            stage.Bind(0, skill);
-            // The warm-up round only has to run everything once, so it does not wait for a still screen.
-            stage.Step(faults == null ? Told : SettleFrames);
-            long[] idle = Frames(stage, faults == null ? 1 : IdleFrames);
-            if (Skills.IsAimed(skill))
+            (long[] before, long[] busy, long[] after) = measure();
+            if (!HeldStill(before, after))
             {
-                stage.Keys = TestKeyboard.Down(Keys.D1);
-                stage.Step(4);
-                Judge($"aiming {skill}", idle, Frames(stage, AimFrames));
-                stage.Keys = TestKeyboard.Down();
-                stage.Step();
-            }
-            else
-            {
-                stage.Press(1, Keys.D1);
+                continue;
             }
 
-            stage.StepUntil($"the cooldown of {skill}", () => !(bool)stage.Late.Call(stage.Seat.Cooldowns, "IsReady", skill, stage.Arena.Tick)!, 60);
-            // The HUD of today allocates while mana is below its most, which every cast of a new skill makes it: the mana is
-            // given back, so that only the running cast is measured.
-            stage.Body.Combatant.SetMana(stage.Body.Combatant.MaxMana);
-            stage.Step(Told);
-            Judge(skill, idle, Frames(stage, Skills.EndTick(Id, skill) - Told));
+            if (Allocates(before, busy) is not { } fault)
+            {
+                return null;
+            }
+
+            refused = $"{what}: {fault}";
         }
 
-        void Judge(string what, long[] idle, long[] busy)
+        return refused ?? $"{what}: the scene never held still in {Tries} tries";
+    }
+
+    private static void CheckTheChoiceAmongTries(long[] quiet)
+    {
+        long[] moved = [.. Enumerable.Repeat(11072L, 9)];
+        long[] still = [.. Enumerable.Repeat(10808L, 9)];
+        (long[], long[], long[]) unsteady = (still, moved, moved);
+        (long[], long[], long[]) allocating = (quiet, [164, 164, 164, 164, 164], quiet);
+        (long[], long[], long[]) clean = (quiet, quiet, quiet);
+
+        Assert.True(!HeldStill(still, moved), $"{Id}: the measure took a scene that moved for one that held still");
+        Assert.True(Of(unsteady, clean, clean) == null, $"{Id}: the measure did not take a cast again while the scene moved");
+        Assert.True(Of(allocating, clean, clean) == null, $"{Id}: the measure did not clear a cast that one measurement clears");
+        Assert.True(Of(allocating, unsteady, allocating) != null, $"{Id}: the measure cleared a cast that every valid measurement refuses");
+        Assert.True(Of(unsteady, unsteady, unsteady) != null, $"{Id}: the measure passed a cast without a valid measurement");
+
+        static string? Of(params (long[], long[], long[])[] measurements) => Judge("a made-up cast", new Queue<(long[], long[], long[])>(measurements).Dequeue);
+    }
+
+    // The frames of one stretch of casting, each try between frames without a cast. The idle frames after one try are those
+    // before the next: the screen is the same then.
+    private static string? Measure(Stage stage, string what, string skill, Func<long[]> busy)
+    {
+        Reset(stage, skill, SettleFrames);
+        long[] idle = Frames(stage, IdleFrames);
+        return Judge(what, () =>
         {
-            if (Allocates(idle, busy) is { } fault)
-            {
-                faults?.Add($"{what}: {fault}");
-            }
+            long[] before = idle;
+            long[] frames = busy();
+            Reset(stage, skill, SettleFrames);
+            idle = Frames(stage, IdleFrames);
+            return (before, frames, idle);
+        });
+    }
+
+    private static void Reset(Stage stage, string skill, int settle)
+    {
+        stage.Place(PushRecording.Home);
+        stage.Refresh();
+        stage.Bind(0, skill);
+        stage.Step(settle);
+    }
+
+    // Holds the key of the aimed skill; letting go casts it. The frames while it is held, after the first four.
+    private static long[] Aim(Stage stage, int frames)
+    {
+        stage.Keys = TestKeyboard.Down(Keys.D1);
+        stage.Step(4);
+        long[] bytes = Frames(stage, frames);
+        stage.Keys = TestKeyboard.Down();
+        stage.Step();
+        return bytes;
+    }
+
+    // The frames of the running cast. An aimed skill has already been cast by letting its key go.
+    private static long[] Cast(Stage stage, string skill)
+    {
+        if (!Skills.IsAimed(skill))
+        {
+            stage.Press(1, Keys.D1);
         }
+
+        stage.StepUntil($"the cooldown of {skill}", () => !(bool)stage.Late.Call(stage.Seat.Cooldowns, "IsReady", skill, stage.Arena.Tick)!, 60);
+        // The HUD of today allocates while mana is below its most, which every cast of a new skill makes it: the mana is
+        // given back, so that only the running cast is measured.
+        stage.Body.Combatant.SetMana(stage.Body.Combatant.MaxMana);
+        stage.Step(Told);
+        return Frames(stage, Skills.EndTick(Id, skill) - Told);
     }
 
     // What the scene's update and drawing allocate in each frame; the server's tick between them is not counted.
