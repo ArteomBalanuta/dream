@@ -190,13 +190,14 @@ def samples_reach_both_sides_of_every_step():
     expect(max(brightest) > 0.8, "the highlight shoulder")
 
 
-# rendering 5, "Measured on spheres": median brightness of the brightest channel
+# rendering 5, "Measured on spheres": median brightness of the brightest channel. The day column was measured again
+# under the noon of world-look: the sun 50 degrees high on the camera's side, exposure 1.45.
 SPHERE_COLUMNS = ("day", "neutral", "night", "night, edge", "torch")
 SPHERES = {
-    "steel": (0.553, 0.716, 0.052, 0.060, 0.340), "iron": (0.206, 0.286, 0.022, 0.041, 0.128),
-    "gold": (0.528, 0.716, 0.024, 0.038, 0.407), "leather": (0.131, 0.238, 0.008, 0.036, 0.107),
-    "cloth": (0.197, 0.375, 0.010, 0.035, 0.164), "wood": (0.229, 0.442, 0.012, 0.038, 0.193),
-    "bone": (0.353, 0.688, 0.029, 0.053, 0.299),
+    "steel": (0.685, 0.716, 0.052, 0.060, 0.340), "iron": (0.283, 0.286, 0.022, 0.041, 0.128),
+    "gold": (0.709, 0.716, 0.024, 0.038, 0.407), "leather": (0.242, 0.238, 0.008, 0.036, 0.107),
+    "cloth": (0.383, 0.375, 0.010, 0.035, 0.164), "wood": (0.440, 0.442, 0.012, 0.038, 0.193),
+    "bone": (0.685, 0.688, 0.029, 0.053, 0.299),
 }
 
 

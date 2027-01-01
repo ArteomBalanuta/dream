@@ -1,4 +1,5 @@
 using Dream.Rendering.Core;
+using Dream.Rendering.LookContracts;
 using Dream.Rendering.Models;
 using OpenTK.Mathematics;
 
@@ -36,6 +37,8 @@ public sealed class PropRenderer
     }
 
     public PropIndex Index => _index;
+
+    public ContactShades ContactShades { get; } = new();
 
     // Props the last Draw submitted (tests and diagnostics).
     public int LastDrawnCount { get; private set; }

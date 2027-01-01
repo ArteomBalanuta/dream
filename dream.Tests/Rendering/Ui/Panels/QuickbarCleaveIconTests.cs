@@ -50,8 +50,7 @@ public sealed class QuickbarCleaveIconTests
         StatusBarPanel.Build(c, new StatusBarFakeInput(), view, l, StatusBarTestData.Table, new StatusBarFakeActions());
 
         Assert.DoesNotContain(c.Texts, t => t.Text == "Cl");
-        // The other two skills have no art yet and keep their letters.
-        Assert.Contains(c.Texts, t => t.Text == "Bo");
-        Assert.Contains(c.Texts, t => t.Text == "Me");
+        // The other two skills have their own art too (QuickbarBoltMendIconTests).
+        Assert.DoesNotContain(c.Texts, t => t.Text is "Bo" or "Me");
     }
 }

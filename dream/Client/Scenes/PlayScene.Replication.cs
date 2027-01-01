@@ -14,6 +14,7 @@ using Dream.Rendering.ViewModels;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
+using Dream.Simulation.Enemies;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.World;
 
@@ -294,6 +295,7 @@ public partial class PlayScene
             }
 
             _actionSequences.ObserveActionResult(actionMessage.Result);
+            ShowActionNumber(actionMessage.Result);
             bool resultTargetsLocalSession = string.Equals(
                 actionMessage.Result.SessionId,
                 _remoteClient.SessionId,
@@ -342,6 +344,28 @@ public partial class PlayScene
                     _runtime.Player.GetWorldPosition(),
                     _runtime.Player.Camera.HorizontalForward,
                     LocalActorId);
+            }
+        }
+    }
+
+    // The player's own heal over the player, or a miss over the enemy that was attacked or pointed at.
+    private void ShowActionNumber(AuthoritativeActionResult result)
+    {
+        ActionNumber number = ActionNumberRule.Resolve(result, _remoteClient.SessionId, ContentCatalog.Shipped);
+        if (number.Kind == ActionNumberKind.Heal)
+        {
+            // The client registry's id, which numbers are keyed by, not the server's LocalActorId.
+            _combatFeedback.ShowHeal(
+                _runtime.Player.Combatant.Actor.Id,
+                _runtime.Player.Combatant.GetCombatAnchorWorldPosition(),
+                number.Amount);
+        }
+        else if (number.Kind == ActionNumberKind.Miss)
+        {
+            EnemyActor? hovered = TryGetHoveredEnemy(out EnemyActor pointed) ? pointed : null;
+            if (ActionNumberRule.MissTarget(_clickMove.Target, hovered) is { } enemy)
+            {
+                _combatFeedback.ShowMiss(enemy.Combatant.Actor.Id, enemy.Combatant.GetCombatAnchorWorldPosition());
             }
         }
     }

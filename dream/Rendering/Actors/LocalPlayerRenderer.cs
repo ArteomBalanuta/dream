@@ -169,6 +169,7 @@ public sealed class LocalPlayerRenderer : IDisposable
         _hasFlame = HeldWeaponRenderer.TryGetFlameModelPoint(instance, _layers, in equipment, out _flameModelPoint);
 
         Shader shader = _render.GetShader(renderState.ShaderName);
+        model.FigurePaint = Look.DressedPaint.Of(model.MeanSurfacePaint, in equipment);
         if (silhouette)
         {
             // Silhouette first: the parts of the player the world hides, bright and flat enough to

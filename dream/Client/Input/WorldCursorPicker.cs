@@ -202,6 +202,8 @@ public sealed class EnemyClickTarget : IClickTarget
 
     public bool IsAlive => IsLive(_actor, _registry);
 
+    public EnemyActor Actor => _actor;
+
     // Active, and (with a registry) still the very actor the registry holds.
     internal static bool IsLive(EnemyActor actor, EnemyRegistry? registry) =>
         actor.IsActive

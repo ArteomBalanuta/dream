@@ -1,3 +1,5 @@
+using Dream.Client.CameraControl;
+using Dream.Client.Skills;
 using Dream.Rendering.Ui.Menu;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using Xunit;
@@ -68,6 +70,16 @@ public class InputKeyBindingsTableTests
         Assert.Equal("Sprint", Effect("Shift"));
         Assert.Equal("Chat", Effect(Keys.Enter.ToString()));
         Assert.Equal("Who is online", Effect(Keys.Tab.ToString()));
+    }
+
+    [Fact]
+    public void TheSkillsWindowRow_NamesTheKeyThatOpensIt()
+    {
+        // SkillsKey.For with the camera controls as they come.
+        string row = SkillsKey.For(TacticalCameraSettings.Default).ToString();
+
+        Assert.Equal("K", row);
+        Assert.Equal("Skills", Effect(row));
     }
 
     [Fact]

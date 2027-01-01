@@ -25,7 +25,10 @@ public sealed class FloatingCombatTextSystem
 
     public int ActiveCount => _entries.Count(entry => entry.Active);
 
-    public void Spawn(int targetId, Vector3 worldAnchor, int amount, FloatingCombatTextKind kind)
+    public void Spawn(int targetId, Vector3 worldAnchor, int amount, FloatingCombatTextKind kind) =>
+        Spawn(targetId, worldAnchor, amount.ToString(), kind);
+
+    public void Spawn(int targetId, Vector3 worldAnchor, string text, FloatingCombatTextKind kind)
     {
         // At the cap the target's oldest number makes room for the new one, so the newest hit is
         // never the one that goes missing.
@@ -47,7 +50,7 @@ public sealed class FloatingCombatTextSystem
         entry.Active = true;
         entry.TargetId = targetId;
         entry.WorldAnchor = worldAnchor;
-        entry.Text = amount.ToString();
+        entry.Text = text;
         entry.Kind = kind;
         entry.AgeSeconds = 0f;
         entry.SpawnOrder = ++_spawnCounter;

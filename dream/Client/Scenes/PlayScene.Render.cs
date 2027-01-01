@@ -14,6 +14,7 @@ using Dream.Rendering.Post;
 using Dream.Rendering.Sky;
 using Dream.Rendering.World;
 using Dream.Server;
+using Dream.Simulation.Enemies;
 using Dream.Simulation.World;
 
 namespace Dream.Client.Scenes;
@@ -197,7 +198,8 @@ public partial class PlayScene
             _runtime.Map.Width,
             _runtime.Map.Depth,
             _clientPresentationTimeSeconds,
-            _boundaryMistSettings.Enabled);
+            LookEdgeSmoke,
+            LookEdgeLoudness);
         GpuDebug.Push(WorldGroup);
         WorldRenderStats worldRenderStats = _render.World.DrawWorld(presentation);
         if (!_readiness.Ready)
@@ -272,7 +274,7 @@ public partial class PlayScene
         // Boundary void pass, every camera mode: smoke on the pixels whose view ray reaches the floor
         // plane outside the map. After the sky, so the smoke covers it; it restores the world state.
         GpuDebug.Push(BoundaryVoidGroup);
-        if (_boundaryMistSettings.Enabled)
+        if (LookEdgeSmoke)
         {
             _boundaryMist?.Draw(presentation.Camera.GetViewMatrix(), _render.ProjectionMatrix);
         }
@@ -374,6 +376,11 @@ public partial class PlayScene
         _render.WorldTransferHud = CaptureWorldTransferHudState(_remoteClient);
         _render.HudScene = new HudSceneState(LastReportedPlayerPosition);
         AdvanceHudCaptureScript();
+        // The server's id, not LocalActorId: its fallback to the client registry's id can name another player.
+        _render.PlateFocus = new PlateFocus(
+            TryGetHoveredEnemy(out EnemyActor hovered) ? hovered.Combatant.Actor.Id : null,
+            TryGetTargetedEnemy(out EnemyActor targeted) ? targeted.Combatant.Actor.Id : null,
+            _serverLocalActorId);
         HudFrameResult hudResult =
             _render.Hud.DrawFrame(
                 args,

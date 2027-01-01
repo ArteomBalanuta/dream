@@ -123,6 +123,10 @@ public class ClassicHudFixLoopTests
     [InlineData(FloatingCombatTextKind.Regular, CameraViewMode.FirstPerson, true, false)]
     [InlineData(FloatingCombatTextKind.Critical, CameraViewMode.FirstPerson, false, false)]
     [InlineData(FloatingCombatTextKind.Critical, CameraViewMode.ThirdPerson, false, false)]
+    [InlineData(FloatingCombatTextKind.Heal, CameraViewMode.FirstPerson, true, true)]        // the player's own, like incoming
+    [InlineData(FloatingCombatTextKind.Heal, CameraViewMode.ThirdPerson, false, true)]
+    [InlineData(FloatingCombatTextKind.Heal, CameraViewMode.ThirdPerson, true, false)]
+    [InlineData(FloatingCombatTextKind.Miss, CameraViewMode.FirstPerson, false, false)]      // stands over an enemy
     public void IncomingNumber_UsesTheScreenAnchorByViewMode(FloatingCombatTextKind kind, CameraViewMode mode, bool projected, bool expected)
     {
         Assert.Equal(expected, IncomingNumberAnchor.UsesScreenAnchor(kind, mode, projected));

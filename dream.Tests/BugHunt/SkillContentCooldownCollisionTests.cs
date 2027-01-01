@@ -27,7 +27,7 @@ public sealed class SkillContentCooldownCollisionTests
             ShippedFile(ContentCatalog.QuestsFileName));
 
     // The shipped skills.json with one more SelfHeal skill under the given key. It is appended, so the
-    // default quickbar still names the three shipped skills and only the new key is ever the reason to fail.
+    // default quickbar still names only shipped skills and only the new key is ever the reason to fail.
     private static string SkillsPlus(string key)
     {
         JsonNode root = JsonNode.Parse(ShippedFile(ContentCatalog.SkillsFileName))!;
@@ -55,13 +55,13 @@ public sealed class SkillContentCooldownCollisionTests
         return root.ToJsonString();
     }
 
-    // Control: nothing shipped collides, so the catalog still loads and keeps all three skills.
+    // Control: nothing shipped collides, so the catalog still loads and keeps all eleven skills.
     [Fact]
     public void TheShippedContent_StillLoads_AndNoSkillSharesACooldownGroup()
     {
         ContentCatalog shipped = ContentCatalog.Shipped;
 
-        Assert.Equal(3, shipped.Skills.Count);
+        Assert.Equal(11, shipped.Skills.Count);
         foreach (SkillDefinition skill in shipped.Skills)
         {
             Assert.DoesNotContain(
@@ -80,7 +80,7 @@ public sealed class SkillContentCooldownCollisionTests
             () => Load(skillsJson: SkillsPlus(ItemUseDefinition.HealthGroup)));
 
         Assert.Contains(ContentCatalog.SkillsFileName, failure.Message, StringComparison.Ordinal);
-        Assert.Contains("$.skills[3].key", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("$.skills[11].key", failure.Message, StringComparison.Ordinal);
         Assert.Contains("cooldown group", failure.Message, StringComparison.Ordinal);
         Assert.Contains("potion.health", failure.Message, StringComparison.Ordinal);
     }
@@ -124,7 +124,7 @@ public sealed class SkillContentCooldownCollisionTests
             itemsJson: ItemsWithCooldownGroup("potion.health", "potion.restore"),
             skillsJson: SkillsPlus("skill.extra"));
 
-        Assert.Equal(4, catalog.Skills.Count);
+        Assert.Equal(12, catalog.Skills.Count);
         Assert.True(catalog.TryGetSkill("skill.extra", out _));
         Assert.Equal(
             "potion.restore",

@@ -1,4 +1,5 @@
 using Dream.Client.CameraControl;
+using Dream.Client.Skills;
 
 namespace Dream.Rendering.Ui.Menu;
 
@@ -39,6 +40,7 @@ public static class KeyBindingsPanel
         ("1 - 6", "Quickbar"),
         ("B / G", "Build / combat mode"),
         ("V", "Inventory and character"),
+        ("K", SkillsKey.Effect),
         ("Enter", "Chat"),
         ("Tab", "Who is online"),
         ("Esc", "Menu"),
@@ -84,7 +86,9 @@ public static class KeyBindingsPanel
         for (int i = 0; i < Entries.Length; i++)
         {
             UiRect row = w.Inside(panel, 18f, 46f + i * RowHeightUnits, ColumnWidthUnits, RowHeightUnits);
-            DrawRow(w, row, Entries[i].Input, Entries[i].Effect);
+            // A camera control bound to K before the skills window existed keeps it; the window's key moves.
+            string input = Entries[i].Effect == SkillsKey.Effect ? SkillsKey.NameFor(bindings) : Entries[i].Input;
+            DrawRow(w, row, input, Entries[i].Effect);
         }
 
         CentredLine(w, CameraRow(w, panel, 0), CameraHeader, MenuWidgets.Gold);

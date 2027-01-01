@@ -5,6 +5,7 @@ using OpenTK.Mathematics;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using Dream.Simulation.World.Geometry;
 
@@ -20,12 +21,16 @@ namespace Dream.Multiplayer.Protocol;
 //   {"snapshot":{"serverTick":n,"lastAcceptedCommandSequences":{"<session>":n,...}?,
 //    "actors":[actor,...]?,"interactionMode":n,"world":{...}?,"worldMutations":[mutation,...]?,
 //    "damageEvents":[damage,...]?,"worldChecksum":n?,"worldChecksumSequence":n,
-//    "castEvents":[cast,...]?}}   (protocol v22: written last, only when a cast happened)
+//    "castEvents":[cast,...]?,"castEnds":[end,...]?,"strengthenings":[strengthening,...]?,
+//    "runningCasts":[cast,...]?}}   (casts: protocol v22, the rest v24; absent when there is none)
 //   mutation: {"kind":n,"cellPosition":v,"targetCellPosition":v?,"centerPosition":v?,
 //              "materialId":n?,"fracturePieces":[{"center":v,"sideLength":f},...]?,"sequence":n,
 //              "actorId":n?}
 //   damage:   {"actorId":n,"kind":n,"amount":n,"actorDied":b,"currentHealth":n,"maxHealth":n}
-//   cast:     {"actorId":n,"kind":n,"origin":v,"direction":v,"range":f}
+//   cast:     {"actorId":n,"kind":n,"origin":v,"direction":v,"range":f,"skillKey":s?,
+//              "startTick":n,"target":v?}
+//   end:      {"actorId":n,"startTick":n,"tick":n,"reason":n}
+//   strengthening: {"actorId":n,"startTick":n,"endTick":n,"percent":n}
 // The world is only sent on join and resync; a nested JsonSerializer call writes it with the
 // options' WorldSnapshotJsonConverter (the protocol v3 compact world). Protocol v3 also adds
 // "worldTransferId":n? after "snapshot" on a resync carrier whose world follows in chunks.
@@ -103,6 +108,9 @@ internal sealed class ServerSnapshotEnvelopeJsonConverter : JsonConverter<Server
     private static readonly JsonEncodedText WorldChecksum = JsonEncodedText.Encode("worldChecksum");
     private static readonly JsonEncodedText WorldChecksumSequence = JsonEncodedText.Encode("worldChecksumSequence");
     private static readonly JsonEncodedText CastEvents = JsonEncodedText.Encode("castEvents");
+    private static readonly JsonEncodedText CastEnds = JsonEncodedText.Encode("castEnds");
+    private static readonly JsonEncodedText Strengthenings = JsonEncodedText.Encode("strengthenings");
+    private static readonly JsonEncodedText RunningCasts = JsonEncodedText.Encode("runningCasts");
 
     private static readonly ActorSnapshotListJsonConverter ActorListConverter = new();
 
@@ -130,6 +138,9 @@ internal sealed class ServerSnapshotEnvelopeJsonConverter : JsonConverter<Server
         ulong? worldChecksum = null;
         ulong worldChecksumSequence = 0;
         IReadOnlyList<CastEventDelta>? castEvents = null;
+        IReadOnlyList<CastEndDelta>? castEnds = null;
+        IReadOnlyList<StrengthenDelta>? strengthenings = null;
+        IReadOnlyList<CastEventDelta>? runningCasts = null;
 
         while (HotPathJson.NextProperty(ref reader, nameof(ServerSnapshotEnvelope)))
         {
@@ -189,6 +200,21 @@ internal sealed class ServerSnapshotEnvelopeJsonConverter : JsonConverter<Server
                 HotPathJson.ReadValue(ref reader);
                 castEvents = reader.TokenType == JsonTokenType.Null ? null : ReadCastEvents(ref reader, options);
             }
+            else if (reader.ValueTextEquals(CastEnds.EncodedUtf8Bytes))
+            {
+                HotPathJson.ReadValue(ref reader);
+                castEnds = reader.TokenType == JsonTokenType.Null ? null : ReadCastEnds(ref reader);
+            }
+            else if (reader.ValueTextEquals(Strengthenings.EncodedUtf8Bytes))
+            {
+                HotPathJson.ReadValue(ref reader);
+                strengthenings = reader.TokenType == JsonTokenType.Null ? null : ReadStrengthenings(ref reader);
+            }
+            else if (reader.ValueTextEquals(RunningCasts.EncodedUtf8Bytes))
+            {
+                HotPathJson.ReadValue(ref reader);
+                runningCasts = reader.TokenType == JsonTokenType.Null ? null : ReadCastEvents(ref reader, options);
+            }
             else
             {
                 HotPathJson.SkipValue(ref reader);
@@ -212,7 +238,10 @@ internal sealed class ServerSnapshotEnvelopeJsonConverter : JsonConverter<Server
             damageEvents!,
             worldChecksum,
             worldChecksumSequence,
-            castEvents)
+            castEvents,
+            castEnds,
+            strengthenings,
+            runningCasts)
         {
             ActorFrame = actorFrame
         };
@@ -290,17 +319,89 @@ internal sealed class ServerSnapshotEnvelopeJsonConverter : JsonConverter<Server
         writer.WriteNumber(WorldChecksumSequence, value.WorldChecksumSequence);
         if (value.CastEvents is IReadOnlyList<CastEventDelta> castEvents)
         {
-            writer.WritePropertyName(CastEvents);
+            WriteCasts(writer, CastEvents, castEvents);
+        }
+
+        if (value.CastEnds is IReadOnlyList<CastEndDelta> castEnds)
+        {
+            writer.WritePropertyName(CastEnds);
             writer.WriteStartArray();
-            for (int i = 0; i < castEvents.Count; i++)
+            for (int i = 0; i < castEnds.Count; i++)
             {
-                CastEventDeltaJsonConverter.WriteCast(writer, castEvents[i]);
+                CastEndDeltaJson.Write(writer, castEnds[i]);
             }
 
             writer.WriteEndArray();
         }
 
+        if (value.Strengthenings is IReadOnlyList<StrengthenDelta> strengthenings)
+        {
+            writer.WritePropertyName(Strengthenings);
+            writer.WriteStartArray();
+            for (int i = 0; i < strengthenings.Count; i++)
+            {
+                StrengthenDeltaJson.Write(writer, strengthenings[i]);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        if (value.RunningCasts is IReadOnlyList<CastEventDelta> runningCasts)
+        {
+            WriteCasts(writer, RunningCasts, runningCasts);
+        }
+
         writer.WriteEndObject();
+    }
+
+    private static void WriteCasts(Utf8JsonWriter writer, JsonEncodedText name, IReadOnlyList<CastEventDelta> casts)
+    {
+        writer.WritePropertyName(name);
+        writer.WriteStartArray();
+        for (int i = 0; i < casts.Count; i++)
+        {
+            CastEventDeltaJsonConverter.WriteCast(writer, casts[i]);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static CastEndDelta[] ReadCastEnds(ref Utf8JsonReader reader)
+    {
+        ExpectStartArray(ref reader, nameof(CastEndDelta));
+        PooledScratch<CastEndDelta> ends = new(4);
+        try
+        {
+            while (NextElement(ref reader, nameof(CastEndDelta)))
+            {
+                ends.Add(CastEndDeltaJson.Read(ref reader));
+            }
+
+            return ends.ToArray();
+        }
+        finally
+        {
+            ends.Dispose();
+        }
+    }
+
+    private static StrengthenDelta[] ReadStrengthenings(ref Utf8JsonReader reader)
+    {
+        ExpectStartArray(ref reader, nameof(StrengthenDelta));
+        PooledScratch<StrengthenDelta> strengthenings = new(4);
+        try
+        {
+            while (NextElement(ref reader, nameof(StrengthenDelta)))
+            {
+                strengthenings.Add(StrengthenDeltaJson.Read(ref reader));
+            }
+
+            return strengthenings.ToArray();
+        }
+        finally
+        {
+            strengthenings.Dispose();
+        }
     }
 
     // The reflection serializer writes an IReadOnlyDictionary in its enumeration order, keys as
@@ -709,6 +810,9 @@ internal sealed class CastEventDeltaJsonConverter : JsonConverter<CastEventDelta
     private static readonly JsonEncodedText Origin = JsonEncodedText.Encode("origin");
     private static readonly JsonEncodedText Direction = JsonEncodedText.Encode("direction");
     private static readonly JsonEncodedText Range = JsonEncodedText.Encode("range");
+    private static readonly JsonEncodedText SkillKey = JsonEncodedText.Encode("skillKey");
+    private static readonly JsonEncodedText StartTick = JsonEncodedText.Encode("startTick");
+    private static readonly JsonEncodedText Target = JsonEncodedText.Encode("target");
 
     public override CastEventDelta Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
@@ -728,6 +832,9 @@ internal sealed class CastEventDeltaJsonConverter : JsonConverter<CastEventDelta
         Vector3 origin = default;
         Vector3 direction = default;
         float range = 0f;
+        string? skillKey = null;
+        ulong startTick = 0;
+        Vector3? target = null;
         while (HotPathJson.NextProperty(ref reader, nameof(CastEventDelta)))
         {
             if (reader.ValueTextEquals(ActorId.EncodedUtf8Bytes))
@@ -751,13 +858,25 @@ internal sealed class CastEventDeltaJsonConverter : JsonConverter<CastEventDelta
             {
                 range = HotPathJson.ReadSingle(ref reader);
             }
+            else if (reader.ValueTextEquals(SkillKey.EncodedUtf8Bytes))
+            {
+                skillKey = HotPathJson.ReadNullableString(ref reader);
+            }
+            else if (reader.ValueTextEquals(StartTick.EncodedUtf8Bytes))
+            {
+                startTick = HotPathJson.ReadUInt64(ref reader);
+            }
+            else if (reader.ValueTextEquals(Target.EncodedUtf8Bytes))
+            {
+                target = HotPathJson.ReadNullableVector3(ref reader, options);
+            }
             else
             {
                 HotPathJson.SkipValue(ref reader);
             }
         }
 
-        return new CastEventDelta(actorId, kind, origin, direction, range);
+        return new CastEventDelta(actorId, kind, origin, direction, range, skillKey, startTick, target);
     }
 
     internal static void WriteCast(Utf8JsonWriter writer, in CastEventDelta value)
@@ -768,6 +887,128 @@ internal sealed class CastEventDeltaJsonConverter : JsonConverter<CastEventDelta
         HotPathJson.WriteVector3(writer, Origin, value.Origin);
         HotPathJson.WriteVector3(writer, Direction, value.Direction);
         writer.WriteNumber(Range, value.Range);
+        if (value.SkillKey is string skillKey)
+        {
+            writer.WriteString(SkillKey, skillKey);
+        }
+
+        writer.WriteNumber(StartTick, value.StartTick);
+        if (value.Target is Vector3 target)
+        {
+            HotPathJson.WriteVector3(writer, Target, target);
+        }
+
+        writer.WriteEndObject();
+    }
+}
+
+// The entries of "castEnds". Snapshots are the only hand-written path for them, so this is not a
+// registered converter; inside server.join-accepted no end travels.
+internal static class CastEndDeltaJson
+{
+    private static readonly JsonEncodedText ActorId = JsonEncodedText.Encode("actorId");
+    private static readonly JsonEncodedText StartTick = JsonEncodedText.Encode("startTick");
+    private static readonly JsonEncodedText Tick = JsonEncodedText.Encode("tick");
+    private static readonly JsonEncodedText Reason = JsonEncodedText.Encode("reason");
+
+    public static CastEndDelta Read(ref Utf8JsonReader reader)
+    {
+        HotPathJson.ExpectStartObject(ref reader, nameof(CastEndDelta));
+        int actorId = 0;
+        ulong startTick = 0;
+        ulong tick = 0;
+        CastEndReason reason = default;
+        while (HotPathJson.NextProperty(ref reader, nameof(CastEndDelta)))
+        {
+            if (reader.ValueTextEquals(ActorId.EncodedUtf8Bytes))
+            {
+                actorId = HotPathJson.ReadInt32(ref reader);
+            }
+            else if (reader.ValueTextEquals(StartTick.EncodedUtf8Bytes))
+            {
+                startTick = HotPathJson.ReadUInt64(ref reader);
+            }
+            else if (reader.ValueTextEquals(Tick.EncodedUtf8Bytes))
+            {
+                tick = HotPathJson.ReadUInt64(ref reader);
+            }
+            else if (reader.ValueTextEquals(Reason.EncodedUtf8Bytes))
+            {
+                // An undefined value is kept as sent, like a cast's kind.
+                int value = HotPathJson.ReadInt32(ref reader);
+                reason = value is >= byte.MinValue and <= byte.MaxValue
+                    ? (CastEndReason)value
+                    : throw new JsonException($"Expected a cast end reason from 0 to 255, found {value}.");
+            }
+            else
+            {
+                HotPathJson.SkipValue(ref reader);
+            }
+        }
+
+        return new CastEndDelta(actorId, startTick, tick, reason);
+    }
+
+    public static void Write(Utf8JsonWriter writer, in CastEndDelta value)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber(ActorId, value.ActorId);
+        writer.WriteNumber(StartTick, value.StartTick);
+        writer.WriteNumber(Tick, value.Tick);
+        writer.WriteNumber(Reason, (byte)value.Reason);
+        writer.WriteEndObject();
+    }
+}
+
+// The entries of "strengthenings".
+internal static class StrengthenDeltaJson
+{
+    private static readonly JsonEncodedText ActorId = JsonEncodedText.Encode("actorId");
+    private static readonly JsonEncodedText StartTick = JsonEncodedText.Encode("startTick");
+    private static readonly JsonEncodedText EndTick = JsonEncodedText.Encode("endTick");
+    private static readonly JsonEncodedText Percent = JsonEncodedText.Encode("percent");
+
+    public static StrengthenDelta Read(ref Utf8JsonReader reader)
+    {
+        HotPathJson.ExpectStartObject(ref reader, nameof(StrengthenDelta));
+        int actorId = 0;
+        ulong startTick = 0;
+        ulong endTick = 0;
+        int percent = 0;
+        while (HotPathJson.NextProperty(ref reader, nameof(StrengthenDelta)))
+        {
+            if (reader.ValueTextEquals(ActorId.EncodedUtf8Bytes))
+            {
+                actorId = HotPathJson.ReadInt32(ref reader);
+            }
+            else if (reader.ValueTextEquals(StartTick.EncodedUtf8Bytes))
+            {
+                startTick = HotPathJson.ReadUInt64(ref reader);
+            }
+            else if (reader.ValueTextEquals(EndTick.EncodedUtf8Bytes))
+            {
+                endTick = HotPathJson.ReadUInt64(ref reader);
+            }
+            else if (reader.ValueTextEquals(Percent.EncodedUtf8Bytes))
+            {
+                percent = HotPathJson.ReadInt32(ref reader);
+            }
+            else
+            {
+                HotPathJson.SkipValue(ref reader);
+            }
+        }
+
+        return new StrengthenDelta(actorId, startTick, endTick, percent);
+    }
+
+    public static void Write(Utf8JsonWriter writer, in StrengthenDelta value)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber(ActorId, value.ActorId);
+        writer.WriteNumber(StartTick, value.StartTick);
+        writer.WriteNumber(EndTick, value.EndTick);
+        writer.WriteNumber(Percent, value.Percent);
         writer.WriteEndObject();
     }
 }

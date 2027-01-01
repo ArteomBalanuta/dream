@@ -42,6 +42,7 @@ public partial class PlayScene
             _runtime.Player.GetWorldPosition(),
             LocalActorId,
             EstimatedServerTick,
+            ResolveHintTarget(),
             deltaTime);
 
     private void SendEconomyIntent(IPlayerActionPayload payload) =>
@@ -121,18 +122,7 @@ public partial class PlayScene
     // One intent; the server decides. False when there was nothing to act on.
     internal bool TryInteractWithNearest()
     {
-        if (!_remoteClient.IsConnected || _deathTracker.IsDead)
-        {
-            return false;
-        }
-
-        HoverTargetId target = ChooseInteractTarget(
-            _hover.Current,
-            _npcs,
-            _groundItems,
-            _runtime.Player.GetWorldPosition(),
-            LocalActorId,
-            EstimatedServerTick);
+        HoverTargetId target = ResolveInteractTarget();
         switch (target.Kind)
         {
             case HoverKind.Npc:
@@ -145,6 +135,24 @@ public partial class PlayScene
                 return false;
         }
     }
+
+    // What E acts on now: nothing without a session or while dead.
+    internal HoverTargetId ResolveInteractTarget() =>
+        !_remoteClient.IsConnected || _deathTracker.IsDead
+            ? HoverTargetId.None
+            : ChooseInteractTarget(
+                _hover.Current,
+                _npcs,
+                _groundItems,
+                _runtime.Player.GetWorldPosition(),
+                LocalActorId,
+                EstimatedServerTick);
+
+    // What the world labels offer E for: also nothing while E itself is ignored (settings menu, chat).
+    internal HoverTargetId ResolveHintTarget() =>
+        _settings.CurrentRuntimeState.AllowGameplayInput && !_chatInput.IsTyping
+            ? ResolveInteractTarget()
+            : HoverTargetId.None;
 
     // The NPC or ground item E acts on, or None. The hovered one counts under the hint providers' own
     // conditions (still cached, in horizontal range, not claimed by another), so hint and key agree.

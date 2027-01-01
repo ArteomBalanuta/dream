@@ -168,6 +168,7 @@ public sealed class RemotePlayerRenderer : IDisposable, IHeldFlamePointLookup
                 model.ActorTintOffset = PlayerPoseLayers.HitFlashOffset(frame.HitFlinch);
             }
 
+            model.FigurePaint = Look.DressedPaint.Of(model.MeanSurfacePaint, in equipment);
             model.BeginRender(shader, camera.GetViewMatrix(), _render.ProjectionMatrix, enableCulling: false);
             model.RenderPrepared(shader, instance, renderState.ModelMatrix, animation.Layers.Overrides);
             model.EndRender();

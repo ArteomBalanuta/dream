@@ -1,4 +1,5 @@
 using Dream.Rendering.Hud;
+using Dream.Rendering.SkillUi;
 using Dream.Rendering.Ui.Panels;
 
 namespace Dream.Rendering.Ui;
@@ -49,6 +50,7 @@ public static class ClassicHud
         _trade = null;
         _quests = null;
         _intents = null;
+        SkillsWindow.Current = null;
         VendorFxState.Reset();
     }
 
@@ -56,6 +58,7 @@ public static class ClassicHud
     {
         WorldLabelsPanel.Build(c, i, v, l, a);
         CombatTextPanel.Build(c, v, l, s);
+        SkillsWindow.TakeDrop(i, l);            // before the bag, which would take every drop
         // The vendor window takes the character window's place while it is open (M3); so do the trade
         // window (M5) and the quest giver's dialogue (M6), in that order.
         if (v.Vendor is { IsOpen: true })
@@ -81,8 +84,10 @@ public static class ClassicHud
         QuestLogPanel.Build(c, v, l, Quests, Party);
         NoticePanel.Build(c, v, l);
         ChatPanel.Build(c, v, l, Chat);
+        SkillsWindow.Build(c, i, v, l, s);
         HoverInfoPanel.Build(c, i, v, l, s);    // the hovered world thing; item tooltips stay above it
         ItemOverlays.Build(c, i, v, l, s, a);   // tooltip, context menu, confirm, drag ghost
+        SkillsWindow.BuildGhost(c, i, l, s);
         CursorPanel.Build(c, i, v, l, s);
     }
 }
