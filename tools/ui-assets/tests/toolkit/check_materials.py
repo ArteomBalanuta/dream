@@ -184,7 +184,7 @@ LEATHER = ((.125, .068, .043), 0.0, .52)
 CLOTH = ((0.0, 0.0, 0.0), 0.0, .95)        # takes any albedo, as lacquer does
 LACQUER = ((0.0, 0.0, 0.0), .55, .30)
 NOTHING = ((0.0, 0.0, 0.0), 0.0, .60)      # shows its glow alone and is of no kind
-UP, AWAY = (.3, .9, .4), (.6, 0.0, 0.0)     # normals: into the sun, out of it
+UP, AWAY = (.3, .9, .4), (.4, -.4, 1.0)     # normals: into the sun, and away from it under any day light
 BRIGHT = (.65, .65, .65)
 
 
@@ -215,7 +215,9 @@ def made_up(camera: dict, frame=BRIGHT, flat_steel=False, folds=True, one_colour
     """A good figure: a bright rim, lit and unlit steel, leather and a fold in the leather."""
     parts = [panel(camera, (-.7, -.9, .7, .9), 0.0, NOTHING, occlusion=.8, glow=frame),
              panel(camera, (-.6, .1, 0.0, .8), .05, STEEL),
-             panel(camera, (0.0, .1, .6, .8), .05, STEEL, normal=UP if flat_steel else AWAY),
+             # the shaded plate: neither a fold nor open, so it adds nothing to the crease
+             panel(camera, (0.0, .1, .6, .8), .05, STEEL, occlusion=1.0 if flat_steel else .8,
+                   normal=UP if flat_steel else AWAY),
              panel(camera, (-.6, -.8, 0.0, .1), .05, LEATHER),
              panel(camera, (0.0, -.8, .6, .1), .05, LEATHER, occlusion=.2 if folds else 1.0)]
     if one_colour:

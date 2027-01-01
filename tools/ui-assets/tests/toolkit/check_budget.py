@@ -15,9 +15,10 @@ GAME = Path(__file__).resolve().parents[4] / "dream"
 MB = 1_000_000
 FOLDERS = ("animations", "ui")
 
-# The bytes of both folders, and of dream/ui among them, at commit 1fbfac0d.
-BASE_BYTES = 510_004_358
-BASE_UI_BYTES = 15_629_972
+# The bytes of both folders, and of dream/ui among them: those of commit 1fbfac0d, and with them what master f7a2a74f
+# added since, which is not new art of the overhaul: 22_094 in ui/hud and 342 in animations/actions.json.
+BASE_BYTES = 510_004_358 + 22_436
+BASE_UI_BYTES = 15_629_972 + 22_094
 
 # by path below dream/, the first that fits; drops stand before the items, whose folder they share
 SHARE_PATHS = (
