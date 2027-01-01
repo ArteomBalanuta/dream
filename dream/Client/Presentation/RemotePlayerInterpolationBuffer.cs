@@ -35,4 +35,11 @@ public sealed class RemotePlayerInterpolationBuffer
     {
         return _buffer.TrySample(renderTick, out pose);
     }
+
+    // How the body that TrySample draws at this tick moves. False, and no motion, below two samples.
+    public bool TryReadMotion(double renderTick, out TickMotion motion)
+    {
+        motion = default;
+        return false;
+    }
 }
