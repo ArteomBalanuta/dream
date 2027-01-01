@@ -44,6 +44,22 @@ public class FigureRendererTests
     }
 
     [Fact]
+    public void EveryVisiblePass_GetsTheEyeGivenToDraw()
+    {
+        FigureStage stage = new();
+        ActorKey other = new(ActorKind.RemotePlayer, 8);
+        Vector3 first = new(3f, 4f, 5f), second = new(-6f, 2f, 1f);
+        stage.Poses.Advance(Actor, other);
+        stage.Renderer.BeginFrame();
+
+        Assert.True(stage.Draw(FigureStage.Request(Actor, silhouette: true), first));
+        Assert.True(stage.Draw(FigureStage.Request(other, silhouette: true), second));
+
+        Assert.Equal([true, false, true, false], stage.Meshes.Passes);
+        Assert.Equal([first, first, second, second], stage.Meshes.Eyes);
+    }
+
+    [Fact]
     public void Preload_RequestsThePlayersBody()
     {
         FigureStage stage = new();
@@ -78,10 +94,10 @@ public class FigureRendererTests
         using FigureRenderer renderer = new(new StandInEquipmentCatalog(), poses, _ => { });
         renderer.Preload();
         renderer.BeginFrame();
-        Matrix4 identity = Matrix4.Identity;
+        Matrix4 view = FigureStage.ViewFrom(FigureStage.Eye), projection = Matrix4.Identity;
         FigureRequest request = FigureStage.Request(Actor, new(FigureStage.Sword, Body: FigureStage.Cuirass), silhouette: true);
 
-        Assert.True(renderer.Draw(null!, in identity, in identity, Vector3.Zero, in request));
+        Assert.True(renderer.Draw(null!, in view, in projection, FigureStage.Eye, in request));
 
         Assert.Equal(0, renderer.LastDrawCalls);
         Assert.False(renderer.TryAppendBounds(Actor, [], out _));

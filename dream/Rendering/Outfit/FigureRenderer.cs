@@ -109,10 +109,10 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
 
         if (request.Silhouette)
         {
-            Pass(actor, in view, in projection, outfit, silhouette: true, SilhouetteTint, Vector3.Zero, Vector3.Zero);
+            Pass(actor, in view, in projection, Vector3.Zero, outfit, silhouette: true, SilhouetteTint, Vector3.Zero, Vector3.Zero);
         }
 
-        Pass(actor, in view, in projection, outfit, silhouette: false,
+        Pass(actor, in view, in projection, Vector3.Zero, outfit, silhouette: false,
             ActorFlash.Offset(pose.HitFlash), request.Rim, request.RimEye);
 
         LastDrawCalls = outfit.Pieces.Count;
@@ -297,11 +297,11 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     }
 
     private void Pass(
-        Shader actor, in Matrix4 view, in Matrix4 projection, ActorOutfit outfit, bool silhouette,
+        Shader actor, in Matrix4 view, in Matrix4 projection, Vector3 eye, ActorOutfit outfit, bool silhouette,
         Vector3 tintOffset, Vector3 rim, Vector3 rimEye)
     {
         FigurePieces pieces = outfit.Pieces;
-        _meshes.Begin(actor, in view, in projection, outfit.Palette, silhouette);
+        _meshes.Begin(actor, in view, in projection, Vector3.Zero, outfit.Palette, silhouette);
         try
         {
             for (int piece = 0; piece < pieces.Count; piece++)

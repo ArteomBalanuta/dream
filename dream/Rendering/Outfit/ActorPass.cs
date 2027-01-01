@@ -45,7 +45,7 @@ internal sealed class ActorPass : IDisposable
 
     internal Vector3 TintFor(Vector3 tintOffset) => _silhouette ? SilhouetteTint : tintOffset;
 
-    internal void Begin(Shader program, in Matrix4 view, in Matrix4 projection, ReadOnlySpan<Matrix4> palette, bool silhouette)
+    internal void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette)
     {
         Enter(program, depthOnly: false, silhouette);
 

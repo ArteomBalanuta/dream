@@ -47,6 +47,9 @@ internal sealed class FakeActorMeshes : IActorMeshes
 
     public List<bool> Passes { get; } = [];
 
+    // The eye handed to each Begin.
+    public List<Vector3> Eyes { get; } = [];
+
     // Passes begun and not ended.
     public int Open { get; private set; }
 
@@ -64,6 +67,7 @@ internal sealed class FakeActorMeshes : IActorMeshes
         Palettes.Clear();
         DepthPalettes.Clear();
         Passes.Clear();
+        Eyes.Clear();
     }
 
     public AsyncResourceState Request(string path, out IActorMesh? mesh)
@@ -103,13 +107,14 @@ internal sealed class FakeActorMeshes : IActorMeshes
         return standIn;
     }
 
-    public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, ReadOnlySpan<Matrix4> palette, bool silhouette)
+    public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette)
     {
         Open++;
         _silhouette = silhouette;
         if (Recording)
         {
             Passes.Add(silhouette);
+            Eyes.Add(eye);
             Palettes.Add(palette.ToArray());
         }
     }
@@ -163,6 +168,9 @@ internal sealed class FigureStage
         Helm = "worn.head.iron-helm", Gauntlets = "worn.hands.plate-gauntlets", Boots = "worn.feet.soft-boots";
 
     public static readonly ActorKey Actor = new(ActorKind.RemotePlayer, 7);
+
+    // The camera of a Draw that gives none.
+    public static readonly Vector3 Eye = new(4f, 5f, 6f);
 
     public FigureStage(params EquipmentItem[] more)
     {
@@ -220,10 +228,13 @@ internal sealed class FigureStage
         return Draw(in request);
     }
 
-    public bool Draw(in FigureRequest request)
+    public static Matrix4 ViewFrom(Vector3 eye) => Matrix4.LookAt(eye, Vector3.Zero, Vector3.UnitY);
+
+    public bool Draw(in FigureRequest request, Vector3? eye = null)
     {
-        Matrix4 identity = Matrix4.Identity;
-        return Renderer.Draw(null!, in identity, in identity, Vector3.Zero, in request);
+        Vector3 from = eye ?? Eye;
+        Matrix4 view = ViewFrom(from), projection = Matrix4.Identity;
+        return Renderer.Draw(null!, in view, in projection, from, in request);
     }
 
     public IEnumerable<string> Drawn => Meshes.Draws.Select(draw => draw.Mesh);

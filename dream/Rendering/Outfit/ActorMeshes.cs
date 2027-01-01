@@ -24,8 +24,8 @@ internal sealed class ActorMeshes : IActorMeshes
 
     public IActorMesh StandIn(EquipmentItem? item) => _loader.StandIn(item);
 
-    public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, ReadOnlySpan<Matrix4> palette, bool silhouette) =>
-        _pass.Begin(program, in view, in projection, palette, silhouette);
+    public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette) =>
+        _pass.Begin(program, in view, in projection, eye, palette, silhouette);
 
     public void Draw(IActorMesh mesh, in Matrix4 model, BodyRegions hidden, in EquipmentTint tint, Vector3 tintOffset, Vector3 rim, Vector3 rimEye) =>
         ((ActorMesh)mesh).Draw(in model, hidden, in tint, tintOffset, rim, rimEye);
