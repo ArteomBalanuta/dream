@@ -2,6 +2,7 @@ using System.Text.Json;
 using Dream.Multiplayer.Protocol;
 using Dream.Simulation.Content;
 using Dream.Simulation.SkillContracts;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Seen;
 using OpenTK.Mathematics;
 using Xunit;

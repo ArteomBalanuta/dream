@@ -4,6 +4,7 @@ using Dream.Simulation.Enemies;
 using Dream.Simulation.Content;
 using Dream.Simulation.Runtime;
 using Dream.Simulation.SkillContracts;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Prediction;
 using OpenTK.Mathematics;
 using Xunit;

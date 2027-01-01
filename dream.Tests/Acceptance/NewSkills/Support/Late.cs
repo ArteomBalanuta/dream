@@ -3,7 +3,7 @@ using System.Reflection;
 using Dream.Simulation.Content;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Lock;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // Calls the game's code by name when the test runs, so that a changed parameter list turns one test red and does not
 // stop the whole test project from compiling. What a call needs beyond the given arguments comes from the things this

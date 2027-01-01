@@ -1,5 +1,6 @@
 using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Order;
 using OpenTK.Mathematics;
 using Xunit;

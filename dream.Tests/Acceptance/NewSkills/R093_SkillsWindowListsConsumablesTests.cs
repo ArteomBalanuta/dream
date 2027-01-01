@@ -1,6 +1,7 @@
 using Dream.Rendering.Ui;
 using Dream.Simulation.Content;
 using Dream.Simulation.Runtime;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Window;
 using Xunit;
 

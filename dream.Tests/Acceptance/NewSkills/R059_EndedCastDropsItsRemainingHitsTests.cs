@@ -1,6 +1,7 @@
 using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.SkillContracts;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Lock;
 using OpenTK.Mathematics;
 using Xunit;

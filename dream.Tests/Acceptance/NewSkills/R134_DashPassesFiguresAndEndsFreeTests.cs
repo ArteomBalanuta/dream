@@ -1,3 +1,4 @@
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Prediction;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.SkillContracts;

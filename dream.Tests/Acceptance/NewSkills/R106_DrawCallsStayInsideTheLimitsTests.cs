@@ -1,6 +1,7 @@
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Core;
 using Dream.Rendering.Shadows;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Cost;
 using OpenTK.Mathematics;
 using Xunit;

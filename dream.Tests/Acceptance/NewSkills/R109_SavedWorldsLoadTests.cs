@@ -1,3 +1,4 @@
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Saves;
 using Dream.Multiplayer.Protocol;
 using Dream.Tests.Server.Persistence.Migrations;

@@ -1,5 +1,6 @@
 using Dream.Client.CameraControl;
 using Dream.Simulation.Enemies;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Authority;
 using Dream.Tests.Support;
 using Dream.Tests.Utilities;

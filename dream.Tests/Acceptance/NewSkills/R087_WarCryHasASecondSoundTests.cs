@@ -1,5 +1,6 @@
 using Dream.Simulation.Content;
 using Dream.Simulation.SkillContracts;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Files;
 using Xunit;
 

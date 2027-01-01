@@ -2,7 +2,7 @@ using OpenTK.Mathematics;
 using SharpGLTF.Schema2;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Clips;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // The parts of a figure a clip is measured by. Left and right are the figure's own.
 internal enum Part

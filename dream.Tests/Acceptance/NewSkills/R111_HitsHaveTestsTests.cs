@@ -1,4 +1,5 @@
 using Dream.Simulation.Content;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Covered;
 using OpenTK.Mathematics;
 using Xunit;

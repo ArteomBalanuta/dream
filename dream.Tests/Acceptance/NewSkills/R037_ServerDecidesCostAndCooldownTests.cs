@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Authority;
 using Xunit;
 

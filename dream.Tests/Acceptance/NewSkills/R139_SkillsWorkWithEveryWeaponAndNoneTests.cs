@@ -2,6 +2,7 @@ using Dream.Multiplayer.Protocol;
 using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Inventory;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Basics;
 using Xunit;
 

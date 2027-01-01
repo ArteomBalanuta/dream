@@ -3,7 +3,7 @@ using Dream.Rendering.Ui;
 using OpenTK.Mathematics;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Covered;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // What a HUD or menu frame shows, read from its draw list: which sprite lies where, and which words. It copies the frame
 // when it is made. Reading words draws probe letters into the batch, so step or draw again before looking at the batch itself.

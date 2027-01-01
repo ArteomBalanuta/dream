@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Cost;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;

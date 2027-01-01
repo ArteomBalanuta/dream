@@ -23,7 +23,7 @@ using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Window;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // The real game scene without its window: a PlayScene in the hidden context, joined to a server in this process. It is
 // stepped by hand, so nothing waits for a clock, and it makes no sound: what it would play is written to Sounds.
@@ -131,7 +131,7 @@ internal sealed class Stage
             {
                 ResizeWindow(width, height);
                 before?.Invoke(arena);
-                current.SetValue(null, Late.StandIn(typeof(IGameAudio), (method, arguments) => stage?.Hear(method, arguments)));
+                current.SetValue(null, Ear.Listen((method, arguments) => stage?.Hear(method, arguments)));
                 Task<ServerConnection> accept = arena.Server.Service.AcceptOnThreadPoolAsync();
                 const string Name = "skill-stage";
                 RemoteClientSession session = RemoteClientSession.ConnectAsync(
@@ -361,5 +361,31 @@ internal sealed class Stage
     {
         object window = typeof(GLFW).GetMethod(nameof(GLFW.GetCurrentContext))!.Invoke(null, null)!;
         typeof(GLFW).GetMethod(nameof(GLFW.SetWindowSize))!.Invoke(null, [window, width, height]);
+    }
+}
+
+// Stands in for the audio. It says that it is active: the game asks before it plays some sounds, and a silent stand-in
+// would hide them.
+internal class Ear : DispatchProxy
+{
+    private Action<MethodInfo, object?[]> _heard = null!;
+
+    public static IGameAudio Listen(Action<MethodInfo, object?[]> heard)
+    {
+        IGameAudio audio = Create<IGameAudio, Ear>();
+        ((Ear)(object)audio)._heard = heard;
+        return audio;
+    }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? arguments)
+    {
+        _heard(method!, arguments ?? []);
+        if (method!.Name == "get_" + nameof(IGameAudio.IsActive))
+        {
+            return true;
+        }
+
+        Type result = method.ReturnType;
+        return result.IsValueType && result != typeof(void) ? Activator.CreateInstance(result) : null;
     }
 }

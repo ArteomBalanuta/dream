@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Dream.Simulation.Content;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Basics;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // The game with other numbers in its skills.json, for as long as act runs. The shipped content is one object for the whole
 // process, so the test class belongs in RenderThreadAffinityCollection, which runs alone. Start the server inside act.

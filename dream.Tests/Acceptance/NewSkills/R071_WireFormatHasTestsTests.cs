@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.World;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Covered;
 using OpenTK.Mathematics;
 using Xunit;

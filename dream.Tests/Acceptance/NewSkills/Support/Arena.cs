@@ -12,7 +12,7 @@ using Dream.Tests.Server.Persistence.Migrations;
 using OpenTK.Mathematics;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Seen;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // One hit as the server's world tells it: on which tick, whom, and how much.
 internal readonly record struct Hit(ulong Tick, int TargetId, int Amount);
@@ -236,6 +236,14 @@ internal sealed class Fighter
     public Answer Send(IPlayerActionPayload payload, string? skill = null)
     {
         bool ready = skill == null || IsReady(skill);
+
+        // A held attack is used by the server under the command's sequence, so the next action has to be past it,
+        // as the game's own client is.
+        if (Wire.SentCommandSequence > Wire.SentActionSequence)
+        {
+            _arena.Late.Set(Wire, "_actionSequence", Wire.SentCommandSequence);
+        }
+
         Wire.SendActionAsync(payload).GetAwaiter().GetResult();
         ulong sequence = Wire.SentActionSequence;
         ulong start = 0;

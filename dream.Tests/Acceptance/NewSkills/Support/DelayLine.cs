@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Files;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // A wire between one client and the server that holds every byte for a number of steps, in both directions. A step is
 // one call of Advance, so the delay is counted in ticks and not in time: 4 ticks each way are 125 ms there and back.

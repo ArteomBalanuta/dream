@@ -1,7 +1,7 @@
 using OpenTK.Mathematics;
 using Xunit;
 
-namespace Dream.Tests.Acceptance.NewSkills.Support.Window;
+namespace Dream.Tests.Acceptance.NewSkills.Support;
 
 // A picture as numbers, first row at the top.
 internal sealed class Shot(int width, int height, float[] bottomUp)

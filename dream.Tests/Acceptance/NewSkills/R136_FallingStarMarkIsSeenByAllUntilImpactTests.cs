@@ -1,3 +1,4 @@
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Aiming;
 using Dream.Tests.Utilities;
 using Xunit;

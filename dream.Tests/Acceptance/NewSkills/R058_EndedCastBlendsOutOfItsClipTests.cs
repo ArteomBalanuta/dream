@@ -1,4 +1,5 @@
 using Dream.Simulation.Players;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Seen;
 using Xunit;
 

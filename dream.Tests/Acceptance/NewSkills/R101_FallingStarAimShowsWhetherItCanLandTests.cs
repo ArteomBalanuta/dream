@@ -1,4 +1,5 @@
 using Dream.Rendering.SkillContracts;
+using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Aiming;
 using Dream.Tests.Utilities;
 using OpenTK.Mathematics;
