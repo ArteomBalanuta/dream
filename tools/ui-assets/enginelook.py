@@ -696,7 +696,7 @@ def shade(surface, view, light, *, tint=look.NEUTRAL, flash: float = 0.0, rim=(0
     ambient = ground_light + (sky - ground_light) * (n[:, 1:2] * 0.5 + 0.5)
     occluded = 0.45 + 0.55 * o
     falling = ambient * light.ambient_scale * o + direct * occluded
-    body = a * (1.0 - 0.60 * m)
+    body = a * (1.0 - 0.90 * m)
     lit = np.maximum(body * falling, body * light.floor * o)
 
     facing = _dot(n, v)
@@ -707,7 +707,7 @@ def shade(surface, view, light, *, tint=look.NEUTRAL, flash: float = 0.0, rim=(0
     width = 0.12 + 0.90 * r
     reflected = 2.0 * facing * n - v
     up = _ramp(-width, width, reflected[:, 1:2] - 0.15)
-    mirror = ((ground_light * 0.45 * (1.0 - up) + sky * 0.80 * up) * light.ambient_scale * o
+    mirror = ((ground_light * 0.45 * (1.0 - up) + sky * (0.80 + (1.10 - 0.80) * m) * up) * light.ambient_scale * o
               + direct * 0.55 * occluded)
     fresnel = f0 + (np.maximum(1.0 - r, f0) - f0) * edge ** 5.0
     lit = lit + mirror * fresnel / max(light.exposure, 1.0)
@@ -850,13 +850,13 @@ CONTRACT = (
     ("pointLights.glsl", "sum += uPointLightColor[i].rgb * (f * (0.25 + 0.75 * lambert)) * visibility;"),
     ("actorSurface.glsl", 'return min(base * mix(uItemTintPrimary, uItemTintAccent, trim), vec3(0.42));'),
     ("actorSurface.glsl", 'float oD = mix(0.45, 1.0, o);'),
-    ("actorSurface.glsl", 'vec3 body = a * (1.0 - 0.60 * m);'),
-    ("actorSurface.glsl", 'float edge = max(1.0 - max(dot(n, v), 0.0), 0.0);'),
+    ("actorSurface.glsl", 'vec3 body = a * (1.0 - 0.90 * m);'),
+    ("actorSurface.glsl", 'float edge = max(1.0 - max(facing, 0.0), 0.0);'),
     ("actorSurface.glsl", 'float cloth = smoothstep(0.84, 0.94, r) * (1.0 - m);'),
     ("actorSurface.glsl", 'lit += 0.60 * cloth * a * edge * edge * light;'),
     ("actorSurface.glsl", 'float w = 0.12 + 0.90 * r;'),
     ("actorSurface.glsl", 'float up = smoothstep(-w, w, reflect(-v, n).y - 0.15);'),
-    ("actorSurface.glsl", 'vec3 mirror = mix(uAmbientGround.rgb * 0.45, uAmbientSky.rgb * 0.80, up) * uLightingParams.z * o + direct * 0.55 * oD;'),
+    ("actorSurface.glsl", 'vec3 mirror = mix(uAmbientGround.rgb * 0.45, uAmbientSky.rgb * mix(0.80, 1.10, m), up) * uLightingParams.z * o + direct * 0.55 * oD;'),
     ("actorSurface.glsl", 'vec3 fres = f0 + (max(vec3(1.0 - r), f0) - f0) * pow(edge, 5.0);'),
     ("actorSurface.glsl", 'lit += mirror * fres / max(uLightingParams.x, 1.0);'),
     ("actorSurface.glsl", 'vec3 lobes = dreamEquipLobe(n, v, uSunDirection.xyz, shin, f0) * uSunDirection.w * uSunColor.rgb * (mapIsSun ? mapV : 1.0);'),
