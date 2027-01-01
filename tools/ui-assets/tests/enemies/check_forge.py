@@ -5,6 +5,7 @@ Usage: python check_forge.py [--full] [--only PATTERN]
 import argparse
 import ast
 import fnmatch
+import functools
 import io
 import json
 import re
@@ -22,6 +23,7 @@ MODULES = ("__main__", "cli", "_rig", "_form", "_atlas", "_skins", "hound", "wol
 FORBIDDEN = ("dream/animations", "os.environ", "gfx-analysis")
 DRIVE = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 WIDEST = 120
+LONGEST = 10  # seconds; a good call takes a few, so one that is still running never ends
 
 
 def expect(condition, message):
@@ -31,7 +33,11 @@ def expect(condition, message):
 
 def forge(*arguments):
     """The command's code and what it wrote to stderr."""
-    done = subprocess.run([sys.executable, str(FORGE), *map(str, arguments)], capture_output=True, text=True)
+    command = [sys.executable, str(FORGE), *map(str, arguments)]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=LONGEST)
+    except subprocess.TimeoutExpired:
+        return None, f"still running after {LONGEST} s"
     return done.returncode, done.stderr.strip()
 
 
@@ -75,15 +81,22 @@ def case_input_unfit():
         refused(["build", "--only", "hound", "--hound", example], 3, "spine1")
 
 
-def parts_of(path):
-    """A GLB file's table and its binary chunk."""
-    data = path.read_bytes()
+@functools.cache
+def example_bytes():
+    """The example's file, built once for the cases that only start from it."""
+    with tempfile.TemporaryDirectory() as folder:
+        return built_example(folder)[0].read_bytes()
+
+
+def parts_of(data):
+    """A GLB's table and its binary chunk."""
     length = struct.unpack_from("<I", data, 12)[0]
     return json.loads(data[20:20 + length]), data[28 + length:]
 
 
 def write_glb(path, table, binary):
-    text = json.dumps(table).encode()
+    """A GLB of this table, given as an object or as the chunk's own bytes, and this binary chunk."""
+    text = table if isinstance(table, bytes) else json.dumps(table).encode()
     text += b" " * (-len(text) % 4)
     head = struct.pack("<4sIIII", b"glTF", 2, 28 + len(text) + len(binary), len(text), 0x4E4F534A)
     path.write_bytes(head + text + struct.pack("<II", len(binary), 0x004E4942) + binary)
@@ -91,7 +104,7 @@ def write_glb(path, table, binary):
 
 def dressed(folder, enemy, model, movements):
     """The example's table with the enemy's joints and these movements, each a copy of the example's one."""
-    table, binary = parts_of(built_example(folder / "example")[0])
+    table, binary = parts_of(example_bytes())
     path = folder / "bare.glb"
     write_glb(path, table, binary)
     with tempfile.TemporaryDirectory() as out:
@@ -109,13 +122,33 @@ def case_input_damaged():
         folder = Path(temporary)
         (folder / "folder.glb").mkdir()
         refused(["build", "--only", "hound", "--hound", folder / "folder.glb"], 3, "folder.glb")
-        table, binary = parts_of(built_example(folder / "example")[0])
+        table, binary = parts_of(example_bytes())
         table["nodes"][0]["children"].append(len(table["nodes"]))
         write_glb(folder / "child.glb", table, binary)
         refused(["build", "--only", "hound", "--hound", folder / "child.glb"], 3, "child.glb")
         table, binary = dressed(folder, "hound", "hound", ("idle", "walk", "gallop", "attack", "die"))
         write_glb(folder / "cut.glb", table, binary[:4])
         refused(["build", "--only", "hound", "--hound", folder / "cut.glb"], 3, "cut.glb")
+
+
+def case_input_ring():
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        table, binary = parts_of(example_bytes())
+        one, two = len(table["nodes"]), len(table["nodes"]) + 1
+        table["nodes"] += [dict(name="one", children=[two]), dict(name="two", children=[one])]
+        write_glb(folder / "loose.glb", table, binary)           # no root leads into this ring
+        refused(["build", "--only", "hound", "--hound", folder / "loose.glb"], 3, "loose.glb", "ring")
+        table["nodes"][0].setdefault("children", []).append(one)
+        write_glb(folder / "below.glb", table, binary)           # the walk from the root would never leave this one
+        refused(["build", "--only", "hound", "--hound", folder / "below.glb"], 3, "below.glb", "two parents")
+
+
+def case_input_nested():
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "nested.glb"
+        write_glb(path, b"[" * 200_000 + b"]" * 200_000, b"")
+        refused(["build", "--only", "hound", "--hound", path], 3, "nested.glb")
 
 
 def case_movement_missing():
