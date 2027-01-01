@@ -1,9 +1,9 @@
-"""The clip family: one module in the human folder for each clip."""
+"""The clip family: one module in the human folder for each clip, and the table of the fit poses."""
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from contracts.artkit import Output
+    from contracts.artkit import Output, Table
 
 
 def assets() -> list[str]:
@@ -26,3 +26,11 @@ def build(name: str) -> "list[Output]":
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return [Output(f"animations/clips/human/{name}.glb", clip_glb(module.clip(), load_rig()))]
+
+
+def tables() -> "list[Table]":
+    """clips/_fit_poses.json: the range poses of the fit checks."""
+    from contracts.artkit import Table
+    from clips import fitposes
+
+    return [Table("fit_poses", fitposes.table_bytes())]

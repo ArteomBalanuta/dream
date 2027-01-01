@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import math
 import sys
 from pathlib import Path
@@ -214,13 +215,20 @@ def range_poses(rig):
                 yield f"{joint} {axis} {end}", pose
 
 
-def bend_gate(mesh, rig, report: list[str] | None = None) -> list[str]:
+def fit_poses() -> list[tuple[str, dict]]:
+    """The 16 range poses of the fit checks, from the shipped table."""
+    table = json.loads((TOOLS / "clips" / "_fit_poses.json").read_text("utf-8"))
+    return [(one["name"], one["turns"]) for one in table["poses"]]
+
+
+def bend_gate(mesh, rig, report: list[str] | None = None, poses=None) -> list[str]:
+    """Stretch over `poses`, else over each end of each turn of jointRange."""
     edges, _ = edges_of(mesh.faces)
     rest = np.linalg.norm(mesh.positions[edges[:, 0]] - mesh.positions[edges[:, 1]], axis=1)
     edges, rest = edges[rest > .006], rest[rest > .006]
     worst = {"99.9th percentile": (0.0, ""), "longest": (0.0, "")}
     problems = []
-    for name, turns in range_poses(rig):
+    for name, turns in range_poses(rig) if poses is None else poses:
         posed, normals = kit.skin(rig, mesh, kit.pose(rig, turns))
         if not (np.isfinite(posed).all() and np.isfinite(normals).all()):
             problems.append(f"bend: {name} gives a number that is not finite")
@@ -301,6 +309,15 @@ def main() -> int:
         problems += skin_gate(mesh, rig) + size_gate(mesh, rig) + closed_gate(mesh, rig) + region_gate(mesh, rig)
         problems += form_gate(mesh, rig, report) + unwrap_gate(mesh, rig, asset.textures["base"].shape[0])
         problems += bend_gate(mesh, rig, report) + budget_gate(mesh, len(data))
+        try:
+            poses = fit_poses()
+        except FileNotFoundError:
+            poses = []
+        if len(poses) != 16:
+            problems.append(f"fit poses: {len(poses)} in clips/_fit_poses.json, not 16")
+        else:
+            report.append("over the 16 range poses:")
+            problems += bend_gate(mesh, rig, report, poses)
         report.append(f"body: {len(mesh.faces)} triangles, {len(mesh.positions)} vertices, {len(data)} bytes")
         for gate, what, sibling in broken(mesh, rig):
             if not gate(sibling, rig):
