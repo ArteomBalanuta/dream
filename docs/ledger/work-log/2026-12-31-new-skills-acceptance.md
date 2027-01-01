@@ -171,6 +171,8 @@ with S10 once it is there.
   - R058 tries no disconnect: a player who disconnects is gone from the scene at once, so no figure is left to observe.
   - R105 lets up to 7 frames of a cast, or of a time of aiming, allocate more than a frame without one, so a rare
     periodic allocation passes. It also takes a refused measurement again, so one that refuses only now and then passes.
+  - R105 is to be judged in a run of its own: beside other runs the scene may not hold still, and the test then says so.
+  - On a slow machine R105 stops retrying after a time limit, so a late skill may get fewer tries than an early one.
 - No test of a red requirement has been green against a real skill. A bar may prove too tight or too loose when the
   slices land.
 - The gate ends a run in which no test finishes for 75 s. The shared scenes of R005, R011, R086 and the cost tests get

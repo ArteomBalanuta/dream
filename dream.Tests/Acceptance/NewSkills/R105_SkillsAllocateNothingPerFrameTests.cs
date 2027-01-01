@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Dream.Simulation.Content;
+using Dream.Simulation.SkillContracts;
 using Dream.Tests.Acceptance.NewSkills.Support;
 using Dream.Tests.Acceptance.NewSkills.Support.Cost;
 using Dream.Tests.Support;
@@ -73,6 +75,8 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
 
                 Cast(stage, skill);
             }
+
+            stage.Step(Skills.All.Max(Strengthening));
 
             foreach (string skill in Skills.All)
             {
@@ -179,11 +183,15 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         {
             long[] before = idle;
             long[] frames = busy();
-            Reset(stage, skill, SettleFrames);
+            // A strengthening outlasts its cast, and what it allocates must not count as the frame without a cast.
+            Reset(stage, skill, SettleFrames + Strengthening(skill));
             idle = Frames(stage, IdleFrames);
             return (before, frames, idle);
         });
     }
+
+    private static int Strengthening(string skill) =>
+        ContentCatalog.Shipped.TryGetSkill(skill, out SkillDefinition row) ? row.StrengthenTicks : 0;
 
     private static void Reset(Stage stage, string skill, int settle)
     {
