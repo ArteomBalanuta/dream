@@ -68,8 +68,10 @@ public sealed class EnemyRenderer
         // Releases the corpses that finished last frame and steps the rest, before any of this
         // frame's live enemies are looked at.
         _dying.Advance(deltaTime, _visualStates);
-        foreach (EnemyActor actor in actors)
+        // Indexed, not foreach: the list is an interface here, and its enumerator would box.
+        for (int i = 0; i < actors.Count; i++)
         {
+            EnemyActor actor = actors[i];
             if (!actor.IsActive)
             {
                 continue;
