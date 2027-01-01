@@ -245,6 +245,9 @@ def before_made(tmp: Path) -> None:
                 # one ground line: the pixel of the model's (0,0,0) is in one row for every frame
                 lines = [f["origin"][1] for f in frames]
                 check(max(lines) - min(lines) <= 1, f"{key}: ground lines {min(lines)} to {max(lines)}")
+                # counted from the top left of the whole file, as compare reads it: the feet are inside their own frame
+                check(all(0 <= f["origin"][0] - f["x"] <= f["width"] for f in frames),
+                      f"{key}: origins {[f['origin'][0] for f in frames[:3]]} outside their frames")
             else:
                 check(ground == [[0, 0, 0]], f"{key}: ground {ground}")
                 x, y = frames[0]["origin"]
