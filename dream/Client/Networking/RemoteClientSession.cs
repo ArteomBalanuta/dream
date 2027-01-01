@@ -588,8 +588,8 @@ public sealed class RemoteClientSession : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            IsConnected = false;
             TrySetDisconnectReason($"Connection lost: {ex.GetType().Name}: {ex.Message}");
+            IsConnected = false;
             NetworkDiagnosticsLog.Write(
                 "client.send.error",
                 $"endpoint={Options.EndpointLabel} session={Options.SessionId} error={ex.GetType().Name}: {ex.Message}");
@@ -606,6 +606,14 @@ public sealed class RemoteClientSession : IAsyncDisposable
         int bytesRead = await _connection.ReceiveAsync(_receiveChunk, cancellationToken);
         if (bytesRead <= 0)
         {
+            // The server closed the socket: an idle, send-stall or backlog close, a kick or a
+            // server shutdown. None of these is announced by a message. Recorded before
+            // IsConnected turns false, which is when owners read it.
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                TrySetDisconnectReason("Connection lost: the server closed the connection.");
+            }
+
             IsConnected = false;
             return false;
         }
@@ -1028,13 +1036,6 @@ public sealed class RemoteClientSession : IAsyncDisposable
         {
             while (await ProcessInboundOnceAsync(cancellationToken))
             {
-            }
-
-            // The server closed the socket: an idle, send-stall or backlog close, a kick or a
-            // server shutdown. None of these is announced by a message.
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                TrySetDisconnectReason("Connection lost: the server closed the connection.");
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
