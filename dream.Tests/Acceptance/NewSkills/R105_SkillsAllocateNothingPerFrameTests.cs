@@ -24,8 +24,10 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
     // How often a measurement is taken before it is believed.
     private const int Tries = 3;
 
-    // No measurement is taken again once the test has run this long, so that it ends in time when every skill is at fault.
-    private static readonly TimeSpan RetryWithin = TimeSpan.FromSeconds(35);
+    // How long into the test a measurement is still taken again, so that it ends in time when every skill is at fault.
+    // One that a scene on the move spoilt says nothing, so it is taken again for longer than one that refused.
+    private static readonly TimeSpan RetryRefusedWithin = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan RetryUnsteadyWithin = TimeSpan.FromSeconds(50);
 
     // Frames after which the cooldown and the pictures of the last cast are gone from the screen.
     private const int SettleFrames = 100;
@@ -119,16 +121,19 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         Usual(before) == Usual(after) && Allocates(before, before) == null && Allocates(before, after) == null;
 
     // The first measurement during which the scene held still and that is not refused clears the cast. Null when one does;
-    // otherwise what the last valid one found, or that there was none. again: whether there is time for another.
-    private static string? Judge(string what, Func<bool> again, Func<(long[] Before, long[] Busy, long[] After)> measure)
+    // otherwise what the last valid one found, or that there was none. again: whether there is time for another, after one during which the
+    // scene held still or not.
+    private static string? Judge(string what, Func<bool, bool> again, Func<(long[] Before, long[] Busy, long[] After)> measure)
     {
         string? refused = null;
         int taken = 0;
-        while (taken == 0 || (taken < Tries && again()))
+        bool held = false;
+        while (taken == 0 || (taken < Tries && again(held)))
         {
             taken++;
             (long[] before, long[] busy, long[] after) = measure();
-            if (!HeldStill(before, after))
+            held = HeldStill(before, after);
+            if (!held)
             {
                 continue;
             }
@@ -157,10 +162,10 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         Assert.True(Of(allocating, clean, clean) == null, $"{Id}: the measure did not clear a cast that one measurement clears");
         Assert.True(Of(allocating, unsteady, allocating) != null, $"{Id}: the measure cleared a cast that every valid measurement refuses");
         Assert.True(Of(unsteady, unsteady, unsteady) != null, $"{Id}: the measure passed a cast without a valid measurement");
-        Assert.True(Judge("a made-up cast", () => false, () => unsteady) != null, $"{Id}: the measure passed a cast it had no time to take again");
+        Assert.True(Judge("a made-up cast", _ => false, () => unsteady) != null, $"{Id}: the measure passed a cast it had no time to take again");
 
         static string? Of(params (long[], long[], long[])[] measurements) =>
-            Judge("a made-up cast", () => true, new Queue<(long[], long[], long[])>(measurements).Dequeue);
+            Judge("a made-up cast", _ => true, new Queue<(long[], long[], long[])>(measurements).Dequeue);
     }
 
     // The frames of one stretch of casting, each try between frames without a cast. The idle frames after one try are those
@@ -169,7 +174,7 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
     {
         Reset(stage, skill, SettleFrames);
         long[] idle = Frames(stage, IdleFrames);
-        return Judge(what, () => clock.Elapsed < RetryWithin, () =>
+        return Judge(what, held => clock.Elapsed < (held ? RetryRefusedWithin : RetryUnsteadyWithin), () =>
         {
             long[] before = idle;
             long[] frames = busy();
