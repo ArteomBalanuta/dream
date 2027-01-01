@@ -39,6 +39,9 @@ public static class MultishotLook
 
     private const int ReleaseDust = 4, WallSparks = 4;
 
+    // The sparks at targets are numbered after those at walls, and jittered apart from the cues.
+    private const int TargetSparks = 4, Targets = 6, FirstTargetSpark = 24, TargetCue = 16;
+
     // Clearly under the length at which a line is cut in two.
     private const float OnePiece = GroundFigures.MaxPiece - 0.2f;
 
@@ -188,6 +191,18 @@ public static class MultishotLook
     // An arrow has hit its target; target counts the targets of the cast, 0 to 5.
     internal static void Struck(in LookFrame frame, Vector3 place, int target, ISkillFxStage stage)
     {
+        if ((uint)target >= Targets)
+        {
+            return;
+        }
+
+        FxRandom random = frame.Random(TargetCue + target);
+        for (int i = 0; i < TargetSparks; i++)
+        {
+            LeapSlamLook.Spark(
+                in frame, stage, ref random, FirstTargetSpark + (target * TargetSparks) + i,
+                place - new Vector3(0f, 0.15f, 0f), SkillColours.Steel * 0.95f, -frame.Cast.Direction, 0.6f, 0.4f);
+        }
     }
 
     private static int Directions(in LookFrame frame, Span<Vector3> into) =>

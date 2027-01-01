@@ -30,6 +30,8 @@ public sealed class SkillFxDirector
     private const int FullOthers = 8;
     private const int HalfOthers = 8;
     private const int MaxStruck = 6;
+    private const int MaxAuras = 25;
+    private const float AuraFadeSeconds = 0.2f;
     private const float Nonsense = 1e6f;             // no place, age or mark of the game is this large
 
     // The groups of WriteHeld, after the aiming mark, in the order in which they are written.
@@ -113,8 +115,14 @@ public sealed class SkillFxDirector
     private readonly (int Slot, int Group, float Distance)[] _order = new (int, int, float)[MaxCasts];
     private readonly CastView[] _views = new CastView[MaxCasts];
     private readonly Slot[] _viewSlots = new Slot[MaxCasts];
-    private readonly (Strengthening Held, Vector3 Feet)[] _auras = new (Strengthening, Vector3)[RunningCast.MaxCasts];
+    private readonly (Strengthening Held, Vector3 Feet, float Strength, float Distance)[] _auras =
+        new (Strengthening, Vector3, float, float)[MaxAuras];
     private int _auraCount;
+
+    // How much of each listed actor's aura is shown, kept from frame to frame: this frame's and the last one's.
+    private (int Actor, float Shown)[] _shown = new (int, float)[RunningCast.MaxCasts];
+    private (int Actor, float Shown)[] _shownBefore = new (int, float)[RunningCast.MaxCasts];
+    private int _shownCount;
     private SkillFxFrame _frame;
 
     public SkillFxDirector(ISkillFxStage stage, ISkillFxWorld world)
@@ -136,7 +144,7 @@ public sealed class SkillFxDirector
         _looks = looks;
         _content = content;
         _faults = faults;
-        _hits = new SkillHitSounds(stage, world);
+        _hits = new SkillHitSounds(stage, world, content);
         for (int i = 0; i < _slots.Length; i++)
         {
             _slots[i] = new Slot(world, _probes);
@@ -198,7 +206,7 @@ public sealed class SkillFxDirector
         _held.Strength = 1f;
         for (int i = 0; i < _auraCount; i++)
         {
-            AuraLook.Write(in _auras[i].Held, ShownStrength(), _auras[i].Feet, in _frame, _held);
+            AuraLook.Write(in _auras[i].Held, _auras[i].Strength, _auras[i].Feet, in _frame, _held);
         }
 
         for (int i = others; i < count; i++)
@@ -223,7 +231,14 @@ public sealed class SkillFxDirector
         {
             if (slot.Used && !slot.Silent && slot.Cues)
             {
-                _views[count] = slot.View;
+                // At the age the slot has reached; the fan of Multishot opens where it was released.
+                CastView view = slot.View with { AgeSeconds = slot.Running, EndedAtSeconds = slot.EndedAt };
+                if (slot.Look == SkillLook.Multishot && slot.ReleaseEye is { } released)
+                {
+                    view = view with { Feet = released - new Vector3(0f, EyeAboveFeet, 0f) };
+                }
+
+                _views[count] = view;
                 _viewSlots[count] = slot;
                 count++;
             }
@@ -260,6 +275,8 @@ public sealed class SkillFxDirector
 
         Array.Clear(_failed);
         _auraCount = 0;
+        _shownCount = 0;
+        _hits.Clear();
     }
 
     // Brings each slot up to date with its cast, or runs it on its own clock once the list has dropped that.
@@ -706,30 +723,86 @@ public sealed class SkillFxDirector
         }
     }
 
-    // The auras of the listed strengthenings, which belong to no slot.
+    // The auras of the listed strengthenings, which belong to no slot: how much of each is shown, and which of
+    // them are drawn, the own one first and then the nearest.
     private void HoldAuras(IRunningCasts casts)
     {
+        (_shown, _shownBefore) = (_shownBefore, _shown);
+        int before = _shownCount;
+        _shownCount = 0;
         _auraCount = 0;
-        int count = Math.Min(casts.StrengtheningCount, _auras.Length);
+        int count = Math.Min(casts.StrengtheningCount, _shown.Length);
         for (int i = 0; i < count; i++)
         {
             ref readonly Strengthening held = ref casts.StrengtheningAt(i);
-            if (!_world.TryBody(held.ActorId, out Vector3 body) || !IsSane(body))
+            if (!(MathF.Abs(held.AgeSeconds) <= Nonsense) || !float.IsFinite(held.RemainingSeconds) ||
+                !float.IsFinite(held.EndedForSeconds))
             {
                 continue;
             }
 
-            Vector3 feet = body - new Vector3(0f, FeetBelowBody, 0f);
-            _auras[_auraCount++] = (held, feet);
-            if (AuraLook.TryLight(in held, ShownStrength(), feet, in _frame, out LookLight light))
+            float shown = ShownStrength(in held, before);
+            _shown[_shownCount++] = (held.ActorId, shown);
+            if (!(shown > 0f) || !_world.TryBody(held.ActorId, out Vector3 body) || !IsSane(body))
             {
-                Offer(in light, held.IsLocal);
+                continue;
+            }
+
+            float distance = (body - _frame.ViewCentre).Length;
+            if (distance <= SeenWithin)
+            {
+                Keep(in held, body - new Vector3(0f, FeetBelowBody, 0f), shown, held.IsLocal ? -1f : distance);
+            }
+        }
+
+        for (int i = 0; i < _auraCount; i++)
+        {
+            ref readonly var aura = ref _auras[i];
+            if (AuraLook.TryLight(in aura.Held, aura.Strength, aura.Feet, in _frame, out LookLight light))
+            {
+                Offer(in light, aura.Held.IsLocal);
             }
         }
     }
 
-    // How much of an aura is shown. None until there is an aura to show.
-    private static float ShownStrength() => 0f;
+    // It moves towards what the strengthening asks for, in 0.2 s from nothing to all. TotalSeconds says nothing
+    // here: a death shortens it to the age, and a renewal lets the age run past it.
+    private float ShownStrength(in Strengthening held, int before)
+    {
+        float aim = held.EndedForSeconds > 0f ? 0f : Math.Clamp(held.RemainingSeconds, 0f, 1f);
+        for (int i = 0; i < before; i++)
+        {
+            if (_shownBefore[i].Actor == held.ActorId)
+            {
+                float step = _frame.DeltaSeconds / AuraFadeSeconds;
+                float last = _shownBefore[i].Shown;
+                return last + Math.Clamp(aim - last, -step, step);
+            }
+        }
+
+        // First seen: in the middle of its time it is there at once.
+        return Math.Clamp(held.AgeSeconds / AuraFadeSeconds, 0f, aim);
+    }
+
+    private void Keep(in Strengthening held, Vector3 feet, float strength, float distance)
+    {
+        int at = _auraCount;
+        while (at > 0 && distance < _auras[at - 1].Distance)
+        {
+            if (at < MaxAuras)
+            {
+                _auras[at] = _auras[at - 1];
+            }
+
+            at--;
+        }
+
+        if (at < MaxAuras)
+        {
+            _auras[at] = (held, feet, strength, distance);
+            _auraCount = Math.Min(_auraCount + 1, MaxAuras);
+        }
+    }
 
     // The slots that have something held to show, in the order in which they are written.
     private int Order()
