@@ -326,14 +326,17 @@ public sealed class ServerConnection : IAsyncDisposable
                 DamageEvents = Array.Empty<DamageEventDelta>(),
                 // Presentation only, and seconds stale by the time a resync lands.
                 CastEvents = null,
+                CastEnds = null,
+                Strengthenings = null,
                 WorldChecksum = null,
                 WorldChecksumSequence = 0
             }
         };
     }
 
-    // True when the snapshot carries deltas that a WithoutDeltas copy would drop. Cast events are
-    // deliberately not counted: WithoutDeltas clears them, but a dropped cast owes no resync.
+    // True when the snapshot carries deltas that a WithoutDeltas copy would drop. Cast events, cast
+    // ends and strengthenings are deliberately not counted: WithoutDeltas clears them, but losing
+    // them owes no resync.
     internal static bool HasDeltas(in ServerSnapshotEnvelope snapshot)
     {
         return (snapshot.WorldMutations?.Count ?? 0) > 0 ||

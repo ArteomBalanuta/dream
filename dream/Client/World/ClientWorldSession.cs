@@ -12,6 +12,7 @@ using Dream.Simulation.Enemies;
 using Dream.Simulation.Physics;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using Dream.Simulation.World.Geometry;
 using Dream.Simulation.World.MapSources;
@@ -33,6 +34,7 @@ public sealed class ClientWorldSession : IClientWorldState, IDisposable
     private int _serverExperienceToNextLevel;
     private readonly PhysicsSyncSystem _physicsSync = new();
     private double _lastPhysicsStepMilliseconds;
+    private ulong _lastPredictedSequence;
     // Reused first-person camera for CapturePresentationState. It never leaves this type:
     // ThirdPersonCameraRig.Resolve copies it into the camera the presentation state carries.
     private readonly Camera _firstPersonCameraScratch = new(Vector3.Zero);
@@ -157,6 +159,17 @@ public sealed class ClientWorldSession : IClientWorldState, IDisposable
         public Vector3 GetCombatAnchorWorldPosition() => Position + new Vector3(0f, AnchorHeight, 0f);
     }
 
+    // The client begins a cast's motion through its session, which also knows what else belongs to a predicted cast.
+    public SkillMotionRefusal BeginSkillMotion(in SkillMotionStart start) => Player.SkillMotion.Begin(start);
+
+    // The server refused the cast that started with this command. Its prediction is taken back with the next
+    // snapshot, also when the motion is over by now.
+    public void EndSkillMotion(ulong startSequence) => Player.BodyMotion.Refuse(startSequence);
+
+    // The newest predicted command that asked for a mode. Snapshots do not touch it: one may have been made before
+    // the server saw the command.
+    public (ulong Sequence, PlayerInteractionMode Mode)? LastModeRequest { get; private set; }
+
     // One local prediction tick: the local player moves through physics and fracture pieces
     // settle locally. Placed cubes are kinematic replicated bodies and only move through
     // server deltas, so syncing dynamic bodies here touches rubble only.
@@ -171,14 +184,28 @@ public sealed class ClientWorldSession : IClientWorldState, IDisposable
     {
         CurrentServerTick = tick;
         Vector3 bodyBeforeTick = Player.GetWorldPosition();
+        // Nothing swings during a cast, and the first swing after it does not wait a whole interval.
         bool playPrimaryUse = Player.ConsumePrimaryUsePressed(
-            new PlayerInteractionCommand(primaryUseHeld, false, false),
+            new PlayerInteractionCommand(primaryUseHeld && !Player.BodyMotion.IsActive, false, false),
             Player.Combatant.DerivedStats.AttackIntervalSeconds,
             deltaTime);
         Player.Combatant.AdvanceCombat(deltaTime);
-        if (commandFrame.RequestedMode.Mode.HasValue)
+        // Numbers that do not go on are those of a new connection.
+        if (commandFrame.Sequence <= _lastPredictedSequence)
         {
-            InteractionMode = commandFrame.RequestedMode.Mode.Value;
+            LastModeRequest = null;
+        }
+
+        _lastPredictedSequence = commandFrame.Sequence;
+        if (commandFrame.RequestedMode.Mode is { } requestedMode)
+        {
+            InteractionMode = requestedMode;
+            LastModeRequest = (commandFrame.Sequence, requestedMode);
+            // Before Player.Update, on the tick on which the server ends it.
+            if (requestedMode != PlayerInteractionMode.Combat)
+            {
+                Player.SkillMotion.End(SkillMotionEnd.CombatLeft);
+            }
         }
 
         if (commandFrame.LookIntent.Facing.HasValue)

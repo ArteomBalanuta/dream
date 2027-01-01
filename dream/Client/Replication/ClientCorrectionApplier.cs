@@ -2,6 +2,7 @@ using Dream.Multiplayer.Protocol;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 
 namespace Dream.Client.Replication;
@@ -85,6 +86,22 @@ public static class ClientCorrectionApplier
             ulong? acknowledged = snapshot.LastAcceptedCommandSequences.TryGetValue(localSessionId, out ulong sequence)
                 ? sequence
                 : null;
+            reconciler.ObserveSkillMotion(runtime.Player.SkillMotion);
+            // Before the comparison, which then agrees with a server that never started the cast.
+            if (runtime.Player.BodyMotion.TakeRefusal(out ulong refused))
+            {
+                ClientReconciliationResult takenBack = reconciler.TakeBackMotion(refused);
+                if (takenBack.Kind == ClientReconciliationKind.Snap)
+                {
+                    CorrectKeepingWalk(runtime.Player, takenBack.SnapPosition);
+                }
+            }
+
+            if (actor.Value.CurrentHealth <= 0)
+            {
+                runtime.Player.SkillMotion.End(SkillMotionEnd.Died);
+            }
+
             // The client map lets a snap discard a replayed path that runs into a solid cell; the
             // starved ticks pair the position with the prediction it stands for (W9-2).
             long discardedBefore = reconciler.DiscardedReplays;
@@ -106,18 +123,28 @@ public static class ClientCorrectionApplier
                 // was in does not survive it. A snap whose replay was discarded (a teleport, or a
                 // path that ran into a solid cell: see ClientPredictionReconciler) lands on the
                 // server position alone, with no unacknowledged travel on it, and keeps nothing.
-                BulletSharp.Math.Vector3 preSnapVelocity = runtime.Player.PhysicsBody.LinearVelocity;
                 bool replayDiscarded = reconciler.DiscardedReplays != discardedBefore;
-                runtime.Player.SetWorldPosition(result.SnapPosition);
-                if (!replayDiscarded)
+                // A motion under way goes on from a replayed snap. A discarded replay ends it (Cleared).
+                if (replayDiscarded)
                 {
-                    runtime.Player.PhysicsBody.LinearVelocity =
-                        new BulletSharp.Math.Vector3(preSnapVelocity.X, 0f, preSnapVelocity.Z);
+                    runtime.Player.SetWorldPosition(result.SnapPosition);
+                }
+                else
+                {
+                    CorrectKeepingWalk(runtime.Player, result.SnapPosition);
                 }
             }
         }
 
         runtime.Player.SetHealth(actor.Value.CurrentHealth, actor.Value.MaxHealth);
+    }
+
+    // A snap along the client's own path keeps the horizontal velocity that belongs to it.
+    private static void CorrectKeepingWalk(Player player, OpenTK.Mathematics.Vector3 position)
+    {
+        BulletSharp.Math.Vector3 velocity = player.PhysicsBody.LinearVelocity;
+        player.CorrectWorldPosition(position);
+        player.PhysicsBody.LinearVelocity = new BulletSharp.Math.Vector3(velocity.X, 0f, velocity.Z);
     }
 
     // M8: the owner's level, experience and base stats, which actor snapshots no longer carry.
