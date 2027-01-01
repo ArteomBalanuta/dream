@@ -60,7 +60,7 @@ internal enum HudCaptureVerb : byte
     CamFree,
     CamFollow,
     CamReset,
-    // wear:<id>|off shows one item on the local player, on screen only; HudCaptureWearStep reads the text.
+    // wear:<entries>|off shows gear on the local player, on screen only; HudCaptureWearStep reads the text.
     Wear,
     // act:<action>[:<ms>]|off holds a moment on the local player; HudCaptureActStep reads the text.
     Act,
