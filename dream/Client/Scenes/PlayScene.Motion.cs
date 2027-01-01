@@ -100,8 +100,8 @@ public partial class PlayScene
         remote.SessionId,
         remote.Pose.Position,
         remote.Pose.Facing,
-        remote.TravelDirection * remote.HorizontalSpeed,
-        MoveIntent: remote.IsMoving,
+        remote.DrawnMotion.Velocity,
+        MoveIntent: remote.DrawnMotion.StillMovingAtNewest,
         Grounded: grounded,
         IsAlive: remote.IsAlive,
         Discontinuity: false,
@@ -131,7 +131,7 @@ public partial class PlayScene
         for (int i = 0; i < remotePlayers.Count; i++)
         {
             RemotePlayerPresentationState remote = remotePlayers[i];
-            _motionInputs[i + 1] = RemoteInputs(in remote, !remote.Airborne);
+            _motionInputs[i + 1] = RemoteInputs(in remote, IsGrounded(remote.Pose.Position));
         }
 
         return _motionInputs.AsSpan(0, count);
@@ -181,15 +181,13 @@ public partial class PlayScene
             _localSkillSerial++;
         }
 
-        Vector3 feet = FxShadowRules.PlayerFeet(position);
-        bool grounded = FxGroundProbe.TryFindGroundY(_runtime.Map, feet, out float groundY) && feet.Y - groundY < GroundedHeight;
         return new LocalMotionFacts(
             _remoteClient.SessionId,
             position,
             _runtime.LocalRenderPose.Facing,
             player.PhysicsBody.LinearVelocity.ToOpenTK(),
             _localPlayerWasMoving,
-            grounded,
+            IsGrounded(position),
             alive,
             discontinuity,
             _localAttackSerial,
@@ -200,6 +198,13 @@ public partial class PlayScene
             _localSkillSerial,
             _localCast,
             (float)(_clientPresentationTimeSeconds - _localCast.ArrivedSeconds));
+    }
+
+    // Whether the feet of a player drawn here stand on the ground.
+    private bool IsGrounded(Vector3 position)
+    {
+        Vector3 feet = FxShadowRules.PlayerFeet(position);
+        return FxGroundProbe.TryFindGroundY(_runtime.Map, feet, out float groundY) && feet.Y - groundY < GroundedHeight;
     }
 
     private static bool WearsCloth(in PlayerEquipmentVisuals shown) =>

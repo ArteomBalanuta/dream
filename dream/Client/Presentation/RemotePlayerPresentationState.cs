@@ -34,5 +34,5 @@ public readonly record struct RemotePlayerPresentationState(
     // its cast does not replay it.
     float SkillSwingAgeSeconds = float.PositiveInfinity,
     // How the body moves at the tick Pose is drawn at; standing below two samples. IsMoving, Airborne, HorizontalSpeed
-    // and TravelDirection are those of the newest snapshot, which is ahead of it: only the old figure reads them.
+    // and TravelDirection are those of the newest snapshot, which is ahead of it, and actor motion does not read them.
     TickMotion DrawnMotion = default);

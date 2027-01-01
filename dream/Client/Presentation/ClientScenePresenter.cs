@@ -331,6 +331,7 @@ public sealed class ClientScenePresenter : IEnemyRenderPoseSource, IPlayerActorS
                 continue;
             }
 
+            entry.Buffer.TryReadMotion(renderTick, out TickMotion drawnMotion);
             _remotePlayerStates.Add(new RemotePlayerPresentationState(
                 actorId,
                 entry.SessionId,
@@ -354,7 +355,8 @@ public sealed class ClientScenePresenter : IEnemyRenderPoseSource, IPlayerActorS
                 entry.SkillSwingSerial,
                 entry.SkillSwingTimestamp == 0L
                     ? float.PositiveInfinity
-                    : (float)Stopwatch.GetElapsedTime(entry.SkillSwingTimestamp).TotalSeconds));
+                    : (float)Stopwatch.GetElapsedTime(entry.SkillSwingTimestamp).TotalSeconds,
+                drawnMotion));
         }
 
         return _remotePlayerStates;
