@@ -315,5 +315,52 @@ class RealBaselineTests(unittest.TestCase):
         self.assertGreaterEqual(int(script[-2].split(":")[1]), 90, script)
 
 
+class GearSceneTests(unittest.TestCase):
+    """The four scenes of the geared figure. They have no baseline until somebody records one in the running game."""
+
+    HEAD = "play,keys:g:3,wear:set.plate+held.weapon.sword+held.shield.kite,"
+    REST = "act:stand:2000,tod:{hour},wait:120,snap,cam:zoom:10,wait:30,snap"
+    MOTION = "act:run:1500,tod:{hour},wait:120,snap,cam:zoom:10,wait:30,snap,act:runattack:250,wait:5,snap"
+    # name -> the script after HEAD, the hour its tod: step pins, its timeOfDay
+    SCENES = {
+        "gear-rest-day": (REST, 12, "noon"),
+        "gear-rest-night": (REST, 22, "night"),
+        "gear-motion-day": (MOTION, 12, "noon"),
+        "gear-motion-night": (MOTION, 22, "night"),
+    }
+
+    def scene(self, name):
+        path = golden.SCENES / f"{name}.json"
+        self.assertTrue(path.is_file(), f"there is no scene {path.name}")
+        return golden.json.loads(path.read_text(encoding="utf-8"))
+
+    def test_each_scene_has_its_script_and_the_time_of_day_of_its_tod_step(self):
+        for name, (tail, hour, time_of_day) in self.SCENES.items():
+            with self.subTest(name):
+                scene = self.scene(name)
+                self.assertEqual(scene["script"], self.HEAD + tail.format(hour=hour))
+                self.assertEqual(scene["timeOfDay"], time_of_day)
+
+    def test_each_scene_runs_like_spawn_night_with_the_new_figure(self):
+        night = self.scene("spawn-night")
+        for name in self.SCENES:
+            with self.subTest(name):
+                scene = self.scene(name)
+                self.assertEqual(scene["env"], night["env"] + ["DREAM_NEW_FIGURE=1"])
+                for field in ("seed", "pixelThreshold", "maxFraction", "ignore"):
+                    self.assertEqual(scene[field], night[field], field)
+
+    def test_a_gear_scene_without_a_baseline_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            save(root / "actual" / "s1.png", golden.synthetic_frame())
+            for name in self.SCENES:
+                with self.subTest(name):
+                    self.scene(name)
+                    results = golden.compare(root / "actual", golden.load_scene(name), root / "none", root / "out")
+                    self.assertFalse(results[0][0], results)
+                    self.assertIn("no baseline", results[0][1])
+
+
 if __name__ == "__main__":
     unittest.main()

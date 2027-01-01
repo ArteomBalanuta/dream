@@ -24,6 +24,60 @@ All paths are repo-relative. All generators live in `tools/ui-assets/`, all gate
 | Particles | `gen_particles.py` | `dream/ui/particles/particles.png`, `particles.json` (fixed 8x4 grid of 64 px cells, max 32 KB) | `check_particles.py` | `Dream.Rendering.Effects` (`FxInstance.RelativePath`) | yes |
 | Iso sprites (legacy, sprite renderer) | `gen_iso.py` over `gen_iso_props/nature/relics.py` (`isoforge`) | `tools/ui-assets/iso/` only | `check_iso.py` | none in the perspective world; `gen_props` reuses their meshes | no |
 
+## Worn and held items, sets and clips (ArtKit)
+
+One module is one asset; a new file changes no list. `build_all.py` finds it by its place, writes only what belongs
+to it and needs `--only` with its name to build nothing else.
+
+| Family | Module | Writes | Checks |
+|---|---|---|---|
+| equipment | `tools/ui-assets/equipment/<visual id>.py` | `dream/animations/equipment/<visual id>.glb`, `.drop.glb`, `.json` | `tools/ui-assets/tests/equipment/` |
+| clips | `tools/ui-assets/clips/human/<clip>.py` | `dream/animations/clips/human/<clip>.glb` | `tools/ui-assets/tests/clips/` |
+
+### Adding an item
+
+1. The item is a row in `dream/config/content/items.json` whose `visualId` begins with its slot's prefix
+   (`held.weapon.`, `held.shield.`, `held.tool.`, `held.gear.` or `worn.<slot>.`); a model for an id that already
+   has a row needs no edit there. A new row also needs its icon (see "Item icon" below).
+2. Copy a module in `tools/ui-assets/equipment/` (`held.weapon.sword.py` for a held item,
+   `worn.body.plate-cuirass.py` for a worn one) and keep the visual id as its name. It holds `FACTS` (slot, set,
+   tier, hidden regions, grip, icon view, colours, texture size), `charts(density)` and `lay(mesh)`, and may
+   have `paint(painter)`.
+3. Build it: `python tools/ui-assets/build_all.py --only "<visual id>"`. That writes the model, the drop and the
+   manifest. No C# changes: the item appears with its files.
+4. Check it: `tools/dev/pygates.ps1 -Group art`.
+5. Look at it: `python tools/ui-assets/pictures item <visual id>`, then in the game with the capture step
+   `wear:<visual id>`.
+
+### Adding a set
+
+A set is its items: the same `set` name in each module's `FACTS`. The names are those of
+`tools/ui-assets/contracts/item_manifest.json` (`leather`, `iron`, `plate`, `sorcerer`).
+
+1. Put the shapes and paint the pieces share in a helper `_<set>.py` in `tools/ui-assets/equipment/`
+   (`_plate.py` is the worked one). A file that begins with `_` is no asset.
+2. Add each piece as under "Adding an item", each with the same `set`.
+3. Look at them together: `python tools/ui-assets/pictures set <set>`, then in the game with
+   `wear:set.<set>`.
+
+### Adding a clip
+
+1. Add `tools/ui-assets/clips/human/<clip>.py` with a function `clip()` that returns the ArtKit `ClipData`
+   (`forward-walk.py` and `idle.py` are the worked ones). Its `meta` follows
+   `tools/ui-assets/contracts/clip_format.json`: the foot contacts where a foot has to stay put, the speed of a
+   gait, the strike moment of a swing, the marks of a skill.
+2. Build it: `python tools/ui-assets/build_all.py --only "<clip>"`.
+3. Check it: `tools/dev/pygates.ps1 -Group art`.
+4. Look at it: `python tools/ui-assets/pictures strip clip <clip>` for the motion and
+   `python tools/ui-assets/pictures strip transition <from> <to>` for the change from and to it.
+5. If an action is to use it, name it in `dream/animations/actions.json`.
+
+The table of fit poses, `tools/ui-assets/clips/_fit_poses.json`, is rebuilt once when clips are merged
+(`build_all.py --tables fit_poses`), not with each clip.
+
+The picture commands `set` and `strip` are those of `tools/ui-assets/contracts/picture_tool.md`; if the tool answers
+that one "is not there yet", use `pictures item` and `pictures clip`.
+
 ## Per-family commands
 
 Run from the repo root (see SKILL.md for the interpreter).

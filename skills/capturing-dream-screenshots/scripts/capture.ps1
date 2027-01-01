@@ -2,11 +2,12 @@
 .SYNOPSIS
   One DREAM_HUD_CAPTURE run: launches one auto-connecting capture client with its own fresh data dir and a fixed
   simulation seed, waits for it to exit by itself, and prints the PNGs it wrote plus the stderr tail and every
-  "[hud-capture] dev" line. Runs with distinct -Name (so distinct data dirs) may run in parallel; -Serial restores
-  the old wait for any running dream.exe.
+  "[hud-capture]" line of the dev:, wear:, act: and crowd: steps. Runs with distinct -Name (so distinct data dirs)
+  may run in parallel; -Serial restores the old wait for any running dream.exe.
 
   Exit codes: 0 ok; 1 timeout or no PNG; 2 idle-wait aborted (-Serial only); 3 a dev step errored or got no reply
-  (suppress with -AllowDevErrors).
+  (suppress with -AllowDevErrors); 4 a wear:, act: or crowd: step failed (not suppressed). The first of 1, 3, 4
+  that applies is taken.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\skills\capturing-dream-screenshots\scripts\capture.ps1 `
@@ -34,6 +35,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'gear-steps.ps1')
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 if (-not $Bin) { $Bin = Join-Path $repo 'artifacts\capture-bin\Release\net10.0' }
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'artifacts\captures' }
@@ -177,9 +179,14 @@ Write-Host '--- dev steps ---'
 $devLines | ForEach-Object { Write-Host $_ }
 $devFailed = @($devLines | Where-Object { $_ -match '^\[hud-capture\] dev .* -> (\[dev\] error:|no reply)' })
 
-if ($timedOut -or $pngs.Count -eq 0) { exit 1 }
-if ($devFailed.Count -gt 0 -and -not $AllowDevErrors) {
-    Write-Host ("FAIL: {0} dev step line(s) errored or got no reply (use -AllowDevErrors to ignore)" -f $devFailed.Count)
-    exit 3
-}
-exit 0
+$logLines = @()
+if (Test-Path $outLog) { $logLines = @(Select-String -Path $outLog -Pattern '^\[hud-capture\] ' | ForEach-Object { $_.Line }) }
+$gearLines = @(Get-GearStepLines $logLines)
+Write-Host '--- gear steps ---'
+$gearLines | ForEach-Object { Write-Host $_ }
+$gearFailed = @(Get-FailedGearLines $gearLines)
+
+$code = Get-CaptureExitCode $timedOut $pngs.Count $devFailed.Count $AllowDevErrors.IsPresent $gearFailed.Count
+if ($code -eq 3) { Write-Host ("FAIL: {0} dev step line(s) errored or got no reply (use -AllowDevErrors to ignore)" -f $devFailed.Count) }
+if ($code -eq 4) { Write-Host ("FAIL: {0} wear:, act: or crowd: step(s) failed" -f $gearFailed.Count) }
+exit $code

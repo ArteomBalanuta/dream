@@ -30,7 +30,11 @@ $SK/.venv/bin/python $SK/scripts/build_creature.py $SK/designs/hare.py --out out
 On Windows use `$SK\.venv\Scripts\python.exe` instead of `$SK/.venv/bin/python`.
 New designs go in `$SK/designs/<creature>.py`, copied from the closer of the two existing designs.
 
-**Engine note (Dream):** the output is a skinned, tonemapped-PBR glTF. Dream draws equipment as unskinned parts on a rigid hierarchy with no tonemap, so albedo above ~0.42 clips (see `docs/ledger/work-log/2026-11-19-royal-sorcerer-set.md`). Treat these assets as source or reference art until an import path exists.
+**Engine note (Dream):** the game draws skinned items and figures; they are made with ArtKit (see the skill
+`generating-dream-assets`), and this skill stays for source and reference art. Dream's world ends in a tone shoulder:
+above a max channel of 0.80 the picture is compressed, so keep lit albedo at or below 0.40 per channel. This skill's
+scripts use scipy, scikit-image, xatlas and fast-simplification, which no Dream generator or check may: commit what
+it makes, and let a check of it use numpy and Pillow only.
 
 ## Workflow
 1. **Study the reference.** Read the images and write a short design sheet (references/DESIGN_SHEET.md): size in meters, pose, the proportion ratios measured off the image (body length : back height : ear or horn length : head length), palette sampled from lit mid-tones, special features (whiskers, horns, scales, fluffy tail).

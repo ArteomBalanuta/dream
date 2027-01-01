@@ -1,0 +1,9 @@
+{
+  "script": "play,keys:g:3,wear:set.plate+held.weapon.sword+held.shield.kite,act:stand:2000,tod:12,wait:120,snap,cam:zoom:10,wait:30,snap",
+  "timeOfDay": "noon",
+  "seed": 1,
+  "env": ["DREAM_FX_CLOCK=10", "DREAM_FIRE_CLOCK=10", "DREAM_DAY_LENGTH_MINUTES=1440", "DREAM_MAX_FPS=60", "DREAM_NEW_FIGURE=1"],
+  "pixelThreshold": 0.3,
+  "maxFraction": 0.0005,
+  "ignore": []
+}

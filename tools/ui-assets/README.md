@@ -22,6 +22,40 @@ Atlases are straight-alpha RGBA PNGs at 4 px per logical unit with a JSON sprite
 
 `items_mask.png` is a data texture: RGB stays meaningful where A=0, so load it raw, with no premultiply and no alpha stripping.
 
+## ArtKit: equipment, clips and the figure
+
+The new figure and its gear are not made by a `gen_*.py`. Each asset is a module in a family folder, and
+`build_all.py` finds it by its place:
+
+| Family | Modules | Writes under `dream/` |
+|---|---|---|
+| `equipment/` | one per item, named by its visual id | `animations/equipment/` (model, drop, manifest) |
+| `clips/` | `human/`, one per clip | `animations/clips/human/` |
+| `figure/` | the body and the villagers | `animations/players/`, `animations/npcs/` |
+
+A file that begins with `_` is shared code or a table, not an asset. `artkit/` is the library (shape, paint, bake,
+bind, write); modules import it through `contracts/artkit.py` only.
+
+```bash
+python tools/ui-assets/build_all.py --only "worn.body.*"    # those assets alone, one process each
+python tools/ui-assets/build_all.py --tables fit_poses      # a generated table that only tools read
+python tools/ui-assets/build_all.py --check                 # writes nothing below the repository, compares
+```
+
+`--workers N` sets the number of asset processes, else `DREAM_ART_WORKERS`, else the smaller of 16 and the processor
+count. The checks are `tools/dev/pygates.ps1 -Group art`. The recipes for a new item, set and clip are in
+`skills/generating-dream-assets/references/asset-families.md`.
+
+**PictureTool** (`pictures/`, contract `contracts/picture_tool.md`) draws actors and items without a window, with the
+game's camera:
+
+```bash
+python tools/ui-assets/pictures item <visual-id>       # also: clip <clip> --at <s> | --phase <0..1> | --strike
+```
+
+Pictures go to `artifacts/pictures/`. The contract also has `set`, `strip`, `compare`, `enemy`, `villager` and
+`drop`. A picture may refuse an asset, never approve it.
+
 ## forge.py: the renderer for forged art
 
 New art is lit in linear light, not by painting sRGB values. The chain is
