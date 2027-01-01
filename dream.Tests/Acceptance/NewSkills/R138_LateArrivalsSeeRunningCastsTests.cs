@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Dream.Multiplayer.Protocol;
 using Dream.Simulation.Content;
@@ -39,7 +40,7 @@ public sealed class R138_LateArrivalsSeeRunningCastsTests
             stage.Arena.Step((int)Math.Max(strike + 4 - (long)(stage.Arena.Tick - spun), 1));
             Fighter late = stage.Arena.Join("late");
             stage.Arena.Step(3);
-            IReadOnlyList<string> told = [.. late.Wire.Frames.Select(f => JsonSerializer.Serialize(f.Decoded.Message, f.Decoded.Message.GetType()))];
+            IReadOnlyList<string> told = [.. late.Wire.Frames.Select(f => Encoding.UTF8.GetString(f.PayloadJson))];
             if (!TellsOfCast(told, crier.ActorId, spun, stage.Arena.Tick))
             {
                 wrong.Add($"nothing sent to the late client names the Whirlwind of actor {crier.ActorId} and its start {spun}");
@@ -138,7 +139,8 @@ public sealed class R138_LateArrivalsSeeRunningCastsTests
                         open.Push(property.Value);
                         if (property.Value.ValueKind == JsonValueKind.Number)
                         {
-                            numbers.Add((property.Name, property.Value.GetDouble()));
+                            // The protocol writes names in camel case; the measures ask for them with a capital.
+                            numbers.Add((char.ToUpperInvariant(property.Name[0]) + property.Name[1..], property.Value.GetDouble()));
                         }
                         else if (property.Value.ValueKind == JsonValueKind.String)
                         {
