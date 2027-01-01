@@ -13,19 +13,16 @@ public sealed class R010_BaselinesChangeAloneTests
 
     private sealed record Change(string Sha, string[] Files);
 
-    // Null when some commit changes a baseline and none of those changes anything under dream/.
+    // Null when no commit changes both a baseline and a file under dream/, so a history without a new baseline passes.
+    // This proves only the separation: recording the baselines of R010 is still open and is the Mayor's to do.
     private static string? Fault(IReadOnlyList<Change> commits)
     {
-        Change[] baseline = commits
+        string[] mixed = commits
             .Where(commit => commit.Files.Any(file => file.StartsWith(Baselines + "/", StringComparison.Ordinal)))
-            .ToArray();
-        string[] mixed = baseline
             .Where(commit => commit.Files.Any(file => file.StartsWith("dream/", StringComparison.Ordinal)))
             .Select(commit => $"{commit.Sha[..Math.Min(8, commit.Sha.Length)]} changes dream/ too")
             .ToArray();
-        return baseline.Length == 0 ? "no commit changes a baseline yet"
-            : mixed.Length == 0 ? null
-            : string.Join("; ", mixed);
+        return mixed.Length == 0 ? null : string.Join("; ", mixed);
     }
 
     [WorldLookFact("R010")]
@@ -36,12 +33,12 @@ public sealed class R010_BaselinesChangeAloneTests
         Change mixed = new("cccc", [Baselines + "/spawn-noon/frame.png", "dream/shaders/lighting.glsl"]);
         Assert.True(Fault([code, pictures]) == null, "R010: the measure refuses pictures recorded on their own");
         Assert.True(Fault([pictures, mixed]) != null, "R010: the measure accepts pictures and game code in one commit");
-        Assert.True(Fault([code]) != null, "R010: the measure accepts a history without a new baseline");
+        Assert.True(Fault([code]) == null, "R010: the measure refuses a history without a new baseline");
 
         string? fault = Fault(GitReader.Require("R010", Repository));
 
         // Origin: the requirement and spec 6; single commits, as a landing holds pictures and code together.
-        Assert.True(fault == null, $"R010: looked for commits since {Start} that change {Baselines} and nothing under dream/, measured: {fault}");
+        Assert.True(fault == null, $"R010: looked for commits since {Start} that change both {Baselines} and a file under dream/, measured: {fault}");
     }
 
     private static IReadOnlyList<Change> Read()

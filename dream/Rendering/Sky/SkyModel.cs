@@ -32,7 +32,7 @@ public static class SkyModel
     {
         float t = Wrap01(timeOfDay01);
         Vector3 sun = SunDirectionAt(t);
-        Vector3 moon = -sun;
+        Vector3 moon = MoonDirectionFor(sun);
 
         SampleKeyframes(t, out SkyKeyframe k);
 
@@ -54,7 +54,7 @@ public static class SkyModel
             AmbientGround = new Vector4(k.AmbientGround * lightScale, 0f),
             FogColor = new Vector4(k.Horizon, k.FogDensity),
             CameraPosition = new Vector4(0f, 0f, 0f, k.FogStart),
-            Params = new Vector4(k.Exposure, k.ActorFloor * lightScale, k.ActorAmbientScale, 0f),
+            Params = new Vector4(k.Exposure, k.ActorFloor * lightScale, k.ActorAmbientScale, k.FigureLight),
             CloudParams = new Vector4(k.CloudCoverage, SkyModelKeyframes.CloudSoftness, SkyModelKeyframes.CloudShadowStrength, SkyModelKeyframes.CloudScrollSpeed),
             FrameTime = Vector4.Zero, // filled at upload (FrameLightingBuffer)
         };
@@ -76,11 +76,21 @@ public static class SkyModel
     }
 
     // Unit vector toward the sun. 06:00 = east horizon, 12:00 = SkyModelKeyframes.NoonSunDirection exactly,
-    // 18:00 = west horizon, 00:00 = -noon (the moon is then exactly where the noon sun is).
+    // 18:00 = west horizon, 00:00 = -noon.
     public static Vector3 SunDirectionAt(float timeOfDay01)
     {
         float phi = MathHelper.TwoPi * (Wrap01(timeOfDay01) - 0.5f);
         return NoonSun * MathF.Cos(phi) - East * MathF.Sin(phi);
+    }
+
+    // Unit vector toward the moon: the point opposite the sun, turned about the vertical from +X towards +Z, so
+    // that it is as high as that point and midnight is not lit from where the noon sun stands. It reads no static
+    // field of this class: SkyModelKeyframes.Noon calls it, which may be read while this class initialises.
+    public static Vector3 MoonDirectionFor(Vector3 sun)
+    {
+        float turn = MathHelper.DegreesToRadians(SkyModelKeyframes.MoonAzimuthTurnDegrees);
+        (float sin, float cos) = MathF.SinCos(turn);
+        return new Vector3(-((sun.X * cos) - (sun.Z * sin)), -sun.Y, -((sun.X * sin) + (sun.Z * cos)));
     }
 
     // Non-finite input reads as noon, matching the C0 stub.
@@ -134,7 +144,8 @@ public static class SkyModel
         actorAmbientScale: Lerp(a.ActorAmbientScale, b.ActorAmbientScale, s),
         stars: Lerp(a.Stars, b.Stars, s),
         nightScaled: Lerp(a.NightScaled, b.NightScaled, s),
-        cloudCoverage: Lerp(a.CloudCoverage, b.CloudCoverage, s));
+        cloudCoverage: Lerp(a.CloudCoverage, b.CloudCoverage, s),
+        figureLight: Lerp(a.FigureLight, b.FigureLight, s));
 
     // a + (b - a) * s returns a exactly when a == b, which keeps the noon plateau bit-exact.
     private static float Lerp(float a, float b, float s) => a + (b - a) * s;

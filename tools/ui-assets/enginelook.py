@@ -76,6 +76,7 @@ F64 = np.float64
 
 NOON_SUN_ELEVATION_DEG = 50.0                       # SkyModelKeyframes.NoonSunElevationDegrees
 NOON_SUN_AZIMUTH_DEG = 15.0                         # SkyModelKeyframes.NoonSunAzimuthDegrees, from +X towards +Z
+MOON_AZIMUTH_TURN_DEG = 60.0                        # SkyModelKeyframes.MoonAzimuthTurnDegrees, from +X towards +Z
 DAY_SUN_COLOUR = (1.00, 0.98, 0.94)                 # SkyModelKeyframes.DaySunColor
 DAY_SUN_INTENSITY = 0.93
 DAY_AMBIENT_SKY = (0.20, 0.22, 0.26)
@@ -178,7 +179,9 @@ def night_env(hour: float = 22.0) -> Env:
     if not (hour >= 20.0 or hour <= 4.0):
         raise ValueError(f"hour {hour} is not inside the Night keyframe band (20:00-04:00)")
     sun = sun_direction_at(hour)
-    moon = -sun
+    turn = math.radians(MOON_AZIMUTH_TURN_DEG)  # SkyModel.MoonDirectionFor
+    c, s = math.cos(turn), math.sin(turn)
+    moon = -np.array([sun[0] * c - sun[2] * s, sun[1], sun[0] * s + sun[2] * c])
     moon_i = night_moon_intensity() * _smoothstep(LIGHT_FADE_BELOW, LIGHT_FADE_ABOVE, float(moon[1]))
     dirs = (Directional(tuple(moon), tuple(_v(MOON_TINT) * moon_i)),)
     return Env(NIGHT_AMBIENT_SKY, NIGHT_AMBIENT_GROUND, NIGHT_ACTOR_AMBIENT_SCALE,
