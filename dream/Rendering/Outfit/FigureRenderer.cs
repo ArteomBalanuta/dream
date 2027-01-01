@@ -66,6 +66,9 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     // Starts the load of the player's body.
     public void Preload() => _meshes.Request(HumanFigure.PlayerModelPath, out _);
 
+    // Preloaded stand-ins that are still to come.
+    internal int PendingStandIns => 0;
+
     // Once, before the first Draw of a frame.
     public void BeginFrame() => _frame++;
 

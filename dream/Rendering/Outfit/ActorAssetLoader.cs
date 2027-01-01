@@ -39,6 +39,12 @@ internal sealed class ActorAssetLoader : IUploadQueue, IDisposable
 
     public int Pump(int maxUploads) => _files.PumpUploads(maxUploads);
 
+    internal void PreloadStandIns(IEnumerable<EquipmentItem?> items)
+    {
+    }
+
+    internal int PendingStandIns => 0;
+
     // Starts the load the first time. Never throws, and allocates nothing for a file it knows.
     internal AsyncResourceState Request(string path, out ActorMesh? mesh)
     {
@@ -164,7 +170,7 @@ internal sealed class ActorAssetLoader : IUploadQueue, IDisposable
         LogOnce(path, $"{prefix}:{Path.GetFileNameWithoutExtension(path)}: {exception.Message}");
     }
 
-    private void LogOnce(string key, string line)
+    internal void LogOnce(string key, string line)
     {
         if (Logged.TryAdd(key, true))
         {

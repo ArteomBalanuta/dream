@@ -2,6 +2,7 @@ using Dream.Assets;
 using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
+using Dream.Rendering.World;
 using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Outfit;
@@ -13,7 +14,14 @@ internal sealed class ActorMeshes : IActorMeshes
     private readonly ActorAssetLoader _loader;
     private readonly ActorPass _pass = new();
 
-    internal ActorMeshes(Action<string> log) => _loader = new ActorAssetLoader(Decode, StandInShapes, log);
+    private readonly Func<EquipmentShape, StaticWorldChunkMesh> _shapes;
+
+    // The shapes are a parameter so that a part that cannot be built can be tried.
+    internal ActorMeshes(Action<string> log, Func<EquipmentShape, StaticWorldChunkMesh>? shapes = null)
+    {
+        _shapes = shapes ?? EquipmentShapeLibrary.Build;
+        _loader = new ActorAssetLoader(Decode, StandInShapes, log);
+    }
 
     public AsyncResourceState Request(string path, out IActorMesh? mesh)
     {
@@ -23,6 +31,10 @@ internal sealed class ActorMeshes : IActorMeshes
     }
 
     public IActorMesh StandIn(EquipmentItem? item) => _loader.StandIn(item);
+
+    public void PreloadStandIns(IEnumerable<EquipmentItem?> items) => _loader.PreloadStandIns(items);
+
+    public int PendingStandIns => _loader.PendingStandIns;
 
     public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette) =>
         _pass.Begin(program, in view, in projection, eye, palette, silhouette);
@@ -53,9 +65,9 @@ internal sealed class ActorMeshes : IActorMeshes
     }
 
     // Stand-ins are plain shapes whose winding nothing holds, so both sides are drawn.
-    private static Func<ActorMesh> StandInShapes(EquipmentItem? item)
+    private Func<ActorMesh> StandInShapes(EquipmentItem? item)
     {
-        var shape = item is null ? StandInBuilder.Mannequin() : StandInBuilder.Build(item);
+        var shape = item is null ? StandInBuilder.Mannequin() : StandInBuilder.Build(item, _shapes, out _);
         return () => new ActorMesh(
             shape.Vertices, shape.Indices, [], shape.BaseColour, shape.Surface, shape.Glow, shape.Skinned, cullBack: false);
     }
