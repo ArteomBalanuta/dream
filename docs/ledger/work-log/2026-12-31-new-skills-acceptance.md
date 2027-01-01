@@ -25,7 +25,7 @@ DREAM_ACCEPTANCE=1 dotnet vstest dream.Tests/bin/Debug/net10.0/dream.Tests.dll -
 
 ## Checked
 
-- The whole folder in one run: 171 tests, 34 passed, 137 failed, 3 min 23 s, no hang and no crash. Every failure
+- The whole folder in one run: 172 tests, 34 passed, 138 failed, 3 min 34 s, no hang and no crash. Every failure
   message begins with its id. By id: 17 green, 113 red. The other passing tests try a measure on made-up data, or are
   parts of an id that is red.
 - R023, R047, R089 and R010, each file alone: red as in the whole run. The filter listed only that id's tests for each.
@@ -128,7 +128,7 @@ R121 is green now and stays a check on S08 and S09.
 
 | Ids | Waiting slice |
 | --- | --- |
-| R027, R028, R101, R102, R103, R136 | S10 (marks on the ground) |
+| R027, R028, R041, R101, R102, R103, R136 | S10 (marks on the ground) |
 | R033, R137, R138 | S10 (the aura) |
 | R078, R084 | S10 (light and ground traces) |
 | R080 | S10, and `LookSettings` |
@@ -150,7 +150,7 @@ with S10 once it is there.
 | R016, R017 | Only S05 covers them, and they cast skills that the server takes with S04 |
 | R036 | S03 and S05 cover it, and it casts all eight (S04) |
 | R039 | A field for a target point in the cast request (S03) |
-| R041 | Only S06 covers it; the server has to accept the casts (S04) |
+| R041 | Only S06 covers it; the server has to accept the casts (S04), and the mark at the farthest place is one of those S10 draws on the ground |
 | R010, R058, R066, R067, R068 | The server has to cast the eight (S04) |
 | R033, R137 | The strengthening of War Cry (S04) |
 | R027, R101, R102, R103 | The server rules of the casts and refusals (S04) and of the leap (S05) |
@@ -163,6 +163,12 @@ with S10 once it is there.
 
 ## Known limits
 
+- Some tests prove less than their requirement says:
+  - R136 checks that only the caster sees the mark while aiming as "nothing is sent while the key is held".
+  - R133 tries a block 3 m above the place, none near the free height of 6 m.
+  - R044 moves the marks and watches hits, movement and effect; it measures no clip.
+  - R076 checks the table of clips, not what the running game plays.
+  - R058 tries no disconnect: a player who disconnects is gone from the scene at once, so no figure is left to observe.
 - No test of a red requirement has been green against a real skill. A bar may prove too tight or too loose when the
   slices land.
 - The gate ends a run in which no test finishes for 75 s. The shared scenes of R005, R011, R086 and the cost tests get
