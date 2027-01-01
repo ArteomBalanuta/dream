@@ -148,13 +148,29 @@ public sealed class ActorMeshGlTests
         GlState before = GlState.Disturb(rig);
 
         using ActorPass pass = new();
-        pass.Begin(rig.Shader, Matrix4.Identity, Matrix4.Identity, OneJoint, silhouette);
+        pass.Begin(rig.Shader, Matrix4.Identity, Matrix4.Identity, Vector3.UnitZ, OneJoint, silhouette);
         mesh.Draw(Matrix4.Identity, BodyRegions.None, EquipmentTint.Neutral, new Vector3(0.9f), new Vector3(0.5f), Vector3.UnitZ);
         pass.End();
 
         Assert.Equal(before, GlState.Read());
         Assert.Equal(Vector3.Zero, rig.Uniform("uActorTintOffset"));
         Assert.Equal(Vector3.Zero, rig.Uniform("uActorRim"));
+        Assert.Equal(ErrorCode.NoError, GL.GetError());
+    });
+
+    [GlTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Visible_Pass_Writes_The_Eye(bool silhouette) => ActorGlRig.Run(rig =>
+    {
+        Vector3 eye = new(1f, 2f, 3f);
+        using ActorPass pass = new();
+
+        pass.Begin(rig.Shader, Matrix4.Identity, Matrix4.Identity, eye, OneJoint, silhouette);
+        Vector3 written = rig.Uniform("uEquipEye");
+        pass.End();
+
+        Assert.Equal(eye, written);
         Assert.Equal(ErrorCode.NoError, GL.GetError());
     });
 
@@ -305,9 +321,12 @@ internal sealed class ActorGlRig
             using FireShadowListBuffer fires = new();
             lighting.Upload(FrameLighting.ReferenceNoon, Vector3.Zero, Matrix4.Identity);
             lighting.BindWorld();
-            lights.BindWorld();
-            mist.BindWorld();
-            fires.BindWorld();
+            // No lights, mist or fire shadows. A new buffer holds whatever the driver left in that memory.
+            LightList noLights = default;
+            lights.Upload(in noLights, Matrix4.Identity);
+            mist.Upload(default, Vector3.Zero);
+            FireShadowList noFires = default;
+            fires.Upload(in noFires);
             shader.Use();
             shader.SetInt(ShadowSettings.SunMapUniform, ShadowSettings.SunTextureUnit);
             shader.SetInt(ShadowSettings.AtlasUniform, ShadowSettings.AtlasTextureUnit);
@@ -395,7 +414,7 @@ internal sealed class ActorGlRig
         Clear(depth);
         GL.DepthFunc(DepthFunction.Less);
         using ActorPass pass = new();
-        pass.Begin(Shader, Matrix4.Identity, Matrix4.Identity, palette ?? [Matrix4.Identity], silhouette);
+        pass.Begin(Shader, Matrix4.Identity, Matrix4.Identity, Vector3.UnitZ, palette ?? [Matrix4.Identity], silhouette);
         mesh.Draw(Matrix4.Identity, hidden, EquipmentTint.Neutral, Vector3.Zero, Vector3.Zero, Vector3.UnitZ);
         pass.End();
     }

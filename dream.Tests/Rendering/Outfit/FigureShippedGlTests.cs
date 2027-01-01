@@ -26,7 +26,8 @@ public sealed class FigureShippedGlTests
 
     private static readonly ActorKey First = new(ActorKind.RemotePlayer, 3);
     private static readonly ActorKey Second = new(ActorKind.RemotePlayer, 4);
-    private static readonly Matrix4 View = Matrix4.LookAt(new Vector3(2f, 1.6f, 2f), new Vector3(0f, .6f, 0f), Vector3.UnitY);
+    private static readonly Vector3 Eye = new(2f, 1.6f, 2f);
+    private static readonly Matrix4 View = Matrix4.LookAt(Eye, new Vector3(0f, .6f, 0f), Vector3.UnitY);
     private static readonly Matrix4 Projection = Matrix4.CreateOrthographic(2.4f, 2.4f, .1f, 10f);
 
     [GlFact]
@@ -197,7 +198,7 @@ public sealed class FigureShippedGlTests
         public FigureRenderer Renderer => renderer;
 
         public bool Draw(in FigureRequest request) =>
-            renderer.Draw(rig.Shader, View, Projection, Vector3.Zero, in request);
+            renderer.Draw(rig.Shader, View, Projection, Eye, in request);
 
         // Draws and uploads until every file of the request has arrived.
         public void Load(FigureRequest request, int draws)

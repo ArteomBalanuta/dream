@@ -22,7 +22,7 @@ internal interface IActorMeshes : IDisposable
     // Never null; a null item asks for the mannequin.
     IActorMesh StandIn(EquipmentItem? item);
 
-    void Begin(Shader program, in Matrix4 view, in Matrix4 projection, ReadOnlySpan<Matrix4> palette, bool silhouette);
+    void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette);
 
     void Draw(IActorMesh mesh, in Matrix4 model, BodyRegions hidden, in EquipmentTint tint, Vector3 tintOffset, Vector3 rim, Vector3 rimEye);
 
