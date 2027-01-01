@@ -344,9 +344,11 @@ public sealed partial class WorldSessionRuntime
         {
             _inventory.DetachGroundClaims(player.CharacterKey.Value);
         }
-        // A swing in flight dies with the occupant: the primary seat's combatant is reused, so a rejoin would
-        // otherwise pass the same-combatant check of the swing's re-validation and finish it.
-        CancelMeleeSwings(sessionId);
+        // What runs dies with the occupant.
+        RemoveCasts(sessionId);
+        player.StrengthenStartTick = 0;
+        player.StrengthenEndTick = 0;
+        player.StrengthenPercent = 0;
         // A session id can be reused by a later join: it must not inherit this one's kill credit.
         IReadOnlyList<EnemyActor> creditedEnemies = _enemies.ActiveActors;
         for (int i = 0; i < creditedEnemies.Count; i++)

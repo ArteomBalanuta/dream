@@ -6,8 +6,8 @@ using Dream.Simulation.Runtime;
 
 namespace Dream.Tests.Simulation.Runtime;
 
-// Which skill requests the server takes. The content holds eleven skills; only the old three can be cast, and
-// the others are refused as if unknown, before anything is spent.
+// Which skill requests the server takes. The content holds eleven skills; the old three, Dash Strike and Leap
+// Slam can be cast, and the others are refused as if unknown, before anything is spent.
 public sealed class MeleeSwingSkillRequestTests
 {
     private static readonly PlayerSessionId A = new("skill-request-a");
@@ -27,9 +27,7 @@ public sealed class MeleeSwingSkillRequestTests
 
     [Theory]
     [InlineData("skill.whirlwind")]
-    [InlineData("skill.leap-slam")]
     [InlineData("skill.ground-slam")]
-    [InlineData("skill.dash-strike")]
     [InlineData("skill.multishot")]
     [InlineData("skill.falling-star")]
     [InlineData("skill.frost-nova")]

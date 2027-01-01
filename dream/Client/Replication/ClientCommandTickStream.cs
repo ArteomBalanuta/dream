@@ -2,6 +2,7 @@ using Dream.Client.Networking;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 
 namespace Dream.Client.Replication;
 
@@ -60,7 +61,7 @@ namespace Dream.Client.Replication;
 // With acks every 2 ticks (32 Hz snapshots, NETR-7) the lag saw-tooths by one tick between
 // snapshots and the baseline settles on its floor, so the effective false-trigger margin is
 // MaxCommandRepeatTicks - 1 = 15 ticks.
-public sealed class ClientCommandTickStream
+public sealed class ClientCommandTickStream : ISkillMotionObserver
 {
     // Queued commands at which the oldest unsent one (one more, held by the blocked send) is
     // MaxCommandRepeatTicks old when the next command is produced.
@@ -81,6 +82,7 @@ public sealed class ClientCommandTickStream
     private bool _hasPendingInput;
     private PlayerCommandFrame _heldInput;
     private bool _hasHeldInput;
+    private ISkillMotion? _skillMotion;
 
     public ClientCommandTickStream(
         PlayerSessionId fallbackSessionId,
@@ -131,6 +133,12 @@ public sealed class ClientCommandTickStream
         return snapshot.HasValue && snapshot.Value.LastAcceptedCommandSequences.TryGetValue(sessionId, out ulong sequence)
             ? sequence
             : null;
+    }
+
+    // The motion of the own body: the commands of the ticks it holds go out without walking or without jumping.
+    public void ObserveSkillMotion(ISkillMotion motion)
+    {
+        _skillMotion = motion;
     }
 
     // Merges one render frame's input into the input the next tick consumes. Its sequence is
@@ -197,7 +205,36 @@ public sealed class ClientCommandTickStream
             SendStallIdleTicks++;
         }
 
-        return command;
+        return WithoutHeldMovement(command, tick);
+    }
+
+    // Facing, mode and use stay; so do the noclip and freeze presses, which end a motion. The held input keeps the
+    // keys, so they count again on the first free tick.
+    private PlayerCommandFrame WithoutHeldMovement(PlayerCommandFrame command, ulong tick)
+    {
+        if (_skillMotion == null)
+        {
+            return command;
+        }
+
+        PlayerMoveIntent move = command.MoveIntent;
+        if (_skillMotion.HoldsMovementAt(tick))
+        {
+            move = new PlayerMoveIntent(
+                0f,
+                0f,
+                0f,
+                move.JumpPressed,
+                move.FreezePressed,
+                move.ToggleNoclipPressed);
+        }
+
+        if (_skillMotion.HoldsJumpAt(tick))
+        {
+            move = move with { JumpPressed = false };
+        }
+
+        return command with { MoveIntent = move };
     }
 
     // Whether the ack lag says the server has idled this player (see the class comment). Updates

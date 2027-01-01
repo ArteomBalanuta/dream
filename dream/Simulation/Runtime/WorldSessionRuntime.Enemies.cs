@@ -1,5 +1,6 @@
 using OpenTK.Mathematics;
 using Dream.Multiplayer.Diagnostics;
+using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Persistence;
@@ -501,6 +502,13 @@ public sealed partial class WorldSessionRuntime
                 continue;
             }
 
+            // A dash or a leap passes through enemies; the push works again once the way is over.
+            Player? body = PlayerOf(playerTarget.SessionId);
+            if (body is not null && body.BodyMotion.IsTravelling)
+            {
+                continue;
+            }
+
             Vector3 resolvedPosition = playerTarget.Position;
             for (int i = 0; i < enemies.Count; i++)
             {
@@ -528,8 +536,27 @@ public sealed partial class WorldSessionRuntime
 
             if ((resolvedPosition - playerTarget.Position).LengthSquared > 0.000001f)
             {
-                playerTarget.SetWorldPosition(resolvedPosition);
+                // SetWorldPosition ends a motion, and a wolf within reach must not cancel a cast.
+                if (body is not null && body.BodyMotion.IsActive)
+                {
+                    body.CorrectWorldPosition(resolvedPosition);
+                }
+                else
+                {
+                    playerTarget.SetWorldPosition(resolvedPosition);
+                }
             }
         }
+    }
+
+    // The body of a seat; null for a target that is no seat of this runtime.
+    private Player? PlayerOf(PlayerSessionId sessionId)
+    {
+        if (_secondaryRemotePlayers.TryGetValue(sessionId, out RemoteSessionPlayerState? secondary))
+        {
+            return secondary.PhysicsPlayer;
+        }
+
+        return sessionId == ResolvePrimaryControlledSessionId() ? Player : null;
     }
 }

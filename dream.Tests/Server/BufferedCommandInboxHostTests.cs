@@ -57,6 +57,36 @@ public class BufferedCommandInboxHostTests
         Assert.Equal(1UL, AcceptedSequence(host));
     }
 
+    // The player stands still and the server starves, so the idle commands that arrive late would
+    // be skipped, the one the cast starts with among them.
+    [Fact]
+    public void A_Skill_Requests_Start_Command_Is_Not_Skipped()
+    {
+        using DedicatedServerHost host = DedicatedServerHost.CreateRuntimeAttached();
+        host.HandleClientMessage("connection-a", new ClientJoinRequestMessage(Session, "A"));
+        host.HandleClientMessage("connection-a", new PlayerCommandMessage(IdleCommand(1)));
+        for (int tick = 0; tick < 11; tick++)
+        {
+            host.AdvanceTime(SimulationClock.FixedDeltaSeconds);
+        }
+
+        host.HandleClientMessage("connection-a", new PlayerActionMessage(
+            SessionId, 1, new SkillUseIntent("leap_slam", StartCommand: 3)));
+        for (ulong sequence = 2; sequence <= 8; sequence++)
+        {
+            host.HandleClientMessage("connection-a", new PlayerCommandMessage(IdleCommand(sequence)));
+        }
+
+        host.AdvanceTime(SimulationClock.FixedDeltaSeconds);
+
+        Assert.Equal(3UL, AcceptedSequence(host));
+    }
+
+    private static PlayerCommandFrame IdleCommand(ulong sequence)
+    {
+        return Command(sequence) with { MoveIntent = PlayerMoveIntent.None };
+    }
+
     private static ulong? AcceptedSequence(DedicatedServerHost host)
     {
         Assert.True(host.Runtime!.Sessions.TryGet(SessionId, out ConnectedPlayer? player));

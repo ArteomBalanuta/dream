@@ -5,6 +5,7 @@ using Dream.Server;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using OpenTK.Mathematics;
 
@@ -41,6 +42,100 @@ public sealed class CastEventExportTests
         [],
         [],
         CastEvents: casts.Length == 0 ? null : casts);
+
+    private static CastEndDelta End(ulong tick) => new(1, tick, tick + 1, CastEndReason.Died);
+
+    private static StrengthenDelta Strengthening(ulong tick) => new(1, tick, tick + 640, 125);
+
+    private static ServerSnapshotEnvelope AllThree(ulong tick, int count) => Snapshot(tick) with
+    {
+        CastEvents = Enumerable.Range(0, count).Select(i => Cast(1, i)).ToArray(),
+        CastEnds = Enumerable.Range(0, count).Select(i => End((ulong)i)).ToArray(),
+        Strengthenings = Enumerable.Range(0, count).Select(i => Strengthening((ulong)i)).ToArray()
+    };
+
+    [Theory]
+    [InlineData(1024)]
+    [InlineData(1025)]
+    public void Coalescing_Caps_Each_List_On_Its_Own(int entries)
+    {
+        ServerSnapshotCoalesceBuffer buffer = new();
+        buffer.Begin(AllThree(10, 1000));
+        buffer.Append(AllThree(11, entries - 1000));
+
+        ServerSnapshotEnvelope merged = buffer.ToEnvelope();
+
+        Assert.Equal(1024, merged.CastEvents!.Count);
+        Assert.Equal(1024, merged.CastEnds!.Count);
+        Assert.Equal(1024, merged.Strengthenings!.Count);
+        // The oldest are kept, in order: the first tick's thousand, then the second tick's first.
+        Assert.Equal([End(0), End(999), End(0), End(23)], new[] { merged.CastEnds[0], merged.CastEnds[999], merged.CastEnds[1000], merged.CastEnds[1023] });
+        Assert.Equal(
+            [Strengthening(0), Strengthening(999), Strengthening(0), Strengthening(23)],
+            new[] { merged.Strengthenings[0], merged.Strengthenings[999], merged.Strengthenings[1000], merged.Strengthenings[1023] });
+
+        // Merging two snapshots directly has the same limits.
+        Assert.True(ServerSnapshotEnvelope.TryCoalesce(AllThree(10, 1000), AllThree(11, entries - 1000), out ServerSnapshotEnvelope pair));
+        Assert.Equal(1024, pair.CastEvents!.Count);
+        Assert.Equal(merged.CastEnds, pair.CastEnds!);
+        Assert.Equal(merged.Strengthenings, pair.Strengthenings!);
+
+        // A full list leaves no trace on the others.
+        buffer.Reset();
+        buffer.Begin(AllThree(12, 0) with { CastEnds = Enumerable.Repeat(End(1), entries).ToArray() });
+        buffer.Append(Snapshot(13) with { Strengthenings = [Strengthening(2)] });
+        merged = buffer.ToEnvelope();
+        Assert.Equal(1024, merged.CastEnds!.Count);
+        Assert.Equal(Strengthening(2), Assert.Single(merged.Strengthenings!));
+        Assert.Null(merged.CastEvents);
+    }
+
+    [Fact]
+    public void Coalescing_Ends_And_Strengthenings_In_Tick_Order()
+    {
+        ServerSnapshotEnvelope first = Snapshot(10) with { CastEnds = [End(1)], Strengthenings = [Strengthening(1)] };
+        ServerSnapshotEnvelope second = Snapshot(11);
+        ServerSnapshotEnvelope third = Snapshot(12) with { CastEnds = [End(3)], Strengthenings = [Strengthening(3)] };
+
+        ServerSnapshotCoalesceBuffer buffer = new();
+        buffer.Begin(first);
+        buffer.Append(second);
+        buffer.Append(third);
+        Assert.True(ServerSnapshotEnvelope.TryCoalesce(first, third, out ServerSnapshotEnvelope pair));
+
+        foreach (ServerSnapshotEnvelope merged in new[] { buffer.ToEnvelope(), pair })
+        {
+            Assert.Equal([End(1), End(3)], merged.CastEnds!);
+            Assert.Equal([Strengthening(1), Strengthening(3)], merged.Strengthenings!);
+        }
+
+        Assert.True(ServerSnapshotEnvelope.TryCoalesce(second, second with { CastEnds = [] }, out pair));
+        Assert.Null(pair.CastEnds);
+        Assert.Null(pair.Strengthenings);
+        buffer.Reset();
+        buffer.Begin(second);
+        Assert.Null(buffer.ToEnvelope().CastEnds);
+        Assert.Null(buffer.ToEnvelope().Strengthenings);
+    }
+
+    [Fact]
+    public void WithoutDeltas_Clears_All_Three_Lists()
+    {
+        ServerSnapshotEnvelope snapshot = AllThree(10, 1);
+
+        Assert.False(ServerConnection.HasDeltas(snapshot));
+        ServerSnapshotEnvelope bare = ServerConnection.WithoutDeltas(new ServerSnapshotMessage(snapshot)).Snapshot;
+        Assert.Null(bare.CastEvents);
+        Assert.Null(bare.CastEnds);
+        Assert.Null(bare.Strengthenings);
+
+        ServerSnapshotCoalesceBuffer buffer = new();
+        buffer.Begin(snapshot);
+        buffer.DropDeltas();
+        Assert.Null(buffer.ToEnvelope().CastEvents);
+        Assert.Null(buffer.ToEnvelope().CastEnds);
+        Assert.Null(buffer.ToEnvelope().Strengthenings);
+    }
 
     [Fact]
     public void AnAcceptedCast_ExportsExactlyOneEvent_WithItsKindOriginDirectionAndRange()
