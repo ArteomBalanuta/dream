@@ -17,12 +17,16 @@ public interface IStandInSounds
     void Play(StandInSound sound, Vector3 place, float volume, float pitch);
 }
 
-// Shows the running casts with effects and sounds the game already has: Cleave's crescent, sent out as long
-// before the hit as it takes to strike. Keeps no state: every moment is one the cast passes once.
+// Shows the running casts with effects and sounds the game already has, mostly Cleave's crescent, sent out as
+// long before the hit as it takes to strike. Keeps no state: every moment is one the cast passes once, and what
+// has not been sent out when a cast ends is never sent.
 public sealed class SkillStandIns(SceneEventHub events, ISkillFxWorld world, IStandInSounds sounds)
 {
-    private const string Dash = "skill.dash-strike";
-    private const string Leap = "skill.leap-slam";
+    // Longer lanes than this are not covered by one crescent.
+    private const float MaxLaneCrescent = 3.5f;
+
+    // The crescent and Mend's ring lie this far below their origin when nothing says where the feet are.
+    private const float FeetBelowOrigin = 0.9f;
 
     // Once per frame, after the casts were brought up to date.
     public void Advance(IRunningCasts casts)
@@ -35,14 +39,87 @@ public sealed class SkillStandIns(SceneEventHub events, ISkillFxWorld world, ISt
                 continue;
             }
 
-            if (cast.SkillKey == Dash)
+            switch (cast.SkillKey)
             {
-                ShowDash(in cast, skill);
+                case "skill.whirlwind":
+                    ShowWhirlwind(in cast, skill);
+                    break;
+                case "skill.leap-slam":
+                    ShowLeap(in cast, skill);
+                    break;
+                case "skill.ground-slam":
+                    ShowGroundSlam(in cast, skill);
+                    break;
+                case "skill.dash-strike":
+                    ShowDash(in cast, skill);
+                    break;
+                case "skill.multishot":
+                    ShowMultishot(in cast, skill);
+                    break;
+                case "skill.falling-star":
+                    ShowFallingStar(in cast, skill);
+                    break;
+                case "skill.frost-nova":
+                    ShowFrostNova(in cast, skill);
+                    break;
+                case "skill.war-cry":
+                    ShowWarCry(in cast, skill);
+                    break;
             }
-            else if (cast.SkillKey == Leap)
+        }
+    }
+
+    private void ShowWhirlwind(in RunningCast cast, SkillDefinition skill)
+    {
+        for (int turn = 0; turn < 2; turn++)
+        {
+            if (cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Strike, turn)))
             {
-                ShowLeap(in cast, skill);
+                AllAround(in cast, BodyOf(in cast), SkillShapes.HitRadius(skill), cast.CasterActorId);
             }
+
+            if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Strike, turn)))
+            {
+                Play(StandInSound.Swing, BodyOf(in cast), 0.9f);
+            }
+        }
+    }
+
+    private void ShowLeap(in RunningCast cast, SkillDefinition skill)
+    {
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Depart)))
+        {
+            Play(StandInSound.Jump, BodyOf(in cast), 0.9f);
+        }
+
+        if (cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Arrive)))
+        {
+            AllAround(in cast, BodyOf(in cast), SkillShapes.HitRadius(skill), cast.CasterActorId);
+        }
+
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Arrive)))
+        {
+            Play(StandInSound.BlockBreak, BodyOf(in cast), 1f);
+        }
+    }
+
+    // Without a direction the wave strikes nothing, so no crescent is shown.
+    private void ShowGroundSlam(in RunningCast cast, SkillDefinition skill)
+    {
+        if (cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Strike)))
+        {
+            Vector3 body = BodyOf(in cast);
+            if (cast.Direction != Vector3.Zero)
+            {
+                Crescent(body, cast.Direction, MathF.Min(skill.Range, MaxLaneCrescent), cast.CasterActorId);
+            }
+
+            Play(StandInSound.Swing, body, 0.9f);
+        }
+
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Strike)))
+        {
+            Play(StandInSound.BlockBreak, BodyOf(in cast), 1f);
         }
     }
 
@@ -52,33 +129,93 @@ public sealed class SkillStandIns(SceneEventHub events, ISkillFxWorld world, ISt
         if (cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Depart)))
         {
             Vector3 body = BodyOf(in cast);
-            events.Publish(new SkillCastEvent(SkillFxKind.Arc, body, Ahead(in cast), skill.Range, cast.CasterActorId));
-            sounds.Play(StandInSound.Swing, body, 0.9f, 1f);
+            Crescent(body, Ahead(in cast), skill.Range, cast.CasterActorId);
+            Play(StandInSound.Swing, body, 0.9f);
         }
     }
 
-    private void ShowLeap(in RunningCast cast, SkillDefinition skill)
+    private void ShowMultishot(in RunningCast cast, SkillDefinition skill)
     {
-        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Depart)))
+        if (!cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Release)))
         {
-            sounds.Play(StandInSound.Jump, BodyOf(in cast), 0.9f, 1f);
+            return;
         }
 
-        // All around: one crescent ahead and one behind.
-        if (cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Arrive)))
+        Vector3 body = BodyOf(in cast);
+        Span<Vector3> directions = stackalloc Vector3[SkillShapes.MaxBolts];
+        int bolts = SkillShapes.BoltDirections(skill, cast.Direction, directions);
+        for (int i = 0; i < bolts; i++)
+        {
+            events.Publish(new SkillCastEvent(SkillFxKind.Bolt, body, directions[i], skill.Range, cast.CasterActorId));
+        }
+
+        Play(StandInSound.Swing, body, 0.9f, 1.25f);
+    }
+
+    // The crescents lie on the target, so they belong to no caster and do not follow one.
+    private void ShowFallingStar(in RunningCast cast, SkillDefinition skill)
+    {
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Release)))
+        {
+            Play(StandInSound.Land, BodyOf(in cast), 1f);
+        }
+
+        if (cast.Target is { } target && cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Impact)))
+        {
+            AllAround(in cast, target + new Vector3(0f, FeetBelowOrigin, 0f), SkillShapes.HitRadius(skill), 0);
+        }
+
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Impact)))
+        {
+            Play(StandInSound.BlockBreak, cast.Target ?? BodyOf(in cast), 1f);
+        }
+    }
+
+    private void ShowFrostNova(in RunningCast cast, SkillDefinition skill)
+    {
+        if (cast.Passed(EventSeconds(in cast, skill, SkillMarkKind.Strike)))
         {
             Vector3 body = BodyOf(in cast);
             Vector3 ahead = Ahead(in cast);
+            Vector3 right = new(-ahead.Z, 0f, ahead.X);
             float radius = SkillShapes.HitRadius(skill);
-            events.Publish(new SkillCastEvent(SkillFxKind.Arc, body, ahead, radius, cast.CasterActorId));
-            events.Publish(new SkillCastEvent(SkillFxKind.Arc, body, -ahead, radius, cast.CasterActorId));
+            for (int i = 0; i < 3; i++)
+            {
+                float angle = i * MathF.Tau / 3f;
+                Crescent(body, (ahead * MathF.Cos(angle)) + (right * MathF.Sin(angle)), radius, cast.CasterActorId);
+            }
         }
 
-        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Arrive)))
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Strike)))
         {
-            sounds.Play(StandInSound.BlockBreak, BodyOf(in cast), 1f, 1f);
+            Play(StandInSound.BlockCrack, BodyOf(in cast), 1f, 1.35f);
         }
     }
+
+    // Mend's ring asks nobody for the feet, so its origin is set that far above them.
+    private void ShowWarCry(in RunningCast cast, SkillDefinition skill)
+    {
+        if (cast.Passed(MarkSeconds(in cast, skill, SkillMarkKind.Strike)))
+        {
+            Vector3 body = BodyOf(in cast);
+            Vector3 origin = body + new Vector3(0f, FeetBelowOrigin - BodySpace.HalfHeight, 0f);
+            events.Publish(new SkillCastEvent(SkillFxKind.Mend, origin, Vector3.Zero, 0f, cast.CasterActorId));
+            Play(StandInSound.Respawn, body, 1f, 1.3f);
+        }
+    }
+
+    private void AllAround(in RunningCast cast, Vector3 origin, float radius, int casterActorId)
+    {
+        Vector3 ahead = Ahead(in cast);
+        Crescent(origin, ahead, radius, casterActorId);
+        Crescent(origin, -ahead, radius, casterActorId);
+    }
+
+    private void Crescent(Vector3 origin, Vector3 direction, float range, int casterActorId) =>
+        events.Publish(new SkillCastEvent(SkillFxKind.Arc, origin, direction, range, casterActorId));
+
+    private void Play(StandInSound sound, Vector3 place, float volume, float pitch = 1f) =>
+        sounds.Play(sound, place, volume, pitch);
 
     // A crescent needs a direction; a leap onto its own place has none.
     private static Vector3 Ahead(in RunningCast cast) => cast.Direction == Vector3.Zero ? Vector3.UnitZ : cast.Direction;
@@ -88,17 +225,17 @@ public sealed class SkillStandIns(SceneEventHub events, ISkillFxWorld world, ISt
             ? centre
             : cast.Origin + new Vector3(0f, BodySpace.HalfHeight, 0f);
 
-    private static float EventSeconds(in RunningCast cast, SkillDefinition skill, SkillMarkKind mark) =>
-        MathF.Max(0f, MarkSeconds(in cast, skill, mark) - MeleeArcSwing.WindupSeconds);
+    private static float EventSeconds(in RunningCast cast, SkillDefinition skill, SkillMarkKind mark, int nth = 0) =>
+        MathF.Max(0f, MarkSeconds(in cast, skill, mark, nth) - MeleeArcSwing.WindupSeconds);
 
-    // From the marks of the running cast itself; one the skill lacks is never passed.
-    private static float MarkSeconds(in RunningCast cast, SkillDefinition skill, SkillMarkKind kind)
+    // The nth mark of that kind, from the marks of the running cast itself; one the skill lacks is never passed.
+    private static float MarkSeconds(in RunningCast cast, SkillDefinition skill, SkillMarkKind kind, int nth = 0)
     {
         ReadOnlySpan<SkillMark> marks = skill.Timing.Marks.Span;
         ReadOnlySpan<float> seconds = cast.Marks.Span;
         for (int i = 0; i < marks.Length && i < seconds.Length; i++)
         {
-            if (marks[i].Kind == kind)
+            if (marks[i].Kind == kind && nth-- == 0)
             {
                 return seconds[i];
             }

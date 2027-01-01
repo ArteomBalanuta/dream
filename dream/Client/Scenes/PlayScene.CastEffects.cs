@@ -99,6 +99,9 @@ public partial class PlayScene
         StandInSound.Swing => SoundId.Swing,
         StandInSound.Jump => SoundId.Jump,
         StandInSound.BlockBreak => SoundId.BlockBreak,
+        StandInSound.Land => SoundId.Land,
+        StandInSound.BlockCrack => SoundId.BlockCrack,
+        StandInSound.Respawn => SoundId.Respawn,
         _ => throw new ArgumentOutOfRangeException(nameof(sound), sound, "No sound for this stand-in.")
     };
 
