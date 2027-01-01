@@ -335,7 +335,8 @@ public partial class PlayScene
     // Esc, in order: an open chat line already took it (HandleChatInput); a pause-menu sub-screen goes
     // back one screen; a skill being aimed is cancelled, else the skills window closes; an open vendor
     // window, NPC dialogue or trade closes (the trade is cancelled); an open inventory closes (a second Esc
-    // opens the pause menu); from play it opens the pause menu, and in the menu it closes it. The capture script calls these same methods.
+    // opens the pause menu); from play it opens the pause menu, and in the menu it closes it. The capture
+    // script calls these same methods.
     internal void PressEscape()
     {
         if (LoadingBlocksInput && _loadingGate.Phase != LoadingGatePhase.Loading && !_settings.PauseMenuVisible)
