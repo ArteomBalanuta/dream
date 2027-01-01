@@ -2,6 +2,7 @@ using Dream.Client.Networking;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 
 namespace Dream.Client.Replication;
 
@@ -60,7 +61,7 @@ namespace Dream.Client.Replication;
 // With acks every 2 ticks (32 Hz snapshots, NETR-7) the lag saw-tooths by one tick between
 // snapshots and the baseline settles on its floor, so the effective false-trigger margin is
 // MaxCommandRepeatTicks - 1 = 15 ticks.
-public sealed class ClientCommandTickStream
+public sealed class ClientCommandTickStream : ISkillMotionObserver
 {
     // Queued commands at which the oldest unsent one (one more, held by the blocked send) is
     // MaxCommandRepeatTicks old when the next command is produced.
@@ -131,6 +132,10 @@ public sealed class ClientCommandTickStream
         return snapshot.HasValue && snapshot.Value.LastAcceptedCommandSequences.TryGetValue(sessionId, out ulong sequence)
             ? sequence
             : null;
+    }
+
+    public void ObserveSkillMotion(ISkillMotion motion)
+    {
     }
 
     // Merges one render frame's input into the input the next tick consumes. Its sequence is

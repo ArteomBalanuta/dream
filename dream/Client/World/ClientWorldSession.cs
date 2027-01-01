@@ -12,6 +12,7 @@ using Dream.Simulation.Enemies;
 using Dream.Simulation.Physics;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using Dream.Simulation.World.Geometry;
 using Dream.Simulation.World.MapSources;
@@ -156,6 +157,14 @@ public sealed class ClientWorldSession : IClientWorldState, IDisposable
 
         public Vector3 GetCombatAnchorWorldPosition() => Position + new Vector3(0f, AnchorHeight, 0f);
     }
+
+    public SkillMotionRefusal BeginSkillMotion(in SkillMotionStart start) => SkillMotionRefusal.None;
+
+    public void EndSkillMotion(ulong startSequence)
+    {
+    }
+
+    public (ulong Sequence, PlayerInteractionMode Mode)? LastModeRequest => null;
 
     // One local prediction tick: the local player moves through physics and fracture pieces
     // settle locally. Placed cubes are kinematic replicated bodies and only move through
