@@ -58,6 +58,27 @@ public sealed class M4ContractCodecTests
         Assert.Equal(payload, Assert.Single(queue.Drain([new PlayerSessionId("session-a")])).Message.Payload);
     }
 
+    public static TheoryData<SkillUseIntent> SkillRequests => new()
+    {
+        new SkillUseIntent("skill.cleave"),
+        new SkillUseIntent("skill.leapslam", AimPoint: new Vector3(4f, 1f, -6.5f)),
+        new SkillUseIntent("skill.dashstrike", StartCommand: 40UL),
+        new SkillUseIntent("skill.leapslam", new Vector3(0f, 0f, -1f), new Vector3(4f, 1f, -6.5f), ulong.MaxValue)
+    };
+
+    [Theory]
+    [MemberData(nameof(SkillRequests))]
+    public void A_Skill_Request_Carries_Each_Optional_Field(SkillUseIntent intent)
+    {
+        byte[] bytes = Encode(new PlayerActionMessage(new PlayerSessionId("session-a"), 5, intent));
+
+        string json = Encoding.UTF8.GetString(bytes);
+        Assert.Equal(intent.AimPoint.HasValue, json.Contains("\"aimPoint\":", StringComparison.Ordinal));
+        Assert.Equal(intent.StartCommand.HasValue, json.Contains("\"startCommand\":", StringComparison.Ordinal));
+        PlayerActionMessage decoded = Assert.IsType<PlayerActionMessage>(Codec.DecodeFromClient(bytes).Message);
+        Assert.Equal(intent, decoded.Payload);
+    }
+
     [Fact]
     public void AbilityUsedResult_RoundTripsInAnActionResult()
     {
@@ -114,7 +135,7 @@ public sealed class M4ContractCodecTests
         Assert.DoesNotContain("quick", json, StringComparison.Ordinal);
         // Apart from the version digit, this is exactly the v16 frame.
         Assert.Equal(
-            "{\"protocolVersion\":23,\"messageKind\":\"server.action\",\"sequence\":1,\"payload\":{\"result\":{\"sessionId\":\"s\",\"actionSequence\":1,\"serverTick\":1,\"accepted\":true,\"payload\":{\"$type\":\"inventory.changed\",\"inventory\":{\"playerName\":\"p\",\"columns\":8,\"rows\":8,\"bag\":[],\"worn\":[]}}}}}",
+            "{\"protocolVersion\":24,\"messageKind\":\"server.action\",\"sequence\":1,\"payload\":{\"result\":{\"sessionId\":\"s\",\"actionSequence\":1,\"serverTick\":1,\"accepted\":true,\"payload\":{\"$type\":\"inventory.changed\",\"inventory\":{\"playerName\":\"p\",\"columns\":8,\"rows\":8,\"bag\":[],\"worn\":[]}}}}}",
             json);
         Assert.Null(Decode(json).Quickbar);
     }

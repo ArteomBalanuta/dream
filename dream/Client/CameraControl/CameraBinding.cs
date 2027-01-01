@@ -1,3 +1,4 @@
+using Dream.Client.Skills;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace Dream.Client.CameraControl;
@@ -36,7 +37,9 @@ public readonly record struct CameraBinding(Keys Key, MouseButton? Mouse)
 
     public bool IsAllowed => Mouse is { } button
         ? button is MouseButton.Middle or MouseButton.Button4 or MouseButton.Button5
-        : Key != Keys.Unknown && Enum.IsDefined(Key) && ReservedFor(this) is null;
+        : Key != Keys.Unknown && Enum.IsDefined(Key)
+            // K became the skills window's key later: one stored before stays, and that window moves aside.
+            && (Key == Keys.K || ReservedFor(this) is null);
 
     public bool IsDown(KeyboardState keys, MouseState mouse) =>
         Mouse is { } button ? mouse.IsButtonDown(button) : keys.IsKeyDown(Key);
@@ -80,6 +83,7 @@ public readonly record struct CameraBinding(Keys Key, MouseButton? Mouse)
             Keys.E => "Interact / pick up",
             Keys.V => "Inventory and character",
             Keys.Z => "Walk",
+            Keys.K => SkillsKey.Effect,
             // Windows reports Print Screen only as it comes up, so a polled binding on it would never fire.
             Keys.LeftSuper or Keys.RightSuper or Keys.Menu or Keys.PrintScreen => "the system",
             _ => null

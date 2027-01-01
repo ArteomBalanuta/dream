@@ -1,8 +1,11 @@
 using Dream.Client.Replication;
+using Dream.Client.Skills;
 using Dream.Rendering.Effects;
+using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using OpenTK.Mathematics;
 using Xunit;
@@ -136,5 +139,146 @@ public class ClientSnapshotCastApplierTests
         CastEventDelta[] casts = [new(PeerActorId, SkillKind.MeleeArc, Origin, Vector3.UnitX, 3.5f)];
 
         Assert.Equal(0, ClientSnapshotCastApplier.Apply(null!, Snapshot(casts), LocalActorId));
+    }
+
+    private static ServerSnapshotEnvelope CastSnapshot(
+        IReadOnlyList<CastEventDelta>? casts = null,
+        IReadOnlyList<CastEndDelta>? ends = null,
+        IReadOnlyList<StrengthenDelta>? strengthenings = null,
+        IReadOnlyList<CastEventDelta>? running = null) =>
+        Snapshot(casts) with { ServerTick = 500, CastEnds = ends, Strengthenings = strengthenings, RunningCasts = running };
+
+    private static List<string> ListenToRecords(SceneEventHub hub)
+    {
+        List<string> seen = [];
+        hub.Subscribe<CastStartReceived>(r => seen.Add(
+            $"start {r.Cast.ActorId} {r.Cast.SkillKey} {r.SnapshotTick} {(r.FromResync ? "resync" : "new")}"));
+        hub.Subscribe<CastEndReceived>(r => seen.Add($"end {r.End.ActorId} {r.End.Tick}"));
+        hub.Subscribe<StrengthenReceived>(r => seen.Add($"strengthen {r.Strengthening.ActorId} {r.Strengthening.EndTick}"));
+        return seen;
+    }
+
+    private static CastEventDelta Named(int actor, SkillKind kind, string key) =>
+        new(actor, kind, Origin, Vector3.UnitX, 5f, key, 490);
+
+    [Fact]
+    public void Publishes_The_Cast_Records()
+    {
+        (SceneEventHub hub, _) = Listen();
+        List<string> seen = ListenToRecords(hub);
+        ServerSnapshotEnvelope snapshot = CastSnapshot(
+            casts: [Named(LocalActorId, SkillKind.DashStrike, "skill.dash-strike"), Named(PeerActorId, SkillKind.MeleeArc, "skill.cleave")],
+            ends: [new CastEndDelta(LocalActorId, 400, 410, CastEndReason.Died)],
+            strengthenings: [new StrengthenDelta(PeerActorId, 480, 1120, 25)],
+            running: [Named(PeerActorId, SkillKind.LeapStrike, "skill.leap-slam")]);
+
+        ClientSnapshotCastApplier.Apply(hub, snapshot, LocalActorId);
+
+        Assert.Equal(
+            [
+                $"start {LocalActorId} skill.dash-strike 500 new",
+                $"start {PeerActorId} skill.cleave 500 new",
+                $"start {PeerActorId} skill.leap-slam 500 resync",
+                $"end {LocalActorId} 410",
+                $"strengthen {PeerActorId} 1120"
+            ],
+            seen);
+    }
+
+    [Fact]
+    public void New_Skills_Are_No_Old_Cast_Event()
+    {
+        (SceneEventHub hub, List<SkillCastEvent> old) = Listen();
+        List<string> records = ListenToRecords(hub);
+        ServerSnapshotEnvelope snapshot = CastSnapshot(
+            casts:
+            [
+                Named(PeerActorId, SkillKind.DashStrike, "skill.dash-strike"),
+                Named(PeerActorId, SkillKind.MeleeArc, "skill.cleave"),
+                Named(LocalActorId, SkillKind.MeleeArc, "skill.cleave")
+            ],
+            running: [Named(PeerActorId, SkillKind.MeleeArc, "skill.cleave")]);
+
+        int published = ClientSnapshotCastApplier.Apply(hub, snapshot, LocalActorId);
+
+        Assert.Equal(1, published);
+        Assert.Equal(SkillFxKind.Arc, Assert.Single(old).Kind);
+        Assert.Equal(4, records.Count);
+    }
+
+    [Fact]
+    public void Ends_Arrive_Without_Starts()
+    {
+        CastEndDelta end = new(PeerActorId, 400, 410, CastEndReason.LeftCombat);
+        StrengthenDelta strengthening = new(PeerActorId, 480, 1120, 25);
+        CastEventDelta running = Named(PeerActorId, SkillKind.LeapStrike, "skill.leap-slam");
+        ServerSnapshotEnvelope[] snapshots =
+        [
+            CastSnapshot(ends: [end]),
+            CastSnapshot(strengthenings: [strengthening]),
+            CastSnapshot(running: [running])
+        ];
+
+        foreach (ServerSnapshotEnvelope snapshot in snapshots)
+        {
+            SceneEventHub hub = new();
+            List<string> seen = ListenToRecords(hub);
+
+            Assert.Equal(0, ClientSnapshotCastApplier.Apply(hub, snapshot, LocalActorId));
+
+            Assert.Single(seen);
+        }
+    }
+
+    [Fact]
+    public void Actors_Are_Published_Last()
+    {
+        SceneEventHub hub = new();
+        List<string> seen = ListenToRecords(hub);
+        hub.Subscribe<CastActorsSeen>(r => seen.Add(
+            $"actors {r.Tick} {string.Join(',', r.Actors.Select(a => a.ActorId))} {(r.Complete ? "complete" : "withheld")}"));
+        ActorSnapshot peer = new(PeerActorId, CreatureKind.Player, "peer", Vector3.Zero, Vector3.UnitX, 100, 100, true);
+        ServerSnapshotEnvelope snapshot = CastSnapshot(
+            casts: [Named(PeerActorId, SkillKind.DashStrike, "skill.dash-strike")],
+            ends: [new CastEndDelta(PeerActorId, 400, 410, CastEndReason.Died)],
+            strengthenings: [new StrengthenDelta(PeerActorId, 480, 1120, 25)]) with { Actors = [peer] };
+
+        ClientSnapshotCastApplier.Apply(hub, snapshot, LocalActorId);
+
+        Assert.Equal(4, seen.Count);
+        Assert.Equal($"actors 500 {PeerActorId} complete", seen[^1]);
+
+        // A delta frame that named an actor the list does not carry withheld it.
+        seen.Clear();
+        ActorWireRecord[] records = [new(PeerActorId, ActorFieldGroups.None), new(12, ActorFieldGroups.None)];
+        ClientSnapshotCastApplier.Apply(
+            hub, Snapshot(null) with { ServerTick = 501, Actors = [peer], ActorFrame = new ActorWireFrame(9, 8, records) }, LocalActorId);
+        Assert.Equal([$"actors 501 {PeerActorId} withheld"], seen);
+
+        // An empty list is a list; no list at all is not.
+        seen.Clear();
+        ClientSnapshotCastApplier.Apply(hub, Snapshot(null) with { ServerTick = 502 }, LocalActorId);
+        ClientSnapshotCastApplier.Apply(hub, default, LocalActorId);
+        Assert.Equal(["actors 502  complete"], seen);
+    }
+
+    [Fact]
+    public void Each_List_Is_Read_Up_To_Its_Limit()
+    {
+        SceneEventHub hub = new();
+        List<string> seen = ListenToRecords(hub);
+        CastEventDelta[] casts = new CastEventDelta[65];
+        Array.Fill(casts, Named(PeerActorId, SkillKind.DashStrike, "skill.dash-strike"));
+        CastEndDelta[] ends = new CastEndDelta[65];
+        Array.Fill(ends, new CastEndDelta(PeerActorId, 400, 410, CastEndReason.Died));
+        StrengthenDelta[] strengthenings = new StrengthenDelta[65];
+        Array.Fill(strengthenings, new StrengthenDelta(PeerActorId, 480, 1120, 25));
+
+        ClientSnapshotCastApplier.Apply(hub, CastSnapshot(casts, ends, strengthenings, casts), LocalActorId);
+
+        Assert.Equal(64, seen.Count(s => s.EndsWith(" new", StringComparison.Ordinal)));
+        Assert.Equal(64, seen.Count(s => s.EndsWith(" resync", StringComparison.Ordinal)));
+        Assert.Equal(64, seen.Count(s => s.StartsWith("end ", StringComparison.Ordinal)));
+        Assert.Equal(64, seen.Count(s => s.StartsWith("strengthen ", StringComparison.Ordinal)));
     }
 }

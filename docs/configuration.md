@@ -199,7 +199,7 @@ The isometric play camera pans, rotates and zooms (`Dream.Client.CameraControl`;
 
 - **Edge pan**: the cursor in a margin along the window edge (`camera_edge_margin` px x UI scale, default 10) pans the view over the ground at `camera_pan_speed` m/s (default 14) scaled by zoom. It needs window focus and the cursor over the client area (polled from GLFW every frame, so moving to a second monitor stops it), a 0.12 s dwell in the margin (skipped while the cursor is clipped) and 0.25 s since focus or entry. Hovering the HUD does not block it; an inventory drag or a rotation drag does. Arrow keys pan too. The view stays within a leash of the player (16 m, capped by the derived `TacticalCameraLimits.LeashMetres`).
 - **Rotation**: holding the drag input (middle mouse by default) from over the world and moving rotates around the view target (`camera_rotate_sensitivity` degrees per pixel, default 0.3; the cursor shows Grab); the rotate left and right inputs (`,` and `.` by default) step by `camera_snap_step` (15, 30, 45 or 90; default 90, on a grid through 45°); `camera_snap_on_release` snaps a drag on release. W/A/S/D and edge pan stay screen-relative at any yaw.
-- **Rotation keys**: `camera_key_rotate_left` (default `comma`), `camera_key_rotate_right` (`period`) and `camera_key_rotate_drag` (`mouse_middle`) hold `mouse_middle`, `mouse4`, `mouse5` or a key name (OpenTK `Keys`, case ignored, for example `t`, `leftbracket`, `keypad4`). They are set on Options -> Key Bindings (click the row, press the new input; Esc cancels; Reset to defaults restores the three). Left and right mouse and every key the game already uses are refused (`CameraBinding.ReservedFor`). A missing, unknown or refused value takes its default; if two of the three then share an input, all three take their defaults. A step on a mouse button does not count over the HUD; a drag on a key does not start or hold while a chat line is open.
+- **Rotation keys**: `camera_key_rotate_left` (default `comma`), `camera_key_rotate_right` (`period`) and `camera_key_rotate_drag` (`mouse_middle`) hold `mouse_middle`, `mouse4`, `mouse5` or a key name (OpenTK `Keys`, case ignored, for example `t`, `leftbracket`, `keypad4`). They are set on Options -> Key Bindings (click the row, press the new input; Esc cancels; Reset to defaults restores the three). Left and right mouse and every key the game already uses are refused (`CameraBinding.ReservedFor`). `k` can no longer be chosen for a camera control; a stored one stays. A missing, unknown or refused value takes its default; if two of the three then share an input, all three take their defaults. A step on a mouse button does not count over the HUD; a drag on a key does not start or hold while a chat line is open.
 - **Zoom**: the wheel zooms between 10 m and the derived `TacticalCameraLimits.MaxDistance` (about 23.85 m, the farthest whose view at 21:9 still fits the sun shadow volume) by `camera_zoom_step` per notch (default 1.15), keeping the hovered enemy or ground point under the cursor. The wheel over any HUD panel does nothing. `camera_invert_zoom` flips it.
 - `Home` recentres on the player (twice within 0.4 s also resets yaw and zoom); `Y` switches between `follow` (the view moves with the player) and `free` (`camera_anchor`). `camera_return_seconds` > 0 drifts the view back to the player after that long without panning.
 - The camera options are on their own **Camera** screen: Options (main menu or pause menu) -> Camera, Back returns to Options. They moved off the Options screen because the rows pushed it past the 480-unit design height; a test pins that Options and Camera both fit. `Y` writes its new mode back to the settings (so the Free Camera row stays in step) and Game saves it to the client config.
@@ -285,6 +285,7 @@ Read only by `dream.Tests` (see `docs/build-and-run.md`, Testing):
 | `DREAM_W9_RUNS` | `Wave9NetworkMeasurementTests` | Repetitions per cell of the stall table (default 3). |
 | `DREAM_W9_SCENARIOS` | `Wave9NetworkMeasurementTests` | Comma-separated stall scenarios to run (default `SendStall,FrameStall,NetworkStall,Steady200Ms,Hitchy`). |
 | `DREAM_SOAK_REFERENCE_P99_MS` | `StoredWorldSoakTests.LongSoak_StoredWorld10k_115200Ticks_SixRestarts` | Optional. The tick p99 in milliseconds of `LongSoak_GeneratedReference_115200Ticks_SixRestarts` on the C0 build; when set, the stored soak fails if its own p99 exceeds it by more than 10%. |
+| `DREAM_ACCEPTANCE` | `NewSkillsAcceptanceFactAttribute` | `1` runs the acceptance tests of the new skills; otherwise they are skipped with a reason. One requirement is selected with `--filter "NewSkills=R023"`. |
 
 `DREAM_BULLET_PROFILER_STRESS_SECONDS` and `DREAM_TEST_MAX_COLLECTIONS` are test-only too and are described under Physics and Test Scheduling below.
 
@@ -614,16 +615,45 @@ Optional: a content directory without the file has no skills. It is read at star
 | Field | Meaning |
 | --- | --- |
 | `key`, `displayName`, `description`, `iconKey` | Required text. `iconKey` falls back to two-letter initials on the quickbar until art exists. |
-| `kind` | `MeleeArc`, `RangedBolt` or `SelfHeal`. |
+| `kind` | `MeleeArc`, `RangedBolt`, `SelfHeal`, or one of the eight with a timeline of their own: `MeleeSpin`, `LeapStrike`, `GroundWave`, `DashStrike`, `BoltFan`, `FallingStar`, `RingBurst`, `Shout`. The eight load and are checked, but cannot be cast yet: the server answers as for an unknown skill. |
 | `manaCost` | 0..1000. Required. |
 | `cooldownTicks` | 0..64000, at 64 ticks a second. Required. |
 | `range` | 0..64. `MeleeArc` and `RangedBolt` need it above 0. |
 | `arcDegrees` | 0..360. `MeleeArc` needs it above 0. |
-| `maxTargets` | 1..16; omitted on a `MeleeArc` means every target in the arc. |
+| `maxTargets` | 1..16. Omitted, it is 1 on a `RangedBolt` or `SelfHeal`, and on every other kind the skill hits every target it reaches. |
 | `damagePercent` | 0..1000, a percentage of the player's attack damage. `MeleeArc` and `RangedBolt` need it above 0. |
 | `healAmount` | 0..10000. `SelfHeal` needs it above 0. |
+| `marks` | The timeline, see below. Every kind but `RangedBolt` and `SelfHeal` needs it. |
+| `lockTicks` | 0..640, omitted is 0. Must be 0, the tick of the first mark, or the tick of the last mark but one. |
+| `radius` | 0..64. `MeleeSpin`, `LeapStrike`, `FallingStar` and `RingBurst` need it above 0. |
+| `width`, `height` | 0..16. `GroundWave`, `DashStrike` and `BoltFan` need both above 0. |
+| `bolts` | 1..8. `BoltFan` needs it. |
+| `spreadDegrees` | 0..180. Optional, on `BoltFan` only. |
+| `flightTicks` | 1..64. `BoltFan` needs it, and its release plus this must not pass the `End` mark. |
+| `clearAbove` | 0..16. `FallingStar` needs it above 0. |
+| `strengthenPercent` | 1..500. `Shout` needs it. |
+| `strengthenTicks` | 1..6400. `Shout` needs it. |
 
-`defaultQuickbar` holds at most 6 entries, for keys 1 to 6: `{"kind":"Skill","key":...}`, `{"kind":"Item","key":...}` or `{"kind":"None"}`. A missing skill, or an item with no `use`, stops the load. The bar is per character and per world (`player_quickbar_slots`, schema 13): a character who never bound a slot has no rows and sees this default, and the first bind stores all 6 slots.
+`range` is also needed above 0 by `LeapStrike`, `GroundWave`, `DashStrike`, `BoltFan` and `FallingStar`, and `damagePercent` by every one of the eight but `Shout`.
+
+A kind refuses what it does not take, also with the value 0. `RangedBolt` and `SelfHeal` take none of the fields from `marks` down, and `MeleeArc` only `marks`. Of `range`, `arcDegrees`, `damagePercent` and `healAmount`, each of the eight takes only those it needs.
+
+`marks` is an array of 2 to 8 `{"at":<tick>,"is":"<mark>"}`. Ticks are 0..640, counted from the cast, each above the one before. The names, their order and their number are fixed by the kind, and the last is always `End`:
+
+| `kind` | `marks`, in order |
+| --- | --- |
+| `MeleeArc` | `StrikeBegin`, `StrikeEnd`, `End` |
+| `MeleeSpin` | 1 to 6 `Strike`, `SpinEnd`, `End` |
+| `LeapStrike`, `DashStrike` | `Depart`, `HoldBegin`, `HoldEnd`, `Arrive`, `End` |
+| `GroundWave` | `Strike`, `WaveEnd`, `End` |
+| `BoltFan` | `Release`, `End` |
+| `FallingStar` | `Release`, `Impact`, `End` |
+| `RingBurst` | `Strike`, `RingFull`, `End` |
+| `Shout` | `Strike`, `End` |
+
+On a skill with `marks`, `cooldownTicks` must not be below the tick of `End`. On `LeapStrike` and `DashStrike`, the marks, `lockTicks` and `range` must also make a valid motion: the way ends at least 3 ticks after `HoldEnd` and no later than `lockTicks`, at no more than 0.45 m a tick. The server takes the striking window and the length of a `MeleeArc` swing from its marks, so a `MeleeArc` without `marks` no longer loads.
+
+`defaultQuickbar` holds at most 6 entries, for keys 1 to 6: `{"kind":"Skill","key":...}`, `{"kind":"Item","key":...}` or `{"kind":"None"}`. A missing skill, or an item with no `use`, stops the load. The bar is per character and per world (`player_quickbar_slots`, schema 13): a character who never bound a slot has no rows and sees this default, and the first bind stores all 6 slots. Leap Slam and Falling Star: hold the key to aim, let go to cast, `Esc` cancels.
 
 An item is a consumable when `items.json` gives it a `"use"` object: `{"restoreHealth":50,"restoreMana":0,"cooldownTicks":320}`. Each kind has its own cooldown. Using an item costs an inventory action from the budget and, unlike the other inventory actions, is refused while dead, as are skills; a potion with nothing to restore is refused and kept.
 
@@ -671,7 +701,7 @@ The project currently expects:
 
 ## Runtime Settings Flow
 
-`Esc` is the settings toggle, with one exception that holds on both HUD surfaces (classic and ImGui): with the inventory open and Settings closed, `Esc` closes the inventory and leaves Settings shut (it used to open Settings over it). From play, or with Settings open, `Esc` toggles Settings as before. When settings are visible:
+`Esc` is the settings toggle, with one exception that holds on both HUD surfaces (classic and ImGui): with the inventory open and Settings closed, `Esc` closes the inventory and leaves Settings shut (it used to open Settings over it). With Settings closed, `Esc` first cancels a held skill aim, then closes the skills window, each before any open vendor, dialogue, trade window or inventory. Otherwise, from play or with Settings open, `Esc` toggles Settings as before. When settings are visible:
 
 - the OS cursor is shown (the sprite cursor is not drawn)
 - gameplay input is paused and the current click goal is cancelled
@@ -687,6 +717,8 @@ When settings are hidden, gameplay input resumes. The `V` inventory overlay does
 - Right click, Building mode: pick a cell; walk until it is within 2.4 m if it is further than 2.5 m, then place once.
 - A click on the bar, an open window or an ImGui panel never moves the character, and neither does a drag that began there.
 - `W`, `A`, `S`, `D`, mouse look and left-click-as-attack are gone. `Space` (jump), `Left Ctrl` (noclip descend), `F`, `0`, `1`, `2`, `V`, `Esc` and `F3` are unchanged. Clicks are ignored while noclip is on.
+- `K`: the skills window; drag a skill or a consumable from it onto the quickbar. If you turned the camera with `K` before, the window uses `L`, `O` or `J`; Options -> Key Bindings shows which.
+- `1` to `6`: the quickbar. Leap Slam and Falling Star: hold the key to aim, let go to cast, `Esc` cancels.
 
 For floor-size changes, the current flow is:
 

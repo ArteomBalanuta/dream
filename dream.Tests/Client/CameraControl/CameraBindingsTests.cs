@@ -129,6 +129,26 @@ public sealed class CameraBindingsTests
         Assert.Equal(0, store.Writes);
     }
 
+    [Fact]
+    public void K_Belongs_To_The_Skills_Window()
+    {
+        Store store = new();
+        CameraBindingEditor editor = store.Editor();
+        editor.Begin(CameraBindingAction.RotateLeft);
+
+        editor.Press(Key(Keys.K));
+
+        Assert.Equal("K is used by Skills.", editor.Message);
+        Assert.Equal(0, store.Writes);
+
+        // What a player chose before the window existed stays.
+        Assert.True(Key(Keys.K).IsAllowed);
+        Assert.Equal(Key(Keys.K), CameraBinding.Parse("k"));
+        TacticalCameraSettings stored = TacticalCameraSettings.Default with { RotateLeftBinding = Key(Keys.K) };
+        Assert.Equal(Key(Keys.K), stored.Sanitized().RotateLeftBinding);
+        Assert.Equal(Key(Keys.K), Load("camera_key_rotate_left=k").RotateLeftBinding);
+    }
+
     [Theory]
     [InlineData(MouseButton.Left, "Left mouse is used by Move / attack.")]
     [InlineData(MouseButton.Right, "Right mouse is used by Combat / build.")]
