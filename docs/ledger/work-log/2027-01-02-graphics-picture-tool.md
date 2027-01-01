@@ -65,8 +65,8 @@ R242, R243 and R264 are green; nothing that was green turned red. Still red, and
 | R038, R237, R240, R244, R245 | a second forward gait |
 | R289 | the clips of the action table |
 | R031, R256, R272 | a complete first set |
-| R200 (lofts) | `GreyHare.glb` of the creature skill is not in git |
-| R204 | the same at the base |
+| R200 | the loft its test builds is refused as inside out, at the base too |
+| R204 | `GreyHare.glb` of the creature skill is not in git, at the base too |
 | R202, R203, R205 | the quick group under their watch: checks pass 300 s when all run at once. The shipped-items check at the base; that one, the cuirass, plates and assets checks on the branch |
 
 ## Tests changed on purpose
