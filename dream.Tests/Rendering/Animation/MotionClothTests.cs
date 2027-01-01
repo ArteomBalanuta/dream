@@ -1,5 +1,6 @@
 using Dream.Rendering.Animation;
 using Dream.Rendering.Contracts;
+using Dream.Tests.Utilities;
 using OpenTK.Mathematics;
 using Xunit;
 using Xunit.Abstractions;
@@ -371,10 +372,10 @@ public sealed class MotionClothTests(ITestOutputHelper output)
 
         Frames(120);
         Assert.True(bodies[0].Trail() > .12f, $"the cloak of a runner trails by {bodies[0].Trail():0.000}");
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Frames(600);
 
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // Rounds of 20 times 30 frames. The runtime charges its own tier-up work to this thread now and then; the
+        // cloth's allocations would be in every round.
+        AllocationAssert.AtMost(0, () => Frames(30));
     }
 
     private void Measure(string name, ClothBody body, float duration)
