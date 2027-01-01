@@ -1,4 +1,6 @@
+using Dream.Rendering.Core;
 using Dream.Rendering.Effects;
+using Dream.Simulation.Content;
 using Dream.Rendering.SkillContracts;
 using Vector3 = OpenTK.Mathematics.Vector3;
 
@@ -14,6 +16,12 @@ public sealed class SkillFxDirector
     public const int HeldBudget = 512;
 
     public SkillFxDirector(ISkillFxStage stage, ISkillFxWorld world)
+        : this(stage, world, new LookTable(), ContentCatalog.Shipped, RenderFaultLog.Shared)
+    {
+    }
+
+    internal SkillFxDirector(
+        ISkillFxStage stage, ISkillFxWorld world, ILooks looks, ContentCatalog content, IRenderFaultSink faults)
     {
         ArgumentNullException.ThrowIfNull(stage);
         ArgumentNullException.ThrowIfNull(world);
