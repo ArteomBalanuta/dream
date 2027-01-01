@@ -1,5 +1,5 @@
 """The two shipped items, measured on their files: closed and bound as their kind asks, the cuirass in its bands and
-over every region it hides, the sword's grip, length and place in the fist, and kind and tier as the game has them.
+over every region it hides and not baked black where it shows, the sword's grip, length and place in the fist, and kind and tier as the game has them.
 
 Every rule has a made-up bad example that it must refuse.
 Usage: python check_shipped_items.py [--full] [--only PATTERN]
@@ -33,6 +33,10 @@ METRE = 1.408
 # so that it is never the far side of the suit
 NEAR_BEHIND, SAME_SIDE = fit.NEAR, .10
 OUTLINE = 4            # pixels of a region in one view that may stick out past the suit's outline
+DARKEST_OPEN = .45     # the occlusion channel of outward surface that a pose shows head on
+HEAD_ON = .8           # the cosine between such a surface's normal and the way to the eye
+# rightly darker, with the shade each may have: at the widest of each hip the belt folds back on itself
+DARKER = {"main.belt": .41}
 
 failures: list[str] = []
 
@@ -367,6 +371,70 @@ def table_faults(name: str, kind: str | None, tier: str) -> list[str]:
     return wrong
 
 
+def chart_spans() -> tuple:
+    """(chart name, first face, end face) of the shipped cuirass, whose file holds one part: from the module."""
+    labels()            # refuses a file that does not have the module's points
+    charts = _plate.cuirass(1.0)
+    return kit.build_mesh(charts, kit.layout(charts, _plate.CUIRASS["texture"]))[0].parts
+
+
+def outward_samples(mesh, surface) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Places on the outer faces of the shipped item: (face, weights of its corners), and the occlusion painted there.
+
+    Outer faces are those of a part named for a plate or a layer itself, not for its inside or its edges.
+    """
+    outer = [np.arange(first, end) for name, first, end in mesh.parts if name.count(".") == 1]      # "main.back"
+    shares = np.array(((1, 1, 1), (4, 1, 1), (1, 4, 1), (1, 1, 4))) / np.array((3, 6, 6, 6))[:, None]
+    faces = np.repeat(np.concatenate(outer), len(shares))
+    weights = np.tile(shares, (len(faces) // len(shares), 1))
+    uv = np.einsum("nk,nkc->nc", weights, mesh.uvs[mesh.faces[faces]])
+    side = surface.shape[0]
+    at = np.clip((uv * side).astype(int), 0, side - 1)
+    return faces, weights, surface[at[:, 1], at[:, 0], 0] / 255
+
+
+def open_and_dark(rig, body, worn, hides, surface, poses) -> dict[str, tuple[int, float, float]]:
+    """For each part of `worn`: how many of its places a pose shows head on that are darker than DARKEST_OPEN, the
+    darkest of them, and how many of all it shows are so.
+
+    A place under another plate, or deep in a crease, is not seen head on by any view, so its shade is not held.
+    """
+    hidden = np.zeros(len(body.faces), bool)
+    for name, first, end in body.parts:
+        hidden[first:end] = name in hides
+    faces, weights, shade = outward_samples(worn, surface)
+    dark = np.flatnonzero(shade < DARKEST_OPEN)
+    shown, showing = np.zeros(len(faces), bool), np.concatenate([worn.faces, body.faces[~hidden] + len(worn.positions)])
+    for _, turns in poses:
+        joints = kit.pose(rig, turns)
+        dressed, bare = kit.skin(rig, worn, joints)[0], kit.skin(rig, body, joints)[0]
+        positions = np.concatenate([dressed, bare])
+        corners = dressed[worn.faces[faces]]
+        places = np.einsum("nk,nkc->nc", weights, corners)
+        normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
+        for _, camera in fit.views():
+            seen = np.flatnonzero((normals @ camera[2] > HEAD_ON) & ~shown)
+            if not len(seen):
+                continue
+            frame = fit.frame_of(positions, camera)
+            drawn, _ = fit.picture(positions, showing, camera, frame)
+            low = frame[0]
+            x = ((places[seen] @ camera[0] - low[0]) * fit.PX).astype(int)
+            y = ((low[1] - places[seen] @ camera[1]) * fit.PX).astype(int)
+            # the picture shows that very face there; the faces of `worn` come first
+            shown[seen[drawn[y, x] == faces[seen]]] = True
+    names = np.empty(len(worn.faces), object)
+    for name, first, end in worn.parts:
+        names[first:end] = name
+    found = {}
+    for name in sorted({names[face] for face in faces}):
+        mine = names[faces] == name
+        bad = mine & shown & (shade < DARKEST_OPEN)
+        found[name] = (int(bad.sum()), float(shade[bad].min()) if bad.any() else 1.0, int((mine & shown).sum()))
+    return found
+
+
 # cases ---------------------------------------------------------------------------------------
 
 def surfaces() -> None:
@@ -444,6 +512,23 @@ def hides() -> None:
     expect(calm_faults(coverage(rig, body, item(CUIRASS), more, clip_poses()[:1])), "a hidden thigh passes at rest")
 
 
+def shade() -> None:
+    """No outward surface of the cuirass that a range pose shows is baked dark by a limb that moves away."""
+    rig, body = kit.load_rig(), shipped("animations/players/human.glb").mesh
+    listed, asset = manifest(CUIRASS)["hides"], shipped(f"animations/equipment/{CUIRASS}.glb")
+    surface, worn = asset.textures["surface"], dataclasses.replace(asset.mesh, parts=chart_spans())
+    found = open_and_dark(rig, body, worn, listed, surface, fit_poses())
+    for name, (dark, darkest, seen) in found.items():
+        print(f"shade {name}: {dark} of {seen} places shown head on under {DARKEST_OPEN}"
+              + (f", down to {darkest:.2f}" if dark else ""))
+        expect(not dark or darkest >= DARKER.get(name, DARKEST_OPEN),
+               f"{name}: {dark} of {seen} places shown head on are darker than {DARKEST_OPEN}, down to {darkest:.2f}")
+    black = surface.copy()
+    black[..., 0] = 0
+    expect(any(dark for dark, _, _ in open_and_dark(rig, body, worn, listed, black, fit_poses()[:1]).values()),
+           "a black cuirass passes")
+
+
 def sword() -> None:
     rig, mesh = kit.load_rig(), item(SWORD)
     body = shipped("animations/players/human.glb").mesh
@@ -473,7 +558,7 @@ def tables() -> None:
     expect(table_faults(CUIRASS, None, "Common"), "another tier passes")
 
 
-CASES = (surfaces, budgets, binding, bands, hides, sword, tables)
+CASES = (surfaces, budgets, binding, bands, hides, shade, sword, tables)
 
 
 def main() -> int:
