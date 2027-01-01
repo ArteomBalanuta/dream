@@ -7,6 +7,7 @@ using Dream.Simulation.Enemies;
 using Dream.Simulation.Players;
 using Dream.Simulation.Rules;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using Dream.Simulation.World.Geometry;
 
@@ -73,6 +74,9 @@ internal interface IAuthoritativeCombatHost
     // The reach in metres of the attacker's primary attack (WeaponReach of the equipped main-hand item). The
     // default is the unarmed reach, so a host that does not model equipment attacks bare-handed.
     float ResolveAttackReach(PlayerSessionId attacker) => WeaponReach.UnarmedMetres;
+
+    // The percent of their damage the attacker deals at the tick, on top of the skill's own.
+    int DamageDealtPercent(PlayerSessionId attacker, ulong tick) => 100;
 }
 
 // Resolves an authoritative combat use: the seeded attack roll, the enemy or destructible cube it
@@ -744,6 +748,17 @@ internal sealed class AuthoritativeCombatResolver
         ResolveArc(message, skill, origin, direction, combatant, tick, hitSet, ref targetsHit, ref damageApplied);
         return targetsHit;
     }
+
+    public int ResolveStrike(
+        PlayerActionMessage message,
+        SkillDefinition skill,
+        in StrikeShape shape,
+        Vector3 wallOrigin,
+        PlayerCombatant caster,
+        ulong tick,
+        HashSet<long> hitSet,
+        int maxNew)
+        => throw new NotImplementedException();
 
     private static long HitKey(CreatureKind kind, int actorId) => ((long)kind << 32) | (uint)actorId;
 
