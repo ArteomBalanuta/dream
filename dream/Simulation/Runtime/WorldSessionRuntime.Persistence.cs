@@ -263,7 +263,9 @@ public sealed partial class WorldSessionRuntime : IRuntimePersistenceHost
             return false;
         }
 
-        position = target.Position;
+        // A leap or dash carries the body through the air and through figures; a player saved there would
+        // load there, so the take-off is saved until the arrival.
+        position = PlayerOf(sessionId)?.BodyMotion.RestPosition(target.Position) ?? target.Position;
         facing = target.Facing;
         currentHealth = target.Combatant.Health.CurrentHealth;
         maxHealth = target.Combatant.Health.MaxHealth;
