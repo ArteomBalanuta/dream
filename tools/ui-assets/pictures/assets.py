@@ -131,6 +131,11 @@ class Sources:
         return Clip(float(data.times[-1]), data.meta.get("strike"))
 
 
+def drop(sources: Sources, name: str) -> list[Part]:
+    """The parts of the item's <id>.drop.glb, lying on the ground, for rig_height 1.2."""
+    raise NotImplementedError
+
+
 def _facts(name: str, text: bytes, contract: dict) -> dict:
     """The parts of a manifest that a picture uses, held to the contract."""
     fields, regions = contract["fields"], kit.load_rig().regions

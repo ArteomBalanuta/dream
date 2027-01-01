@@ -25,6 +25,43 @@ class Job(NamedTuple):
     size: str              # "real" or "enlarged"
     lines: list            # of the label
     path: str
+    longest: bool = False  # an enlarged picture is measured by its longer side, not by its height
+
+
+class Buffers(NamedTuple):
+    """One row per covered pixel."""
+    rows: np.ndarray       # in a picture of `shape`
+    columns: np.ndarray
+    owner: np.ndarray      # number of the part
+    surface: actor_look.Surface
+    view: np.ndarray       # (N,3) unit, towards the camera
+    shape: tuple[int, int]  # height, width: just the figure
+    origin: tuple[float, float]  # pixel x, y of the model's (0,0,0), from the top left corner; may lie outside
+
+
+class Cut(NamedTuple):
+    image: np.ndarray      # (h,w,4) uint8: alpha 255 on the figure, else 0
+    origin: tuple[float, float]
+
+
+def buffers(parts, camera: dict, rig_height: float, yaw: float, zoom: float = 1.) -> Buffers:
+    """What the camera sees of `parts` before any light. Zoom 1 is the real size."""
+    raise NotImplementedError
+
+
+def shaded(found: Buffers, parts, look: str) -> np.ndarray:
+    """(N,3) 0..1, each part with the tint of its tier."""
+    raise NotImplementedError
+
+
+def cut(parts, camera: dict, rig_height: float, look: str, yaw: float, zoom: float = 1.) -> Cut:
+    """The figure alone: no ground, label or margin."""
+    raise NotImplementedError
+
+
+def project(points: np.ndarray, camera: dict, rig_height: float, yaw: float, zoom: float = 1.) -> np.ndarray:
+    """(N,2) pixels of model points from the pixel of (0,0,0)."""
+    raise NotImplementedError
 
 
 def _projected(job: Job, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
