@@ -29,8 +29,7 @@ internal static class TimesOfDay
             for (int b = a + 1; b < times.Length; b++)
             {
                 float hue = (Hue(times[a]) - Hue(times[b])).Length;
-                float degrees = MathHelper.RadiansToDegrees(MathF.Acos(Math.Clamp(
-                    Vector3.Dot(SurfaceLight.Direction(times[a]).Normalized(), SurfaceLight.Direction(times[b]).Normalized()), -1f, 1f)));
+                float degrees = DegreesApart(times[a], times[b]);
                 if (hue < LeastHue && degrees < LeastDegrees)
                 {
                     alike.Add($"{Names[a]} and {Names[b]} {hue:0.000} apart in hue and {degrees:0} degrees apart");
@@ -40,6 +39,14 @@ internal static class TimesOfDay
 
         return alike;
     }
+
+    // Whether two times of day are lit from one side, whatever the colour of their light.
+    public static bool OneDirection(in FrameLighting first, in FrameLighting second) => DegreesApart(first, second) < LeastDegrees;
+
+    // The angle between the directions the two lights come from.
+    public static float DegreesApart(in FrameLighting first, in FrameLighting second) =>
+        MathHelper.RadiansToDegrees(MathF.Acos(Math.Clamp(
+            Vector3.Dot(SurfaceLight.Direction(first).Normalized(), SurfaceLight.Direction(second).Normalized()), -1f, 1f)));
 
     // The largest change of the light on any face from one entry to the next, the last to the first included.
     public static float LargestStep(FrameLighting[] day)

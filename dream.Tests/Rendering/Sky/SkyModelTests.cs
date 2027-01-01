@@ -67,7 +67,9 @@ public class SkyModelTests
         // What did not change: the fog colour and the actor params.
         FrameLighting legacy = FrameLighting.ReferenceNoon;
         Assert.Equal(legacy.FogColor.Xyz, noon.FogColor.Xyz);
-        Assert.Equal(legacy.Params.Yzw, noon.Params.Yzw);
+        Assert.Equal(legacy.Params.Y, noon.Params.Y);
+        Assert.Equal(legacy.Params.Z, noon.Params.Z);
+        Assert.Equal(1f, expected.Params.W);
         Assert.Equal(SkyModelKeyframes.DayExposure, noon.Params.X);
 
         // What did: the sun is 50 degrees high and stands on the camera's side of the world.
@@ -255,8 +257,64 @@ public class SkyModelTests
         }
     }
 
+    // The light of noon and of midnight comes from different sides, whatever its colour.
     [Fact]
-    public void EveryTime_HorizonIsFogDirectionsAreUnitAndMoonIsOppositeSun()
+    public void NoonAndMidnight_LightFromAtLeastTwentyDegreesApart()
+    {
+        Vector3 noon = StrongestLight(SkyModel.Evaluate(Noon).Lighting).Direction;
+        Vector3 midnight = StrongestLight(SkyModel.Evaluate(Midnight).Lighting).Direction;
+
+        float degrees = MathHelper.RadiansToDegrees(MathF.Acos(Math.Clamp(Vector3.Dot(noon.Normalized(), midnight.Normalized()), -1f, 1f)));
+
+        Assert.True(degrees >= 20f, $"noon and midnight light from {degrees} degrees apart");
+    }
+
+    // Azimuth from +X towards +Z, height above the horizon.
+    [Theory]
+    [InlineData(0f, 75f, 50f)]
+    [InlineData(22f, 117f, 41.6f)]
+    public void Moon_StandsWhereTheNightNeedsIt(float hour, float azimuth, float height)
+    {
+        Vector3 moon = SkyModel.Evaluate(Hour(hour)).MoonDirection;
+
+        Assert.InRange(MathHelper.RadiansToDegrees(MathF.Atan2(moon.Z, moon.X)), azimuth - 0.5f, azimuth + 0.5f);
+        Assert.InRange(MathHelper.RadiansToDegrees(MathF.Asin(moon.Y)), height - 0.5f, height + 0.5f);
+    }
+
+    [Theory]
+    [InlineData(7.5f)]
+    [InlineData(10f)]
+    [InlineData(11f)]
+    [InlineData(12f)]
+    [InlineData(13f)]
+    [InlineData(14f)]
+    [InlineData(16.5f)]
+    public void FigureLight_IsFullByDay(float hour)
+    {
+        Assert.Equal(1f, SkyModel.Evaluate(Hour(hour)).Lighting.Params.W);
+    }
+
+    [Fact]
+    public void FigureLight_IsExactlyOffFromSunsetToSunrise_AndNeverJumps()
+    {
+        float previous = SkyModel.Evaluate((Samples - 1) / (float)Samples).Lighting.Params.W;
+        for (int i = 0; i < Samples; i++)
+        {
+            float t = i / (float)Samples;
+            float share = SkyModel.Evaluate(t).Lighting.Params.W;
+            if (t <= Hour(6f) || t >= Hour(18f))
+            {
+                Assert.Equal(0f, share);
+            }
+
+            Assert.InRange(share, 0f, 1f);
+            Assert.True(MathF.Abs(share - previous) < 0.01f, $"jump of {share - previous} at sample {i}");
+            previous = share;
+        }
+    }
+
+    [Fact]
+    public void EveryTime_HorizonIsFogDirectionsAreUnitAndMoonStandsBesideThePointOppositeSun()
     {
         for (int i = 0; i < Samples; i++)
         {
@@ -266,7 +324,14 @@ public class SkyModelTests
             Assert.Equal(1f, sky.MoonDirection.Length, 4);
             Assert.Equal(1f, sky.Lighting.SunDirection.Xyz.Length, 4);
             Assert.Equal(1f, sky.Lighting.MoonDirection.Xyz.Length, 4);
-            Assert.Equal(-sky.SunDirection, sky.MoonDirection);
+            // As high as the point opposite the sun, and 60 degrees beside it about the vertical, from +X towards +Z.
+            Vector3 opposite = -sky.SunDirection;
+            Assert.Equal(opposite.Y, sky.MoonDirection.Y, 5);
+            float turn = MathF.Atan2(
+                (opposite.X * sky.MoonDirection.Z) - (opposite.Z * sky.MoonDirection.X),
+                Vector2.Dot(opposite.Xz, sky.MoonDirection.Xz));
+            Assert.Equal(60f, MathHelper.RadiansToDegrees(turn), 2);
+            Assert.Equal(sky.MoonDirection, sky.Lighting.MoonDirection.Xyz);
             Assert.Equal(sky.SunDirection, sky.Lighting.SunDirection.Xyz);
             if (sky.SunDirection.Y < -sky.SunDiscAngularRadius)
             {
