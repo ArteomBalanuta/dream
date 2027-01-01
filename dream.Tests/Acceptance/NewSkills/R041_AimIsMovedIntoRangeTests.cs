@@ -1,6 +1,7 @@
 using Dream.Client.CameraControl;
 using Dream.Simulation.Enemies;
 using Dream.Tests.Acceptance.NewSkills.Support;
+using Dream.Tests.Acceptance.NewSkills.Support.Aiming;
 using Dream.Tests.Acceptance.NewSkills.Support.Authority;
 using Dream.Tests.Support;
 using Dream.Tests.Utilities;
@@ -20,17 +21,20 @@ public sealed class R041_AimIsMovedIntoRangeTests
     // at Falling Star's range.
     private const float Beyond = 0.5f;
 
-    // Half the side of the square of ground that is looked at, in pixels.
-    private const int Patch = 14;
+    // How far to the side of the farthest place the same patch of ground is looked at, for comparison.
+    private const float Beside = 8f;
 
     [NewSkillsAcceptanceFact(Id)]
     public void APointerBeyondTheRangeCastsAtTheFarthestPlaceAndTheMarkShowsIt()
     {
-        // Good: cast, the effect at the range, a mark that changes the picture there.
-        Assert.True(Faults(new Seen(true, 6.8f, 0.2f, 0.01f), 7f).Count == 0, $"{Id}: the measure refuses a good cast");
-        Assert.True(Faults(new Seen(false, 0f, 0.2f, 0.01f), 7f).Count == 1, $"{Id}: the measure takes a cast that did not happen");
-        Assert.True(Faults(new Seen(true, 3f, 0.2f, 0.01f), 7f).Count == 1, $"{Id}: the measure takes an effect short of the range");
-        Assert.True(Faults(new Seen(true, 7f, 0.01f, 0.01f), 7f).Count == 1, $"{Id}: the measure takes an unmarked place");
+        MarkMeasure.ProveOnExamples(Id);
+        (Mark ring, Mark bare) = ThinRing();
+
+        // Good: cast, the effect at the range, a mark on the ground there.
+        Assert.True(Faults(new Seen(true, 6.8f, ring, bare), 7f).Count == 0, $"{Id}: the measure refuses a good cast with a thin ring");
+        Assert.True(Faults(new Seen(false, 0f, ring, bare), 7f).Count == 1, $"{Id}: the measure takes a cast that did not happen");
+        Assert.True(Faults(new Seen(true, 3f, ring, bare), 7f).Count == 1, $"{Id}: the measure takes an effect short of the range");
+        Assert.True(Faults(new Seen(true, 7f, bare, bare), 7f).Count == 1, $"{Id}: the measure takes an unmarked place");
 
         Fighter? helper = null;
         Stage.Run(Id, stage =>
@@ -66,17 +70,25 @@ public sealed class R041_AimIsMovedIntoRangeTests
                 Vector3 farthest = feet + (way * range);
                 stage.Point(pointer.X, pointer.Y);
                 stage.Step(10);
-                Vector2 mark = stage.ToPixel(farthest);
-                Shot before = stage.WorldPicture();
-                stage.Step(10);
-                Shot still = stage.WorldPicture();
+
+                // Some pictures without the mark, to tell what moves by itself.
+                List<Shot> without = [];
+                for (int i = 0; i < 3; i++)
+                {
+                    without.Add(stage.WorldPicture());
+                    stage.Step(7);
+                }
 
                 Keys key = Keys.D1 + slot;
                 stage.Keys = TestKeyboard.Down(key);
                 stage.Step(20);
                 Shot aiming = stage.WorldPicture();
-                float noise = Difference(before, still, mark);
-                float marked = Difference(still, aiming, mark);
+                // The mark within the radius of the strike around the farthest place, and the same patch beside it.
+                float radius = Casting.Row(skill).Radius + 0.25f;
+                Vector3 side = new Vector3(-way.Z, 0f, way.X) * Beside;
+                Vector3 control = InPicture(stage, farthest + side) ? farthest + side : farthest - side;
+                Mark at = MarkMeasure.Read(without, aiming, MarkMeasure.Disc(farthest, radius).Select(stage.ToPixel));
+                Mark beside = MarkMeasure.Read(without, aiming, MarkMeasure.Disc(control, radius).Select(stage.ToPixel));
 
                 // Held, then let go: that casts. A leap is measured by where the body comes down, a star by an enemy
                 // at the farthest place.
@@ -97,7 +109,7 @@ public sealed class R041_AimIsMovedIntoRangeTests
                 float reached = enemy == null
                     ? Vector3.Dot(stage.Body.Position - start, way)
                     : stage.Arena.HitsOn(enemy).Count() > hits ? range : 0f;
-                failed.AddRange(Faults(new Seen(cast, reached, marked, noise), range).Select(f => $"{skill}: {f}"));
+                failed.AddRange(Faults(new Seen(cast, reached, at, beside), range).Select(f => $"{skill}: {f}"));
                 if (enemy != null)
                 {
                     stage.Arena.Hold(enemy, new Vector3(10f, 1f, 50f));
@@ -108,11 +120,10 @@ public sealed class R041_AimIsMovedIntoRangeTests
         }, before: arena => helper = arena.Join("beside", Casting.Start + new Vector3(-8f, 0f, 5f)));
     }
 
-    private sealed record Seen(bool Cast, float Reached, float Marked, float Noise);
+    private sealed record Seen(bool Cast, float Reached, Mark At, Mark Beside);
 
     // Reached: how far towards the pointer the skill took effect. Within 1 m of the range (own reading: the size of the
-    // body and the step of landing). A mark changes the picture by 0.02 of full brightness above what changes by itself
-    // (own reading).
+    // body and the step of landing). What counts as a mark on the ground is MarkMeasure's.
     private static List<string> Faults(Seen seen, float range)
     {
         List<string> found = [];
@@ -125,9 +136,9 @@ public sealed class R041_AimIsMovedIntoRangeTests
             found.Add($"took effect {seen.Reached:0.0} m towards the pointer, its range is {range:0} m");
         }
 
-        if (seen.Marked < seen.Noise + 0.02f)
+        if (!MarkMeasure.Drawn(seen.At, seen.Beside))
         {
-            found.Add($"no mark at the farthest place while the key is held: the picture there changes by {seen.Marked:0.000}, {seen.Noise:0.000} by itself");
+            found.Add($"no mark at the farthest place while the key is held: {seen.At.Share:P0} of the ground there changes, {seen.Beside.Share:P0} beside it");
         }
 
         return found;
@@ -155,20 +166,35 @@ public sealed class R041_AimIsMovedIntoRangeTests
         return pixel.X >= 2f && pixel.Y >= 2f && pixel.X < size.X - 2f && pixel.Y < size.Y - 2f;
     }
 
-    private static float Difference(Shot a, Shot b, Vector2 at)
+    // A made-up ring 10 cm wide at the radius of a strike, seen from above, and the ground beside it.
+    private static (Mark At, Mark Beside) ThinRing()
     {
-        float sum = 0f;
-        int count = 0;
-        for (int y = Math.Max(0, (int)at.Y - Patch); y < Math.Min(a.Height, (int)at.Y + Patch); y++)
+        const int Wide = 600;
+        const int High = 200;
+        const float PerMetre = 25f;
+        const float Radius = 3f;
+        Vector2 middle = new(High / 2f, High / 2f);
+        Shot Made(bool ring)
         {
-            for (int x = Math.Max(0, (int)at.X - Patch); x < Math.Min(a.Width, (int)at.X + Patch); x++)
+            float[] rgb = new float[Wide * High * 3];
+            for (int y = 0; y < High; y++)
             {
-                Vector3 d = a[x, y] - b[x, y];
-                sum += (MathF.Abs(d.X) + MathF.Abs(d.Y) + MathF.Abs(d.Z)) / 3f;
-                count++;
+                for (int x = 0; x < Wide; x++)
+                {
+                    float away = (new Vector2(x + 0.5f, y + 0.5f) - middle).Length / PerMetre;
+                    Vector3 colour = ring && MathF.Abs(away - Radius) <= 0.05f ? new(0.9f, 0.8f, 0.2f) : new(0.3f, 0.4f, 0.2f);
+                    int i = (((High - 1 - y) * Wide) + x) * 3;
+                    (rgb[i], rgb[i + 1], rgb[i + 2]) = (colour.X, colour.Y, colour.Z);
+                }
             }
+
+            return new Shot(Wide, High, rgb);
         }
 
-        return count == 0 ? 0f : sum / count;
+        Shot[] without = [Made(false), Made(false)];
+        Shot with = Made(true);
+        Mark Around(Vector3 centre) => MarkMeasure.Read(without, with,
+            MarkMeasure.Disc(centre, Radius + 0.25f).Select(p => middle + (p.Xz * PerMetre)));
+        return (Around(Vector3.Zero), Around(new Vector3(Beside * 2f, 0f, 0f)));
     }
 }
