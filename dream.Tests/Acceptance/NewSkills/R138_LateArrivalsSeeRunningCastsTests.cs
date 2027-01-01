@@ -70,7 +70,7 @@ public sealed class R138_LateArrivalsSeeRunningCastsTests
         }, SeenRun.Width, SeenRun.Height, before: arena =>
         {
             crier = arena.Join("crier", SeenRun.Caster);
-            SeenFigure.Douse(crier);
+            SeenFigure.Douse(crier, "R138");
             cried = crier.MustCast(Cry, Vector3.UnitZ);
         });
 

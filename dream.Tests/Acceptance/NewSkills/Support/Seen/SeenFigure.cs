@@ -21,10 +21,10 @@ internal static class SeenFigure
         stage.Step(20);
     }
 
-    public static void Douse(Fighter fighter)
+    public static void Douse(Fighter fighter, string id)
     {
         Answer answer = fighter.Send(Torch);
-        Xunit.Assert.True(answer.Accepted, $"U15: the torch could not be put away: {answer.Reason}");
+        Xunit.Assert.True(answer.Accepted, $"{id}: the torch could not be put away: {answer.Reason}");
     }
 
     public static AnimatedModelInstance? Instance(Stage stage, int actorId)

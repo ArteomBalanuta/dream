@@ -35,6 +35,9 @@ internal sealed record CastSeen(string Skill, string Toward)
 // classes that look at the same casts. One scene per direction, so that no single test runs into the runner's hang limit.
 internal static class SeenRun
 {
+    // The name of the shared runs, which serve several ids. A test that reads them puts its own id in front.
+    public const string Id = "second-client";
+
     public const int Width = 640;
     public const int Height = 400;
 
@@ -87,8 +90,8 @@ internal static class SeenRun
         Vector3 way = Directions[toward];
         List<CastSeen> seen = [.. Skills.Select(skill => new CastSeen(skill, toward)
         {
-            Accepted = SeenServer.Refusal(skill) is null,
-            Reason = SeenServer.Refusal(skill) ?? ""
+            Accepted = SeenServer.Refusal(skill, Id) is null,
+            Reason = SeenServer.Refusal(skill, Id) ?? ""
         })];
         // A scene takes seconds to build; there is nothing to watch when the server casts none of them.
         if (!seen.Any(c => c.Accepted))
@@ -96,7 +99,7 @@ internal static class SeenRun
             return seen;
         }
 
-        Stage.Run("U15", stage =>
+        Stage.Run(Id, stage =>
         {
             stage.ShowHour(12f);
             stage.Place(Onlooker);
@@ -119,7 +122,7 @@ internal static class SeenRun
         SkillTiming timing = skill.Timing;
         stage.Dev("clear 100");
         Fighter caster = stage.Arena.Join(name, Caster);
-        SeenFigure.Douse(caster);
+        SeenFigure.Douse(caster, Id);
         // Whirlwind lets its caster turn, so there the caster looks along the way. The others have to turn the figure
         // by themselves: the caster's commands look the other way.
         caster.Facing = skill.Kind == SkillKind.MeleeSpin ? way : -way;

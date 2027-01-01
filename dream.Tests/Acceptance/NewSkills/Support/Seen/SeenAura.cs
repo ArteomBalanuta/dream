@@ -54,13 +54,13 @@ internal static class SeenAura
     {
         AuraSeen own = new();
         AuraSeen other = new();
-        if (SeenServer.Refusal(Key) is { } reason)
+        if (SeenServer.Refusal(Key, SeenRun.Id) is { } reason)
         {
             own.Problem = other.Problem = $"the server refused War Cry: {reason}";
             return (own, other);
         }
 
-        Stage.Run("U15", stage =>
+        Stage.Run(SeenRun.Id, stage =>
         {
             Xunit.Assert.True(ContentCatalog.Shipped.TryGetSkill(Key, out SkillDefinition cry), $"the content has no {Key}");
             stage.ShowHour(12f);
@@ -113,7 +113,7 @@ internal static class SeenAura
     {
         stage.Place(SeenRun.Onlooker);
         Fighter caster = stage.Arena.Join("seen-aura", SeenRun.Caster);
-        SeenFigure.Douse(caster);
+        SeenFigure.Douse(caster, SeenRun.Id);
         stage.StepUntil("the second player's figure", () => SeenFigure.Instance(stage, caster.ActorId) is not null);
         stage.Step(30);
         Shot[] before = Sample(stage);
