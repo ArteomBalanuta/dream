@@ -188,6 +188,29 @@ public sealed class CastStrengtheningTests
         Assert.Empty(Run(rig, 2));
     }
 
+    // The shout strikes and its player leaves before the next snapshot has told anybody.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_Shout_Not_Yet_Told_Leaves_With_Its_Player(bool secondary)
+    {
+        using CastRig rig = new(A, B);
+        PlayerSessionId caster = secondary ? B : A;
+        Assert.True(Assert.Single(rig.Send(rig.Request(caster, 1, Cry))).Accepted);
+        rig.Tick(13);
+        rig.Runtime.ExportServerSnapshotEnvelope();
+        rig.Tick(1);
+        Assert.NotEqual(0UL, rig.Seat(caster).StrengthenEndTick);
+        var actorId = rig.Target(caster).ActorId;
+
+        rig.Runtime.DetachRemoteSession(caster);
+        rig.Host.JoinSession("cry-c", "Carol");
+        Assert.Equal(actorId, rig.Target(new PlayerSessionId("cry-c")).ActorId);
+        rig.Tick(1);
+
+        Assert.Null(rig.Runtime.ExportServerSnapshotEnvelope().Strengthenings);
+    }
+
     // Killed by an enemy in the very tick of the strike, before the strike is looked at.
     [Theory]
     [InlineData(false)]
