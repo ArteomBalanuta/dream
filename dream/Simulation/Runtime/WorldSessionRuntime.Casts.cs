@@ -10,7 +10,7 @@ using Dream.Simulation.World;
 
 namespace Dream.Simulation.Runtime;
 
-// A request for a skill that moves its caster waits for its command. The casts that run: an accepted one stays listed until its last mark has passed, unless its caster dies,
+// A request for one of the castable skills waits for its command. The casts that run: an accepted one stays listed until its last mark has passed, unless its caster dies,
 // leaves Combat mode or goes. Mana and cooldown are spent at the start and never refunded.
 public sealed partial class WorldSessionRuntime
 {
@@ -43,10 +43,24 @@ public sealed partial class WorldSessionRuntime
         cast.Direction = direction;
         cast.Started = started;
         cast.Target = started.Target ?? default;
+        cast.HeldEye = started.Origin;
+        cast.LiveBolts = skill.Kind == SkillKind.BoltFan
+            ? (1u << Math.Clamp(skill.Bolts, 0, SkillShapes.MaxBolts)) - 1u
+            : 0u;
         _casts.Add(cast);
     }
 
-    private static bool IsCastable(SkillKind kind) => kind is SkillKind.LeapStrike or SkillKind.DashStrike;
+    // Everything but Cleave, Bolt and Mend, which the action step resolves itself.
+    private static bool IsCastable(SkillKind kind) =>
+        kind is not (SkillKind.MeleeArc or SkillKind.RangedBolt or SkillKind.SelfHeal);
+
+    // The content is looked up whatever the case of the key. A castable skill is asked for by its exact key.
+    private static bool TryGetRequestedSkill(
+        string? key,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SkillDefinition? skill) =>
+        ContentCatalog.Shipped.TryGetSkill(key ?? string.Empty, out skill)
+        && skill != null
+        && (!IsCastable(skill.Kind) || string.Equals(skill.Key, key, StringComparison.Ordinal));
 
     // Takes the requests of castable skills out of the queued actions before the tick moves anybody, so that
     // a cast starts in the tick of its command. The action step only accepts their numbers.
@@ -77,8 +91,7 @@ public sealed partial class WorldSessionRuntime
     private void TakeCastRequest(ulong serverTick, PlayerActionMessage message)
     {
         if (message.Payload is not SkillUseIntent intent
-            || !ContentCatalog.Shipped.TryGetSkill(intent.SkillKey ?? string.Empty, out SkillDefinition? skill)
-            || skill == null
+            || !TryGetRequestedSkill(intent.SkillKey, out SkillDefinition? skill)
             || !IsCastable(skill.Kind)
             || !_sessions.TryGet(message.SessionId, out ConnectedPlayer? player)
             || player == null
@@ -149,7 +162,7 @@ public sealed partial class WorldSessionRuntime
         return PlayerOf(sessionId)?.BodyMotion.IsActive == true;
     }
 
-    // Checks a cast of a skill that moves its caster and starts it. The first refusal is the answer and has
+    // Checks a cast of a castable skill and starts it. The first refusal is the answer and has
     // cost nothing; startSequence is the command that is step 0 of the motion.
     internal AuthoritativeActionResult StartCast(
         PlayerActionMessage message,
@@ -188,6 +201,13 @@ public sealed partial class WorldSessionRuntime
             refusal = CastChecks.Of(landing.Problem);
         }
 
+        Vector3 starPlace = default;
+        if (refusal == CastRefusal.None && skill.Kind == SkillKind.FallingStar)
+        {
+            refusal = CastChecks.CheckStarPlace(
+                skill, Map, body.GetWorldPosition(), context.CombatRayOrigin, intent.AimPoint!.Value, out starPlace);
+        }
+
         if (refusal == CastRefusal.None)
         {
             // The last refusal, and it moves nobody when it refuses.
@@ -215,7 +235,12 @@ public sealed partial class WorldSessionRuntime
             skill.Range,
             skill.Key,
             tick,
-            skill.Kind == SkillKind.LeapStrike ? landing.Ground : null);
+            skill.Kind switch
+            {
+                SkillKind.LeapStrike => landing.Ground,
+                SkillKind.FallingStar => starPlace,
+                _ => null
+            });
         AddCast(message, skill, combatant, direction, started);
         QueueCastEvent(started);
         return new AuthoritativeActionResult(
@@ -230,6 +255,9 @@ public sealed partial class WorldSessionRuntime
     // strike, since an earlier cast of the same pass may have killed them.
     private void AdvanceCasts(ulong tick)
     {
+        // Before any strike, so that an older wave of a shouter is raised on the tick of the shout.
+        BeginStrengthenings(tick);
+
         // A strike publishes events but never adds a cast, so the list is stable while walking it.
         int write = 0;
         for (int read = 0; read < _casts.Count; read++)
@@ -251,6 +279,41 @@ public sealed partial class WorldSessionRuntime
 
         _casts.RemoveRange(write, _casts.Count - write);
         _struckCastTick = tick;
+    }
+
+    // A shout strengthens its caster from the tick its strike is due, if they still stand there to shout it.
+    // Whoever does not is left to KeepCast, which drops the cast and tells its end.
+    private void BeginStrengthenings(ulong tick)
+    {
+        foreach (SkillCast cast in _casts)
+        {
+            int age = (int)(tick - cast.StartTick);
+            if (cast.Skill.Kind != SkillKind.Shout
+                || cast.Announced
+                || age < cast.Skill.Timing.TickOf(SkillMarkKind.Strike)
+                || cast.Skill.Timing.IsOver(age)
+                || !_sessions.TryGet(cast.Message.SessionId, out ConnectedPlayer? player)
+                || player == null
+                || !TryResolveAuthoritativePlayerTarget(
+                    cast.Message.SessionId, out _, out IAuthoritativePlayerTarget? target)
+                || target == null
+                || !ReferenceEquals(target.Combatant, cast.Caster)
+                || !target.IsSpawned
+                || !target.IsAlive
+                || !cast.Caster.Health.IsAlive
+                || target.InteractionMode != PlayerInteractionMode.Combat)
+            {
+                continue;
+            }
+
+            // A second shout sets start and end anew.
+            player.StrengthenStartTick = tick;
+            player.StrengthenEndTick = tick + (ulong)Math.Max(0, cast.Skill.StrengthenTicks);
+            player.StrengthenPercent = cast.Skill.StrengthenPercent;
+            QueueStrengthening(new StrengthenDelta(
+                cast.ActorId, player.StrengthenStartTick, player.StrengthenEndTick, player.StrengthenPercent));
+            cast.Announced = true;
+        }
     }
 
     // Drops the casts of whoever died or left Combat mode, except that a cut that has not struck yet is left to
@@ -275,6 +338,31 @@ public sealed partial class WorldSessionRuntime
 
         _casts.RemoveRange(write, _casts.Count - write);
         EndMotionsOfTheDead();
+        EndStrengtheningsOfTheDead();
+    }
+
+    // With or without a cast; leaving Combat mode does not end a strengthening. A walk by index allocates nothing.
+    private void EndStrengtheningsOfTheDead()
+    {
+        ulong tick = CurrentServerTick;
+        var players = _sessions.Players;
+        for (int i = 0; i < players.Count; i++)
+        {
+            ConnectedPlayer player = players[i];
+            if (player.StrengthenEndTick <= tick
+                || !TryResolveAuthoritativePlayerTarget(player.SessionId, out _, out IAuthoritativePlayerTarget? target)
+                || target == null
+                || target.IsAlive)
+            {
+                continue;
+            }
+
+            QueueStrengthening(new StrengthenDelta(
+                player.ActorId, player.StrengthenStartTick, tick, player.StrengthenPercent));
+            player.StrengthenStartTick = 0;
+            player.StrengthenEndTick = 0;
+            player.StrengthenPercent = 0;
+        }
     }
 
     // Also of a caster whose cast is gone already: a way goes on after leaving Combat mode.

@@ -66,7 +66,8 @@ public sealed partial class WorldSessionRuntime
             _pendingCastEvents.Count == 0 ? null : _pendingCastEvents.ToArray())
         {
             ActorDelta = _actorDeltaChain.Next(CurrentServerTick, actors),
-            CastEnds = TakePendingCastEnds()
+            CastEnds = TakePendingCastEnds(),
+            Strengthenings = TakePendingStrengthenings()
         };
 
         _pendingWorldMutations.Clear();

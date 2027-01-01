@@ -35,6 +35,37 @@ public sealed partial class WorldSessionRuntime
         return ends;
     }
 
+    // Exported and cleared like the ends.
+    private readonly List<StrengthenDelta> _pendingStrengthenings = [];
+
+    private const int MaxPendingStrengthenings = 256;
+
+    internal void QueueStrengthening(in StrengthenDelta delta)
+    {
+        if (_pendingStrengthenings.Count < MaxPendingStrengthenings)
+        {
+            _pendingStrengthenings.Add(delta);
+        }
+    }
+
+    // For a seat that is given up: a start or renewal not yet told must not reach the next one on its actor id.
+    // An end that a death queued stays, for the clients that know the start.
+    private void DropUntoldStrengthenings(int actorId) =>
+        _pendingStrengthenings.RemoveAll(delta => delta.ActorId == actorId && delta.EndTick > CurrentServerTick);
+
+    // Null when there is none, so the wire carries no list at all.
+    private StrengthenDelta[]? TakePendingStrengthenings()
+    {
+        if (_pendingStrengthenings.Count == 0)
+        {
+            return null;
+        }
+
+        StrengthenDelta[] strengthenings = _pendingStrengthenings.ToArray();
+        _pendingStrengthenings.Clear();
+        return strengthenings;
+    }
+
     // Each running cast as the start the clients were told; null when none runs.
     internal IReadOnlyList<CastEventDelta>? CaptureRunningCasts()
     {

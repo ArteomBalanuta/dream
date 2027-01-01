@@ -34,7 +34,8 @@ public sealed partial class WorldSessionRuntime
         }
     }
 
-    // Leap Slam strikes around the caster's eye as it is then; Dash Strike along the body's last step.
+    // Wave, ring and bolts strike from where the caster's eye was at their release, Dash Strike along the body's
+    // last step, and everything else around the eye as it is then.
     private void StrikeAlongTheWay(SkillCast cast, IAuthoritativePlayerTarget caster, int age, ulong tick)
     {
         Vector3 eye = caster.EyePosition;
@@ -52,19 +53,66 @@ public sealed partial class WorldSessionRuntime
                 previousEye = motion.LastStepFrom + eyeOffset;
             }
         }
+        else if (ReleaseAge(cast.Skill) is int release)
+        {
+            // Followed up to the release rather than taken on it, so that it cannot be missed.
+            if (age <= release)
+            {
+                cast.HeldEye = eye;
+            }
+
+            eye = cast.HeldEye;
+        }
 
         StrikePlace place = new(eye, previousEye, cast.Direction, cast.Target);
-        if (SkillShapes.TryStrike(cast.Skill, age, place, bolt: 0, out StrikeShape shape))
+        if (cast.Skill.Kind == SkillKind.BoltFan)
         {
-            _combatResolver.ResolveStrike(
-                cast.Message,
-                cast.Skill,
-                shape,
-                shape.Centre,
-                cast.Caster,
-                tick,
-                cast.HitSet,
-                cast.Skill.MaxTargets - cast.HitSet.Count);
+            StrikeBolts(cast, place, age, tick);
+        }
+        else if (SkillShapes.TryStrike(cast.Skill, age, place, bolt: 0, out StrikeShape shape))
+        {
+            // Each turn of the blade may hit the same target again.
+            if (cast.Skill.Kind == SkillKind.MeleeSpin)
+            {
+                cast.HitSet.Clear();
+            }
+
+            Strike(cast, shape, tick, cast.Skill.MaxTargets - cast.HitSet.Count);
         }
     }
+
+    // One target for each bolt, which is spent on it. The shared hit set gives each target one bolt.
+    private void StrikeBolts(SkillCast cast, in StrikePlace place, int age, ulong tick)
+    {
+        for (int bolt = 0; bolt < SkillShapes.MaxBolts; bolt++)
+        {
+            uint bit = 1u << bolt;
+            if ((cast.LiveBolts & bit) != 0
+                && SkillShapes.TryStrike(cast.Skill, age, place, bolt, out StrikeShape shape)
+                && Strike(cast, shape, tick, Math.Min(1, cast.Skill.MaxTargets - cast.HitSet.Count)) > 0)
+            {
+                cast.LiveBolts &= ~bit;
+            }
+        }
+    }
+
+    // Walls are seen from the middle of a ball and the start of a lane.
+    private int Strike(SkillCast cast, in StrikeShape shape, ulong tick, int maxNew) =>
+        _combatResolver.ResolveStrike(
+            cast.Message,
+            cast.Skill,
+            shape,
+            shape.Centre,
+            cast.Caster,
+            tick,
+            cast.HitSet,
+            maxNew);
+
+    // The age at which a wave, a ring or the bolts are let go; null for what stays with the caster or its place.
+    private static int? ReleaseAge(SkillDefinition skill) => skill.Kind switch
+    {
+        SkillKind.GroundWave or SkillKind.RingBurst => skill.Timing.TickOf(SkillMarkKind.Strike),
+        SkillKind.BoltFan => skill.Timing.TickOf(SkillMarkKind.Release),
+        _ => null
+    };
 }
