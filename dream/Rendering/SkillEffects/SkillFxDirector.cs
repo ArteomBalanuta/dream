@@ -34,6 +34,11 @@ public sealed class SkillFxDirector
     private const float AuraFadeSeconds = 0.2f;
     private const float Nonsense = 1e6f;             // no place, age or mark of the game is this large
 
+    // What has to stay free beyond the reserve before a cast gets a better form than in the frame before. It is more
+    // than the extras of the own cast come and go by, so that no form changes back and forth with them.
+    private const int SpareQuads = 24;
+    private const float SpareArea = HeldQuads.MaxArea / 10f;
+
     // The groups of WriteHeld, after the aiming mark, in the order in which they are written.
     private const int OwnCast = 0;
     private const int FallingMark = 1;
@@ -54,6 +59,7 @@ public sealed class SkillFxDirector
         public float LastStrike;
         public float ArriveSeconds;                  // +infinity without an Arrive mark
         public LookDetail Detail;
+        public LookRoom Room;                        // of its core in the last frame that wrote it
         public ulong Fired;
         public float Running;                        // the age, also when the cast has ended
         public float EndedAt;
@@ -113,6 +119,7 @@ public sealed class SkillFxDirector
     private readonly (bool Own, float Strength, LookLight Light)[] _lights = new (bool, float, LookLight)[MaxLights];
     private int _lightCount;
     private readonly (int Slot, int Group, float Distance)[] _order = new (int, int, float)[MaxCasts];
+    private readonly (int Quads, float Area)[] _least = new (int, float)[MaxCasts];
     private readonly CastView[] _views = new CastView[MaxCasts];
     private readonly Slot[] _viewSlots = new Slot[MaxCasts];
     private readonly (Strengthening Held, Vector3 Feet, float Strength, float Distance)[] _auras =
@@ -193,25 +200,24 @@ public sealed class SkillFxDirector
         // The own casts whole, core and extras.
         for (; next < count && _order[next].Group == OwnCast; next++)
         {
-            Write(_slots[_order[next].Slot], extras: false);
-            Write(_slots[_order[next].Slot], extras: true);
+            Slot own = _slots[_order[next].Slot];
+            Write(own, extras: false, LookRoom.Enough);
+            Write(own, extras: true, LookRoom.Enough);
         }
 
         int others = next;
+        (int Quads, float Area) after = Reserve(others, count);
         for (; next < count; next++)
         {
-            Write(_slots[_order[next].Slot], extras: false);
+            after = (after.Quads - _least[next].Quads, after.Area - _least[next].Area);
+            WriteCore(_slots[_order[next].Slot], after);
         }
 
-        _held.Strength = 1f;
-        for (int i = 0; i < _auraCount; i++)
-        {
-            AuraLook.Write(in _auras[i].Held, _auras[i].Strength, _auras[i].Feet, in _frame, _held);
-        }
-
+        WriteAuras();
         for (int i = others; i < count; i++)
         {
-            Write(_slots[_order[i].Slot], extras: true);
+            Slot slot = _slots[_order[i].Slot];
+            Write(slot, extras: true, slot.Room);
         }
 
         _held.Strength = 1f;
@@ -253,7 +259,7 @@ public sealed class SkillFxDirector
         Slot struck = _viewSlots[index];
         if (struck.Look == SkillLook.Multishot && struck.StruckTargets < MaxStruck)
         {
-            LookFrame look = FrameOf(struck);
+            LookFrame look = FrameOf(struck, struck.Room);
             try
             {
                 MultishotLook.Struck(in look, place, struck.StruckTargets++, struck.Far ? _heard : _stage);
@@ -500,6 +506,7 @@ public sealed class SkillFxDirector
         slot.Used = true;
         slot.Silent = false;
         slot.Detail = detail;
+        slot.Room = LookRoom.Enough;
         slot.Fired = 0;
         slot.Body = default;
         slot.HasBody = false;
@@ -620,7 +627,7 @@ public sealed class SkillFxDirector
 
         try
         {
-            LookFrame look = FrameOf(slot);
+            LookFrame look = FrameOf(slot, LookRoom.Enough);
             if (slot.Cues)
             {
                 Fire(slot, in look);
@@ -663,7 +670,7 @@ public sealed class SkillFxDirector
         }
     }
 
-    private LookFrame FrameOf(Slot slot)
+    private LookFrame FrameOf(Slot slot, LookRoom room)
     {
         Vector3 eye = EyeNow(slot);
         return new LookFrame
@@ -671,7 +678,7 @@ public sealed class SkillFxDirector
             Cast = slot.View,
             Skill = slot.Skill,
             Detail = slot.Detail,
-            Room = LookRoom.Enough,
+            Room = room,
             Age = slot.Age,
             BodyAge = MathF.Min(slot.Running, slot.BodyStopsAt),
             Fade = slot.Fade,
@@ -836,7 +843,68 @@ public sealed class SkillFxDirector
         return count;
     }
 
-    private void Write(Slot slot, bool extras)
+    // What the others need at the least: each of their cores, and the auras. It is measured by writing each and
+    // taking it back.
+    private (int Quads, float Area) Reserve(int from, int count)
+    {
+        (int Count, float Area) start = _held.Save();
+        (int Quads, float Area) all = default;
+        for (int i = from; i < count; i++)
+        {
+            Write(_slots[_order[i].Slot], extras: false, LookRoom.Least);
+            _least[i] = (_held.Count - start.Count, _held.Area - start.Area);
+            all = (all.Quads + _least[i].Quads, all.Area + _least[i].Area);
+            _held.Restore(start);
+        }
+
+        WriteAuras();
+        all = (all.Quads + _held.Count - start.Count, all.Area + _held.Area - start.Area);
+        _held.Restore(start);
+        return all;
+    }
+
+    // The best form that leaves room for what comes after it; where none does, the least, as far as it fits. Only
+    // the mark of a Falling Star has a form of its own for little room.
+    private void WriteCore(Slot slot, (int Quads, float Area) after)
+    {
+        if (TryWriteCore(slot, LookRoom.Enough, after) ||
+            (slot.Look == SkillLook.FallingStar && TryWriteCore(slot, LookRoom.Little, after)))
+        {
+            return;
+        }
+
+        slot.Room = LookRoom.Least;
+        Write(slot, extras: false, LookRoom.Least);
+    }
+
+    private bool TryWriteCore(Slot slot, LookRoom room, (int Quads, float Area) after)
+    {
+        bool better = room < slot.Room;
+        int quads = after.Quads + (better ? SpareQuads : 0);
+        float area = after.Area + (better ? SpareArea : 0f);
+        (int Count, float Area) before = _held.Save();
+        int refused = _held.Refused;
+        Write(slot, extras: false, room);
+        if (_held.Refused == refused && _held.Count + quads <= _held.Room && _held.Area + area <= HeldQuads.MaxArea)
+        {
+            slot.Room = room;
+            return true;
+        }
+
+        _held.Restore(before);
+        return false;
+    }
+
+    private void WriteAuras()
+    {
+        _held.Strength = 1f;
+        for (int i = 0; i < _auraCount; i++)
+        {
+            AuraLook.Write(in _auras[i].Held, _auras[i].Strength, _auras[i].Feet, in _frame, _held);
+        }
+    }
+
+    private void Write(Slot slot, bool extras, LookRoom room)
     {
         if (slot.Silent)
         {
@@ -847,7 +915,7 @@ public sealed class SkillFxDirector
         _held.Strength = slot.Fade;
         try
         {
-            LookFrame look = FrameOf(slot);
+            LookFrame look = FrameOf(slot, room);
             if (extras)
             {
                 _looks.WriteExtras(slot.Look, in look, _held);
