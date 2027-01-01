@@ -4,7 +4,7 @@ using Dream.Simulation.SkillContracts;
 namespace Dream.Client.Skills;
 
 // What a snapshot says about casts, one record per entry and for every actor, published by
-// ClientSnapshotCastApplier: starts first, then early ends, then strengthenings.
+// ClientSnapshotCastApplier: starts first, then early ends, then strengthenings, then the actors.
 
 // SnapshotTick is the tick of the snapshot that brought it. FromResync marks an entry of runningCasts:
 // a cast that was already running, not one that began now.

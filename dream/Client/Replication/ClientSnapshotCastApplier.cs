@@ -9,7 +9,7 @@ namespace Dream.Client.Replication;
 // Turns what a snapshot says about casts into events. A peer's Cleave, Bolt or Mend becomes a SkillCastEvent,
 // so it draws here: the same event the local player's own cast publishes (ClientSkillCastPublisher), and
 // FxEventBridge stays the only consumer. Every start, early end and strengthening, of every actor, becomes
-// a record of CastEvents.cs for the cast book. Presentation only.
+// a record of CastEvents.cs for the cast book, and so does the actor list. Presentation only.
 // Runs on the frame thread, so nothing here throws: a bad event is skipped. Plain for loop, no LINQ,
 // no closures; the apply path is held to 0 bytes by ApplierAllocationTests.
 public static class ClientSnapshotCastApplier
@@ -35,6 +35,15 @@ public static class ClientSnapshotCastApplier
         PublishStarts(events, snapshot.RunningCasts, snapshot.ServerTick, fromResync: true);
         PublishEnds(events, snapshot.CastEnds);
         PublishStrengthenings(events, snapshot.Strengthenings);
+
+        // Last, so that a start of an actor who is gone is there to be removed, and a real end of a dead one
+        // is there before the death.
+        if (snapshot.Actors is { } actors)
+        {
+            events.Publish(new CastActorsSeen(
+                snapshot.ServerTick, actors, !ClientSnapshotActorCompleteness.WithholdsActors(snapshot)));
+        }
+
         return published;
     }
 
