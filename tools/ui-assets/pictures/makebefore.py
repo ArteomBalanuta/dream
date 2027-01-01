@@ -14,7 +14,7 @@ Exit: 0 done, or nothing differs; 1 --check found a difference; 2 wrong use.
 The art of that commit is still in the tree: the old part models, rigid figures and drops have not changed since, so no
 old checkout is needed. All pictures are in the light `neutral`, from 18 m, at yaw 45 and 225, cut to the figure, with
 alpha 0 around it. index.json lists for each key its files, and for each file its frames: `x` and `width` of the frame
-in the file, `origin` the pixel of the model's (0,0,0) measured from the frame's top left corner, and `ground` in world
+in the file, `origin` the pixel of the model's (0,0,0) measured from the top left corner of the file, and `ground` in world
 units. drops.json names the model and scale of each id's old drop.
 
 Keys: a visual id (alone), set.<name> and player (the old figure), villager.<name>, enemy.<name>.<gait> (12 frames),
@@ -140,7 +140,7 @@ def _picture(frames, camera, rig_height: float, yaw: float, zoom: float, coarse:
         tall, wide = cut.image.shape[:2]
         image[top:top + tall, x:x + wide] = cut.image
         listed.append({"x": x, "width": wide,
-                       "origin": [round(float(cut.origin[0]), 2), round(float(cut.origin[1]) + top, 2)],
+                       "origin": [round(float(cut.origin[0]) + x, 2), round(float(cut.origin[1]) + top, 2)],
                        "ground": [round(float(v), 5) + 0.0 for v in ground]})
         x += wide
     if coarse:  # the kept pictures have to stay small; no colour moves by more than 2
