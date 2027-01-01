@@ -47,7 +47,7 @@ Bundles are built from the last commit, not from the working tree. On Linux, unp
 
 ## Controls
 
-Isometric click-to-move; `Esc` always backs out one layer (chat, then an open vendor, dialogue or trade window, then the inventory, then the pause menu).
+Isometric click-to-move; `Esc` always backs out one layer (chat, then a held skill aim, then the skills window, then an open vendor, dialogue or trade window, then the inventory, then the pause menu).
 
 - Right mouse button: walk to the clicked ground cell; on an enemy it sets an attack goal; in Building mode it places a cube.
 - Left mouse button: the character faces the cursor, and in Combat mode holding the button attacks.
@@ -57,6 +57,7 @@ Isometric click-to-move; `Esc` always backs out one layer (chat, then an open ve
 - `Q` / `R`: drink the first healing / mana potion in the bag. `E`: pick up the nearest item or talk to the nearest NPC.
 - Camera: `,` / `.` rotate left / right, hold the middle mouse button and drag to rotate freely (all three can be changed under Options -> Key Bindings); arrow keys or the screen edge pan; the mouse wheel zooms; `Home` recentres; `Y` switches between the following and the free camera.
 - `V`: inventory and character windows. `Enter`: chat. `Tab` (held): the online list. `Esc`: pause menu.
+- `K`: the skills window; drag a skill or a consumable from it onto the quickbar. If you turned the camera with `K` before, the window uses `L`, `O` or `J`; Options -> Key Bindings shows which.
 - Developer keys, only where the server allows dev commands (`DREAM_DEV_COMMANDS=1`, or your own Single Player server): `0` noclip and `F` freeze. `F3` swaps the HUD when `admin_hud=1` or `DREAM_ADMIN_HUD=1` is set.
 
 ## Documentation

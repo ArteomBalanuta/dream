@@ -7,7 +7,7 @@ using OpenTK.Mathematics;
 namespace Dream.Rendering.SkillUi;
 
 // The window of skills and consumables, at the left edge so that the bag and the character window fit beside it.
-// The HUD is to call it: TakeDrop before the bag's window, which takes any drop; Build after the chat; BuildGhost
+// The HUD calls it: TakeDrop before the bag's window, which takes any drop; Build after the chat; BuildGhost
 // after the bar. Allocates nothing per frame.
 public static class SkillsWindow
 {
@@ -51,6 +51,9 @@ public static class SkillsWindow
         set => _current = value;
     }
 
+    // Whether a drag with this payload came out of this window.
+    internal static bool Owns(int payload) => payload is >= SkillPayload and < ItemPayload + 100;
+
     // A drag out of this window released over a quickbar tile asks for that binding.
     public static void TakeDrop(IUiInput i, in UiLayout l)
     {
@@ -61,7 +64,7 @@ public static class SkillsWindow
 
         state.Hosted = true;
         int payload = i.ActiveDragPayload;
-        if (payload < SkillPayload || payload >= ItemPayload + 100 || !i.TryEndDrag(out _, out Vector2 drop))
+        if (!Owns(payload) || !i.TryEndDrag(out _, out Vector2 drop))
         {
             return;
         }

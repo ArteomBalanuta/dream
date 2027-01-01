@@ -2,7 +2,6 @@ using Dream.Client.Input;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Hud;
 using Dream.Simulation.Inventory;
-using OpenTK.Mathematics;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 
 namespace Dream.Client.Scenes;
@@ -69,8 +68,7 @@ public partial class PlayScene
         QuickbarSlotSnapshot entry = _quickbarHud.Slot(slot);
         if (entry.Kind == QuickbarEntryKind.Skill)
         {
-            SendEconomyIntent(new SkillUseIntent(entry.Key, ResolveSkillAim()));
-            return true;
+            return PressSkill(slot, entry.Key);
         }
 
         if (entry.Kind == QuickbarEntryKind.Item && _quickbarHud.TryGetItemTarget(slot, out int bagSlot, out long itemId))
@@ -81,10 +79,6 @@ public partial class PlayScene
 
         return false;
     }
-
-    // The direction a skill is aimed in. Null is the server's own view ray (where the player faces). This
-    // is the one hook for aiming from the cursor: it only has to return the eye-to-cursor direction here.
-    private Vector3? ResolveSkillAim() => null;
 
     // A tile clicked with the inventory open moves to the next entry in the cycle (see
     // QuickbarHudState.NextEntry). One bind intent; the server validates it and answers with the

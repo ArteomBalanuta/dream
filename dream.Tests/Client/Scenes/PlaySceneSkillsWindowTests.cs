@@ -84,6 +84,23 @@ public sealed class PlaySceneSkillsWindowTests
     }
 
     [Fact]
+    public async Task The_Admin_Hud_Closes_The_Window()
+    {
+        await using Fixture f = await Fixture.StartAsync();
+        SkillsWindow.Current = null;
+        Update(f.Scene, false);
+        Hud();
+        Press(f.Scene);
+        Assert.True(IsOpen);
+
+        Update(f.Scene, false, classic: false);
+        Assert.False(IsOpen);
+        Update(f.Scene, false);
+        Assert.False(IsOpen);
+        Assert.False(f.Scene.TryEscapeSkills());
+    }
+
+    [Fact]
     public async Task What_Blocks_The_Key()
     {
         await using Fixture f = await Fixture.StartAsync();
