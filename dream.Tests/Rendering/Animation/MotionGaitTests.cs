@@ -43,17 +43,57 @@ public sealed class MotionGaitTests
         Assert.Equal("idle", rig.Pose.Report.Clip);
     }
 
+    [Theory]
+    [InlineData(1f / 30f)]
+    [InlineData(1f / 60f)]
+    [InlineData(1f / 144f)]
+    public void AHeldMovementKeepsTheGaitThroughAShortStandstillOnly(float frame)
+    {
+        MotionRig rig = new();
+        rig.Move(1f);
+        rig.Run(.5f, frame);
+
+        rig.Facts = rig.Facts with { Velocity = Vector3.Zero, MoveIntent = true };
+        rig.Run(.1f, frame);
+        Assert.Equal("forward-walk", rig.Pose.Report.Clip);
+
+        rig.Run(.4f, frame);
+        Assert.Equal("idle", rig.Pose.Report.Clip);
+    }
+
     [Fact]
-    public void AHeldMovementKeepsTheGaitThroughZeroSpeed()
+    public void AfterAHeldStandstillTheFigureWalksAgain_AndEachStandstillIsCountedAnew()
+    {
+        MotionRig rig = new();
+        rig.Move(1f);
+        rig.Run(.5f);
+        rig.Facts = rig.Facts with { Velocity = Vector3.Zero, MoveIntent = true };
+        rig.Run(1f);
+        Assert.Equal("idle", rig.Pose.Report.Clip);
+
+        for (int i = 0; i < 4; i++)
+        {
+            rig.Move(1f);
+            rig.Step();
+            Assert.Equal("forward-walk", rig.Pose.Report.Clip);
+
+            rig.Facts = rig.Facts with { Velocity = Vector3.Zero, MoveIntent = true };
+            rig.Run(.1f);
+            Assert.Equal("forward-walk", rig.Pose.Report.Clip);
+        }
+    }
+
+    [Fact]
+    public void WithoutAHeldMovementAStopIdlesAtOnce()
     {
         MotionRig rig = new();
         rig.Move(1f);
         rig.Run(.5f);
 
-        rig.Facts = rig.Facts with { Velocity = Vector3.Zero, MoveIntent = true };
-        rig.Run(.5f);
+        rig.Move(0f);
+        rig.Step();
 
-        Assert.Equal("forward-walk", rig.Pose.Report.Clip);
+        Assert.Equal("idle", rig.Pose.Report.Clip);
     }
 
     [Fact]

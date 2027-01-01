@@ -13,13 +13,19 @@ internal static class LocomotionSelector
     private const float StartSpeed = .35f;
     private const float EndSpeed = .21f;
 
+    // How long a wanted movement outlasts a body below the end speed. A reversal passes through zero in about
+    // .02 s; a body that stands longer is held by a wall, or by a key that moves nothing.
+    private const float BridgeSeconds = .15f;
+
     // The most ground the stride follows, world units per second: a correction does not whirl the legs.
     private const float FastestStride = 6f;
 
     public static void Apply(HumanMotionState state, in ActorMotionInputs inputs, float seconds)
     {
+        state.SlowSeconds = state.Speed < EndSpeed ? state.SlowSeconds + seconds : 0f;
+        bool bridged = inputs.MoveIntent && state.SlowSeconds < BridgeSeconds;
         state.Moving = inputs.IsAlive
-            && (state.Moving ? inputs.MoveIntent || state.Speed >= EndSpeed : state.Speed > StartSpeed);
+            && (state.Moving ? bridged || state.Speed >= EndSpeed : state.Speed > StartSpeed);
 
         IHumanClips clips = state.Clips;
         int walk = clips.Find(WalkClip);

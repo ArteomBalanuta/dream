@@ -47,6 +47,10 @@ internal sealed class HumanMotionState
     // Horizontal way the figure was drawn since the last frame, world units.
     public float Step;
     public float Speed;
+
+    // How long the body has been slower than the speed at which the gait ends.
+    public float SlowSeconds;
+
     public float Yaw;
 
     // The clips; -1 is the rest pose.
@@ -93,6 +97,7 @@ internal sealed class HumanMotionState
     {
         Fresh = true;
         Moving = false;
+        SlowSeconds = 0f;
         Clip = FromClip = -1;
         FromFrozen = false;
         FadeSeconds = FadeAge = 0f;
