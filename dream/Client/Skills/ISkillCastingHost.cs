@@ -26,8 +26,20 @@ internal interface ISkillCastingHost
     // The feet of the enemy under the cursor, else the ground there. False over no ground.
     bool TryPickGround(out Vector3 point);
 
+    // That quickbar key is down.
+    bool IsHeld(int slot);
+
+    bool IsAlive { get; }
+
+    // The same place at the height of the ground there; the point as it is where there is none.
+    Vector3 OnGround(Vector3 point);
+
+    // The place check of Falling Star; place is the ground there.
+    CastRefusal CheckStarPlace(string skillKey, Vector3 target, out Vector3 place);
+
     // The checks of a cast with what the client knows at that command; null when nothing is against it.
-    CastRefusal? Check(string skillKey, in SkillAimData aim, ulong command);
+    // manaHeld: the cost of the casts not answered yet. unanswered: this skill is among them.
+    CastRefusal? Check(string skillKey, in SkillAimData aim, ulong command, int manaHeld, bool unanswered);
 
     LandingResult CheckLanding(Vector3 target, float range);
 

@@ -1,4 +1,5 @@
 using Dream.Multiplayer.Protocol;
+using Dream.Rendering.SkillContracts;
 using Dream.Simulation.Content;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
@@ -22,6 +23,12 @@ internal sealed class SkillCasting(ISkillCastingHost host, CastBook book)
     // Oldest first.
     private readonly (ulong Action, ulong Command)[] _unanswered = new (ulong, ulong)[MaxUnanswered];
     private int _unansweredCount;
+
+    // What the ground shows while a point skill is aimed.
+    public AimPreview Preview => AimPreview.None;
+
+    // Ends an aim without a cast; true when there was one.
+    public bool CancelAim() => false;
 
     // False when nothing was taken: the content has no such skill.
     public bool Press(int slot, string skillKey)
@@ -180,7 +187,7 @@ internal sealed class SkillCasting(ISkillCastingHost host, CastBook book)
 
     private bool Passes(SkillDefinition skill, in SkillAimData aim, ulong command)
     {
-        if (host.Check(skill.Key, in aim, command) is not { } refusal || refusal == CastRefusal.None)
+        if (host.Check(skill.Key, in aim, command, 0, false) is not { } refusal || refusal == CastRefusal.None)
         {
             return true;
         }

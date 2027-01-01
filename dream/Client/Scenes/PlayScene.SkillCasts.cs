@@ -36,6 +36,20 @@ public partial class PlayScene
     // The one way in for a skill key. False when the content has no such skill.
     internal bool PressSkill(int slot, string skillKey) => Casting.Press(slot, skillKey);
 
+    // Ends an aim without a cast; true when there was one.
+    internal bool CancelSkillAim() => false;
+
+    // The casts and strengthenings the join brings, in place of what was there.
+    internal void ApplyJoinCasts(JoinAcceptedMessage message)
+    {
+    }
+
+    // Whether the own motion bars the jump of the next command.
+    internal bool SkillBarsJump() => false;
+
+    // The skills whose clip and effect start with the key press.
+    internal static bool StartsWithKeyPress(string skillKey) => false;
+
     // C# prefers this one for a skill press, its parameter being the more specific type, so that no skill
     // leaves this client without going through PressSkill.
     private void SendEconomyIntent(SkillUseIntent intent) => PressSkill(HeldSlotOf(intent.SkillKey), intent.SkillKey);
@@ -199,7 +213,19 @@ public partial class PlayScene
             return true;
         }
 
-        public CastRefusal? Check(string skillKey, in SkillAimData aim, ulong command)
+        public bool IsHeld(int slot) => false;
+
+        public bool IsAlive => true;
+
+        public Vector3 OnGround(Vector3 point) => point;
+
+        public CastRefusal CheckStarPlace(string skillKey, Vector3 target, out Vector3 place)
+        {
+            place = default;
+            return CastRefusal.UnknownSkill;
+        }
+
+        public CastRefusal? Check(string skillKey, in SkillAimData aim, ulong command, int manaHeld, bool unanswered)
         {
             Player player = scene._runtime.Player;
             bool known = ContentCatalog.Shipped.TryGetSkill(skillKey, out SkillDefinition skill);
