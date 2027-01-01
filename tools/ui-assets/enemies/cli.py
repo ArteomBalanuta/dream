@@ -82,7 +82,7 @@ def _checked(name, path):
             clips.tracks(glb, clip)
         if name == "wolf":
             clips.check_death(glb)
-    except (ArtError, OSError, ValueError, KeyError, IndexError, TypeError) as error:
+    except (ArtError, OSError, ValueError, KeyError, IndexError, TypeError, RecursionError) as error:
         raise ArtError(f"--{name} {path}: {error}") from error
     return data
 

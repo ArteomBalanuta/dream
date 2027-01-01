@@ -44,6 +44,8 @@ class Glb:
         self.parent = [-1] * len(nodes)
         for number, node in enumerate(nodes):
             for child in node.get("children", ()):
+                if self.parent[child] >= 0:
+                    raise ArtError(f"node {self.names[child]} has two parents")
                 self.parent[child] = number
         self.moved = np.array([node.get("translation", (0, 0, 0)) for node in nodes], float)
         self.turned = np.array([node.get("rotation", (0, 0, 0, 1)) for node in nodes], float)
@@ -54,6 +56,8 @@ class Glb:
             number = todo.pop()
             self.order.append(number)
             todo += nodes[number].get("children", ())[::-1]
+        if len(self.order) != len(nodes):      # with one parent at most, only a ring is out of the roots' reach
+            raise ArtError("the nodes form a ring")
 
     def array(self, number):
         """The values of an accessor, (count, width)."""
