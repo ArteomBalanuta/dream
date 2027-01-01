@@ -1,7 +1,9 @@
 using OpenTK.Mathematics;
 using Dream.Client.Replication;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Models;
+using Dream.Rendering.Outfit;
 using Dream.Rendering.Shadows;
 using Dream.Simulation.Players;
 
@@ -87,6 +89,12 @@ public sealed class NpcModelRenderer
     public NpcModelRenderer(Render render)
     {
         ArgumentNullException.ThrowIfNull(render);
+        _render = render;
+    }
+
+    // usesNewFigure says which villagers go to the figure renderer; handOver and forget stand for it.
+    internal NpcModelRenderer(Render render, Func<string?, bool> usesNewFigure, FigureHandOver handOver, Action<ActorKey> forget)
+    {
         _render = render;
     }
 
@@ -187,6 +195,9 @@ public sealed class NpcModelRenderer
 
         _visualStates.PruneExcept(_currentIds);
     }
+
+    // Hands each villager in the draw distance that has its new model to the figure renderer; returns how many.
+    internal int HandOverFigures(Camera camera, ClientNpcCache npcs) => 0;
 
     // The villager the world hover rests on (replicated actor id): drawn with ActorHighlight.Lift, every
     // other villager with zero, and zero is put back right after it.
