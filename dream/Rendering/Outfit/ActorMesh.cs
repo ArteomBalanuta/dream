@@ -11,7 +11,7 @@ namespace Dream.Rendering.Outfit;
 // One uploaded actor model: vertices, textures and the index buffers it draws with. A body hides regions by
 // drawing with an index buffer that leaves them out, so it stays one draw. The buffers are kept by mask; a
 // new one is copied from the indices in memory, and the one unused longest goes first. Render thread only.
-internal sealed class ActorMesh : IDisposable
+internal sealed class ActorMesh : IActorMesh, IDisposable
 {
     private const int KeptMasks = 32;
 

@@ -46,9 +46,9 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     private int _frame;
     private bool _disposed;
 
-    // No loader yet: everything stays loading, so no figure is drawn.
+    // Draws the actor files of the game. An actor is left out while its body loads.
     public FigureRenderer(IEquipmentCatalog catalog, IActorPoseSource poses, Action<string> logOnce)
-        : this(catalog, poses, logOnce, new NoMeshes())
+        : this(catalog, poses, logOnce, new ActorMeshes(logOnce))
     {
     }
 
@@ -88,10 +88,7 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
             return false;
         }
 
-        // Gear is resolved before the body is looked at, so that both load together.
         ActorOutfit outfit = OutfitOf(request.Actor, request.Identity);
-        outfit.Refresh(_catalog, _meshes, request.Equipment);
-
         AsyncResourceState state = _meshes.Request(request.BodyPath, out IActorMesh? body);
         if (state == AsyncResourceState.Failed)
         {
@@ -100,10 +97,13 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
 
         if (body is null)
         {
+            // The gear loads beside the body; stand-ins are made once there is a figure to put them on.
+            RequestGear(request.Equipment);
             outfit.DrawnFrame = -1;
             return true;
         }
 
+        outfit.Refresh(_catalog, _meshes, request.Equipment);
         SolvePalette(outfit, pose);
         Assemble(outfit, pose, body);
 
@@ -126,6 +126,20 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
         }
 
         return true;
+    }
+
+    private void RequestGear(in PlayerEquipmentVisuals equipment)
+    {
+        for (int field = 0; field < PlayerEquipmentVisuals.FieldCount; field++)
+        {
+            EquipmentSlot slot = PlayerEquipmentVisuals.KeyFields[field];
+            string? id = equipment.Get(slot);
+            if (!string.IsNullOrEmpty(id)
+                && _catalog.Resolve(slot, id) is { Form: EquipmentForm.Model, ModelPath: { } path })
+            {
+                _meshes.Request(path, out _);
+            }
+        }
     }
 
     // Last frame's figures.
@@ -320,52 +334,5 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
         int socket = SocketOf(form, slot == EquipmentSlot.OffHand, pose.MainHandInLeft);
         point = Vector3.TransformPosition(flame, pose.Sockets[socket]);
         return true;
-    }
-
-    // Stands in for the loader: every file is still loading, and there is nothing to draw with.
-    private sealed class NoMeshes : IActorMeshes
-    {
-        private static readonly IActorMesh Nothing = new NoMesh();
-
-        public AsyncResourceState Request(string path, out IActorMesh? mesh)
-        {
-            mesh = null;
-            return AsyncResourceState.Pending;
-        }
-
-        public IActorMesh StandIn(EquipmentItem? item) => Nothing;
-
-        public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, ReadOnlySpan<Matrix4> palette, bool silhouette)
-        {
-        }
-
-        public void Draw(
-            IActorMesh mesh, in Matrix4 model, BodyRegions hidden, in EquipmentTint tint, Vector3 tintOffset,
-            Vector3 rim, Vector3 rimEye)
-        {
-        }
-
-        public void BeginDepth(Shader depth, ReadOnlySpan<Matrix4> palette)
-        {
-        }
-
-        public void DrawDepth(IActorMesh mesh, in Matrix4 model, BodyRegions hidden)
-        {
-        }
-
-        public void End()
-        {
-        }
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class NoMesh : IActorMesh
-        {
-            public Vector3 Min => Vector3.Zero;
-
-            public Vector3 Max => Vector3.Zero;
-        }
     }
 }
