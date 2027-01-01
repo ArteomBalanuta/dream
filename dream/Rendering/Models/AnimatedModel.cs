@@ -74,6 +74,10 @@ public class AnimatedModel : IDisposable
     // default) is no sway; GroundScatterRenderer sets it per asset and zeroes it after.
     public Vector2 Wind { get; set; }
 
+    // The figure's own tint, added to 1 and multiplied into its mean paint for the light it gets by day.
+    // Zero when nobody sets it.
+    public Vector3 FigureTint { get; set; }
+
     // The view and projection of the current BeginRender, for a switch to an alpha-mask program.
     private Matrix4 _renderView = Matrix4.Identity;
     private Matrix4 _renderProjection = Matrix4.Identity;
@@ -119,6 +123,8 @@ public class AnimatedModel : IDisposable
     }
 
     public string SourcePath { get; }
+
+    internal static Vector3 MeanPaint(AnimatedModelData data) => throw new NotImplementedException();
 
     // Shared by every instance of this model; read-only.
     public AnimatedModelSkeleton Skeleton => _skeleton;
