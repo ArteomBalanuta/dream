@@ -79,6 +79,10 @@ public class AnimatedModel : IDisposable
     // Zero when nobody sets it.
     public Vector3 FigureTint { get; set; }
 
+    // Off for models whose draws get no light by day: NpcModelRenderer turns it off for the villagers, whose pale
+    // paint it would burn out.
+    public bool GetsFigureLight { get; set; } = true;
+
     // The mean paint of the surface, for the figure light; zero for a model without clips, which is no figure.
     private readonly Vector3 _meanPaint;
     // The light (uFigureLight) of the instance drawn last since BeginRender, carried to a MASK program on a switch.
@@ -482,7 +486,7 @@ public class AnimatedModel : IDisposable
 
         // The identity view is that of the hands in first person: their normals are in eye space, where "above"
         // means nothing, so they get no light.
-        if (!_depthOnly && _renderView != Matrix4.Identity)
+        if (GetsFigureLight && !_depthOnly && _renderView != Matrix4.Identity)
         {
             _figureLight = FigureLight.For(_meanPaint * Vector3.ComponentMax(Vector3.One + FigureTint, Vector3.Zero));
             shader.SetVector3("uFigureLight", _figureLight);

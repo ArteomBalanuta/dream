@@ -102,7 +102,7 @@ public sealed class AnimatedModelFigureLightTests
         string draw = Body(Model(), "public void RenderPrepared(\n        Shader shader,\n        AnimatedModelInstance instance,");
 
         Assert.Matches(
-            @"if \(!_depthOnly && _renderView != Matrix4\.Identity\)\s*\{\s*" +
+            @"if \(GetsFigureLight && !_depthOnly && _renderView != Matrix4\.Identity\)\s*\{\s*" +
             @"_figureLight = FigureLight\.For\(_meanPaint \* Vector3\.ComponentMax\(Vector3\.One \+ FigureTint, Vector3\.Zero\)\);\s*" +
             @"shader\.SetVector3\(""uFigureLight"", _figureLight\);\s*\}",
             draw);
@@ -154,6 +154,29 @@ public sealed class AnimatedModelFigureLightTests
         ];
 
         Assert.Equal(["AnimatedModel.cs"], writers);
+    }
+
+    // A villager's pale paint turns flat white under the light, and villagers stand out without it. Their draws keep the
+    // zero BeginRender wrote; players and enemies are drawn with the switch as it starts, on.
+    [Fact]
+    public void AVillagerGetsNoLightAndPlayersAndEnemiesStillDo()
+    {
+        Assert.Contains("public bool GetsFigureLight { get; set; } = true;", Model(), StringComparison.Ordinal);
+
+        string villagers = Read("dream", "Rendering", "Actors", "NpcModelRenderer.cs");
+        int off = villagers.IndexOf("model.GetsFigureLight = false;", StringComparison.Ordinal);
+        Assert.True(off >= 0, "the villagers' renderer does not turn the light off");
+        Assert.True(off < villagers.IndexOf("model.RenderPrepared(", StringComparison.Ordinal), "the light is turned off after the draw");
+
+        string sources = Path.Combine(RepoRoot(), "dream");
+        string[] switchers =
+        [
+            .. Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories)
+                .Where(file => File.ReadAllText(file).Contains("GetsFigureLight", StringComparison.Ordinal))
+                .Select(file => Path.GetFileName(file))
+                .Order(StringComparer.Ordinal),
+        ];
+        Assert.Equal(["AnimatedModel.cs", "NpcModelRenderer.cs"], switchers);
     }
 
     [Fact]
