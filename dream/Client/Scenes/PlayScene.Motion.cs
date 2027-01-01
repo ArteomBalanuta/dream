@@ -16,8 +16,15 @@ public partial class PlayScene
     // Feet this close above the ground stand on it.
     private const float GroundedHeight = 0.3f;
 
+    // No damage event names the attacker: a player is taken to be struck by the nearest living enemy this close
+    // on the level, in world units. Enemies bite from 1.5 at most; the rest covers bodies drawn some ticks apart.
+    private const float AttackerReach = 2.5f;
+
     // Reused each frame; grows to the largest number of players seen.
     private ActorMotionInputs[]? _motionInputs;
+
+    // Where the living enemies are drawn in this frame.
+    private List<Vector3>? _motionEnemies;
 
     // The local player's casts that motion has not taken yet, and the one it took last.
     private readonly SkillCastLine _localCasts = new();
@@ -36,7 +43,8 @@ public partial class PlayScene
         IReadOnlyList<RemotePlayerPresentationState> remotePlayers,
         float seconds)
     {
-        ReadOnlySpan<ActorMotionInputs> actors = CollectActorInputs(FigureSwitch.UseNew, remotePlayers);
+        ReadOnlySpan<ActorMotionInputs> actors = CollectActorInputs(
+            FigureSwitch.UseNew, remotePlayers, presentation?.ActiveEnemies);
         if (!actors.IsEmpty)
         {
             _render?.ActorMotion.Advance(actors, seconds);
@@ -64,7 +72,8 @@ public partial class PlayScene
         PlayerEquipmentVisuals Shown,
         int SkillSerial,
         SkillCast Cast,
-        float CastAgeSeconds);
+        float CastAgeSeconds,
+        Vector3 HitFrom = default);
 
     internal static ActorMotionInputs LocalInputs(in LocalMotionFacts facts)
     {
@@ -90,13 +99,15 @@ public partial class PlayScene
             SkillNeedsCombat: hasCast && SkillCastFacts.NeedsCombat(cast.Key!),
             InCombat: facts.InCombat,
             HitSerial: facts.HitSerial,
+            HitFrom: facts.HitFrom,
             MainHand: facts.Shown.MainHand,
             OffHand: facts.Shown.OffHand,
             WearsCloth: WearsCloth(facts.Shown));
     }
 
     // Remote casts are not handed over yet: the presenter keeps no line of them.
-    internal static ActorMotionInputs RemoteInputs(in RemotePlayerPresentationState remote, bool grounded) => new(
+    internal static ActorMotionInputs RemoteInputs(
+        in RemotePlayerPresentationState remote, bool grounded, Vector3 hitFrom = default) => new(
         new ActorKey(ActorKind.RemotePlayer, remote.ActorId),
         remote.SessionId,
         remote.Pose.Position,
@@ -108,6 +119,7 @@ public partial class PlayScene
         Discontinuity: false,
         AttackSerial: remote.AttackSerial,
         HitSerial: remote.HitSerial,
+        HitFrom: hitFrom,
         MainHand: remote.Equipment.MainHand,
         OffHand: remote.Equipment.OffHand,
         WearsCloth: WearsCloth(remote.Equipment));
@@ -127,15 +139,55 @@ public partial class PlayScene
             _motionInputs = new ActorMotionInputs[count];
         }
 
+        CollectEnemies(enemies);
         _motionInputs[0] = LocalInputs(CollectLocalFacts());
         // Indexed, not foreach: the list is an interface here, and its enumerator would box.
         for (int i = 0; i < remotePlayers.Count; i++)
         {
             RemotePlayerPresentationState remote = remotePlayers[i];
-            _motionInputs[i + 1] = RemoteInputs(in remote, IsGrounded(remote.Pose.Position));
+            _motionInputs[i + 1] = RemoteInputs(in remote, IsGrounded(remote.Pose.Position), ToAttacker(remote.Pose.Position));
         }
 
         return _motionInputs.AsSpan(0, count);
+    }
+
+    private void CollectEnemies(IReadOnlyList<EnemyActor>? enemies)
+    {
+        _motionEnemies ??= [];
+        _motionEnemies.Clear();
+        for (int i = 0; i < (enemies?.Count ?? 0); i++)
+        {
+            EnemyActor enemy = enemies![i];
+            if (enemy.Combatant.Health.IsAlive)
+            {
+                _motionEnemies.Add(EnemyRenderer.ResolveRenderPose(enemy, _scenePresenter, RemotePlayerRenderTick).Position);
+            }
+        }
+    }
+
+    // The level direction from a player's drawn place to the nearest enemy in reach, or zero: also for one at the
+    // same place, which is on no side.
+    private Vector3 ToAttacker(Vector3 position)
+    {
+        Vector2 nearest = Vector2.Zero;
+        float least = AttackerReach * AttackerReach;
+        for (int i = 0; i < _motionEnemies!.Count; i++)
+        {
+            Vector2 way = _motionEnemies[i].Xz - position.Xz;
+            if (way.LengthSquared <= least)
+            {
+                least = way.LengthSquared;
+                nearest = way;
+            }
+        }
+
+        if (least < 1e-6f || nearest == Vector2.Zero)
+        {
+            return Vector3.Zero;
+        }
+
+        nearest.Normalize();
+        return new Vector3(nearest.X, 0f, nearest.Y);
     }
 
     internal void QueueLocalCast(bool newFigure, string skillKey, Vector3 direction)
@@ -157,7 +209,7 @@ public partial class PlayScene
         bool respawned = _motionSeen && alive && !_motionWasAlive;
         // Joining, respawning, switching noclip and a snap: nothing to blend from.
         bool discontinuity = !_motionSeen || respawned || noclip != _motionWasNoclip
-            || (position.Xz - _motionPosition.Xz).LengthSquared
+            || (position - _motionPosition).LengthSquared
                 > LocalPlayerRenderSmoother.SnapDistance * LocalPlayerRenderSmoother.SnapDistance;
         _motionSeen = true;
         _motionWasAlive = alive;
@@ -198,7 +250,8 @@ public partial class PlayScene
             ResolveShownGear().Equipment,
             _localSkillSerial,
             _localCast,
-            (float)(_clientPresentationTimeSeconds - _localCast.ArrivedSeconds));
+            (float)(_clientPresentationTimeSeconds - _localCast.ArrivedSeconds),
+            ToAttacker(position));
     }
 
     // Whether the feet of a player drawn here stand on the ground.

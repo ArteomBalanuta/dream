@@ -3,6 +3,7 @@ using Dream.Client.Audio;
 using Dream.Client.Presentation;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Animation;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Effects;
 using Dream.Rendering.ViewModels;
@@ -21,6 +22,9 @@ public partial class PlayScene
     private const float EnemyGrowlRange = 8f;
     private const int MaxMutationSoundsPerSnapshot = 6;
     private const int LevelUpArmFrames = 180;
+
+    // The speed of the sprint, whose steps are the loudest.
+    private const float FullStepSpeed = 4f;
 
     private AudioEventBridge? _audioBridge;
     private readonly FootstepCadence _localFootsteps = new();
@@ -164,14 +168,48 @@ public partial class PlayScene
 
     internal void PlayLocalSteps(bool newFigure, IGameAudio audio, Vector3 feet, bool grounded, bool dead, float delta)
     {
-        if (_localFootsteps.Advance(feet, grounded, delta) && !dead)
+        if (newFigure)
+        {
+            PlayLandedFeet(audio, ActorKind.LocalPlayer);
+        }
+        else if (_localFootsteps.Advance(feet, grounded, delta) && !dead)
         {
             audio.Play(SoundId.Footstep, 0.8f, Jitter(0.07f));
         }
     }
 
+    // The new figure's steps sound as its feet come down, the faster the louder; a step on the spot is a shuffle.
+    // Motion lists only feet that can be heard, so nothing is filtered here but whose they are.
+    private void PlayLandedFeet(IGameAudio audio, ActorKind kind)
+    {
+        ReadOnlySpan<FootContact> landed = _render is null ? default : _render.ActorMotion.Contacts;
+        foreach (ref readonly FootContact foot in landed)
+        {
+            if (foot.Actor.Kind != kind)
+            {
+                continue;
+            }
+
+            float loud = MathHelper.Lerp(0.3f, 0.9f, MathF.Sqrt(Math.Clamp(foot.Speed / FullStepSpeed, 0f, 1f)));
+            if (kind == ActorKind.LocalPlayer)
+            {
+                audio.Play(SoundId.Footstep, loud, Jitter(0.07f));
+            }
+            else
+            {
+                audio.PlayAt(SoundId.Footstep, foot.Position, loud * 0.9f, Jitter(0.07f));
+            }
+        }
+    }
+
     internal void PlayRemoteSteps(bool newFigure, IGameAudio audio, IReadOnlyList<RemotePlayerPresentationState> remotePlayers, float delta)
     {
+        if (newFigure)
+        {
+            PlayLandedFeet(audio, ActorKind.RemotePlayer);
+            return;
+        }
+
         for (int i = 0; i < remotePlayers.Count; i++)
         {
             RemotePlayerPresentationState remote = remotePlayers[i];
