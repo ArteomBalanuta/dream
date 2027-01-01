@@ -213,7 +213,9 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
                 InitialWorldMutationSequence: Runtime.LastWorldMutationSequence,
                 WorldClock: Runtime.WorldClock.CaptureAnchor(Runtime.CurrentServerTick),
                 World: GetWorldWire(),
-                Terrain: _terrainPayload?.Manifest)
+                Terrain: _terrainPayload?.Manifest,
+                RunningCasts: Runtime.CaptureRunningCasts(),
+                Strengthenings: Runtime.CaptureStrengthenings())
             {
                 TerrainPayload = _terrainPayload,
             };
@@ -253,7 +255,9 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
             InitialWorldMutationSequence: Runtime.LastWorldMutationSequence,
             WorldClock: Runtime.WorldClock.CaptureAnchor(Runtime.CurrentServerTick),
             World: GetWorldWire(),
-            Terrain: _terrainPayload?.Manifest)
+            Terrain: _terrainPayload?.Manifest,
+            RunningCasts: Runtime.CaptureRunningCasts(),
+            Strengthenings: Runtime.CaptureStrengthenings())
         {
             TerrainPayload = _terrainPayload,
         };
@@ -374,6 +378,9 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
         IReadOnlyList<AuthoritativeActionResult> queuedActionResults = queuedActions.Count == 0
             ? Array.Empty<AuthoritativeActionResult>()
             : Runtime.ProcessQueuedAuthoritativeActions(serverTick, queuedActions);
+
+        // Whoever a use or an action of this tick killed loses their casts in the same tick.
+        Runtime.EndLostCasts();
 
         if (synthesizedCommandActions == null)
         {

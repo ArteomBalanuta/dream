@@ -71,6 +71,8 @@ public sealed partial class WorldSessionRuntime
         PlayerInteractionCommand interaction = commandFrame.ToInteractionCommand();
         ApplyInteractionModeSelection(commandFrame.SessionId, interaction);
         ApplyCommandFacing(commandFrame);
+        // Before anybody moves or uses: a caster who is lost by now has no strike left in this tick.
+        EndLostCasts();
         PlayerSimulationInput playerInput = CreatePlayerSimulationInput(commandFrame);
         AuthoritativeActionResult? actionResult = null;
 
@@ -133,7 +135,7 @@ public sealed partial class WorldSessionRuntime
             ResolvePlayerEnemySeparation(_tickPlayerTargets);
             // Do not keep a detached (disposed) secondary referenced until the next tick.
             _tickPlayerTargets.Clear();
-            AdvancePendingMeleeSwings(CurrentServerTick);
+            AdvanceCasts(CurrentServerTick);
             AdvanceRespawns();
             AdvanceMana();
             StepMultiplayerSystems(CurrentServerTick);

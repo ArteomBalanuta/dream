@@ -79,12 +79,22 @@ public sealed partial class WorldSessionRuntime
             SpendSpawnProtection(player);
         }
 
+        // Told to every peer so they can draw it; the caster already draws its own from this result.
+        CastEventDelta started = new(
+            context.Combatant.Actor.Id,
+            skill.Kind,
+            context.CombatRayOrigin,
+            direction,
+            skill.Range,
+            skill.Key,
+            tick);
+
         // A MeleeArc swings: its hits land in the strike window of its marks, not now. The cast is
-        // accepted and reported with no hits yet; AdvancePendingMeleeSwings resolves the swing.
+        // accepted and reported with no hits yet; AdvanceCasts strikes.
         AuthoritativeActionResult result;
         if (skill.Kind == SkillKind.MeleeArc)
         {
-            QueueMeleeSwing(message, skill, direction, tick, context.Combatant);
+            AddCast(message, skill, context.Combatant, new Vector3(direction.X, 0f, direction.Z), started);
             result = new AuthoritativeActionResult(
                 message.SessionId.Value,
                 message.ActionSequence,
@@ -103,16 +113,10 @@ public sealed partial class WorldSessionRuntime
                 tick);
         }
 
-        // Told to every peer so they can draw it; the caster already draws its own from this result.
         // Queued strictly on acceptance, after every refusal above has returned.
         if (result.Accepted)
         {
-            QueueCastEvent(new CastEventDelta(
-                context.Combatant.Actor.Id,
-                skill.Kind,
-                context.CombatRayOrigin,
-                direction,
-                skill.Range));
+            QueueCastEvent(started);
         }
 
         return result;
