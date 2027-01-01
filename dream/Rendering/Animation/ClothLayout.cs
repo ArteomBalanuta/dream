@@ -31,6 +31,9 @@ internal static class ClothLayout
     public static readonly float[] SwingCos = new float[Count];
     public static readonly float[] SwingSin = new float[Count];
 
+    // Whether the point hangs on the cloak.
+    public static readonly bool[] Cloak = new bool[Count];
+
     // The way a chain lies from the middle of the body, level, at rest: where cloth goes when a leg comes through.
     public static readonly Vector3[] Outward = new Vector3[Count];
 
@@ -61,6 +64,7 @@ internal static class ClothLayout
                 Rest[point] = tip ? chain.Tip : HumanJoints.RestPositions[chain.Joints[i]];
                 Length[point] = i == 0 ? 0f : (Rest[point] - Rest[point - 1]).Length;
                 Outward[point] = outward;
+                Cloak[point] = wider == CloakWider;
                 (SwingSin[point], SwingCos[point]) = MathF.SinCos(MathHelper.DegreesToRadians(chain.SwingDegrees));
                 for (int c = 0; c < ColliderCount && i > 0 && wider >= 0f; c++)
                 {

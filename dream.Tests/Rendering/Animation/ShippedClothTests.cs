@@ -222,6 +222,88 @@ public sealed class ShippedClothTests(ITestOutputHelper output)
         AllocationAssert.AtMost(0, Advance);
     }
 
+    // Breathing leans the back by 4 pixels; cloth that has settled goes with it. At a start it swings again at once, and
+    // both alike at every frame rate, to what a steady sprint is held to.
+    [Fact]
+    public void ClothThatHasSettledKeepsItsPlaceOnABreathingBody_AlikeAtEveryFrameRate()
+    {
+        float[] rates = [60f, 30f, 144f];
+        Vector3[] stuck = new Vector3[rates.Length], going = new Vector3[rates.Length];
+        for (int r = 0; r < rates.Length; r++)
+        {
+            MotionCourse course = Dressed(1f / rates[r]);
+            course.Run(2f);
+            stuck[r] = Tip(course.Pose, "cloak");
+            Vector3 place = OnTheBack(course.Pose);
+            float most = 0f;
+            for (int frame = 0; frame < (int)(4f * rates[r]); frame++)
+            {
+                most = MathF.Max(most, (OnTheBack(course.Step()) - place).Length);
+            }
+
+            course.Go(1.72f);
+            course.Run(1f);
+            going[r] = Tip(course.Pose, "cloak");
+            output.WriteLine($"{rates[r]} Hz: moves {most:0.0000} on the body, at {stuck[r]}, then {going[r]}");
+            Assert.InRange(most, 0f, Pixel);
+            Assert.InRange((stuck[r] - stuck[0]).Length, 0f, .02f);
+            Assert.InRange((going[r] - going[0]).Length, 0f, .02f);
+        }
+    }
+
+    // On the body, which a jump throws up by more in a frame than a hem may whip.
+    [Theory]
+    [InlineData("start", 1f / 60f)]
+    [InlineData("start", 1f / 144f)]
+    [InlineData("hit", 1f / 60f)]
+    [InlineData("jump", 1f / 60f)]
+    public void ClothThatHasSettledLetsGoAtAQuickMoveWithoutAJump(string what, float seconds)
+    {
+        MotionCourse course = Dressed(seconds);
+        course.Run(3f);
+        Vector3 place = OnTheBack(course.Pose), before = place;
+        switch (what)
+        {
+            case "start":
+                course.Go(1.72f);
+                break;
+            case "hit":
+                course.Facts = course.Facts with { HitSerial = course.Facts.HitSerial + 1, HitFrom = Vector3.UnitZ };
+                break;
+            default:
+                course.Jump();
+                break;
+        }
+
+        float most = 0f, free = 0f;
+        for (int frame = 0; frame < (int)MathF.Round(.25f / seconds); frame++)
+        {
+            Vector3 now = OnTheBack(course.Step());
+            most = MathF.Max(most, (now - before).Length);
+            free = MathF.Max(free, (now - place).Length);
+            before = now;
+        }
+
+        output.WriteLine($"{what} at {1f / seconds:0} Hz: {most:0.000} in a frame, {free:0.000} from its place on the body");
+        Assert.True(most < .15f, $"the {what} whips the hem by {most:0.000} in a frame");
+        Assert.True(free > 2f * Pixel, $"the cloak still sticks after the {what}: {free:0.000} from its place");
+    }
+
+    [Fact]
+    public void AResetStartsTheQuietOfTheClothAnew()
+    {
+        ClothBody body = new();
+        body.Run(4f);
+        Assert.True(body.Cloth.Quiet > 3f, $"a body that stands for 4 s is quiet for {body.Cloth.Quiet:0.00} s");
+        body.Cloth.Reset();
+        body.Step();
+        Assert.InRange(body.Cloth.Quiet, 0f, Frame);
+        body.Run(1f);
+        body.Speed = .64f;
+        body.Step();
+        Assert.Equal(0f, body.Cloth.Quiet);
+    }
+
     private static readonly int[] Joints = [.. HumanJoints.ClothChains.SelectMany(chain => chain.Joints)];
 
     private static MotionCourse Dressed(float seconds = Frame)
@@ -246,6 +328,10 @@ public sealed class ShippedClothTests(ITestOutputHelper output)
         Points(pose, HumanJoints.ClothChains.First(chain => chain.Name == name));
 
     private static Vector3 Tip(ActorPose pose, string name) => Points(pose, name)[^1];
+
+    // The hem of the cloak as the chest sees it.
+    private static Vector3 OnTheBack(ActorPose pose) => Vector3.TransformPosition(
+        Tip(pose, "cloak"), pose.Joints[HumanJoints.IndexOf(HumanJoints.Spine2)].Inverted());
 
     // How far the hem of a chain is behind its pin.
     private static float Behind(ActorPose pose, string name)

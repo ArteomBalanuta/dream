@@ -11,6 +11,9 @@ internal sealed class ClothState
     // Time that passed since the last step.
     public float Rest;
 
+    // For how long the body has carried the cloth without a quick move.
+    public float Quiet;
+
     // How fast the body went in the last step.
     public Vector3 BodySpeed;
 
@@ -40,6 +43,11 @@ internal sealed class ClothState
     // The turns written last, held through a frame whose facts are not numbers.
     public Quaternion[] Written { get; } = new Quaternion[ClothLayout.Count];
 
-    // The next frame hangs the cloth on the body.
-    public void Reset() => Running = false;
+    // The next frame hangs the cloth on the body. It swings freely from there: what was quiet before a teleport says
+    // nothing about the body after it, and cloth that stuck at once could not come to hang.
+    public void Reset()
+    {
+        Running = false;
+        Quiet = 0f;
+    }
 }

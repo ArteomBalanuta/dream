@@ -45,9 +45,12 @@ internal static class ClothSim
 
     private const float Gravity = 9.81f * RigPerWorld;
 
-    // Each second: speed lost against the air and against the body, and sideways against the body. More than this
-    // sideways and the cloth creeps back after a turn instead of swinging past its place.
-    private const float AirDamping = 1.72f, BodyDamping = 2.5f, SideDamping = 2f;
+    // Each second: speed lost against the air, by the cloak and by the rest, against the body, and sideways against the
+    // body. More than this sideways and the cloth creeps back after a turn instead of swinging past its place.
+    private const float CloakAirDamping = 1.72f, AirDamping = 2.1f, BodyDamping = 2.5f, SideDamping = 2f;
+    // The wide cloak catches this much more while it hangs across the wind, and half of it where it flies at this speed
+    // along it. So it trails at a walk and does not stand out like a board at a sprint.
+    private const float CloakCatches = 2.2f, FliesAt = 4f;
     private const float SquareDrag = .11f / RigPerWorld;
 
     // The pull to the rest shape for each unit away from it.
@@ -65,6 +68,13 @@ internal static class ClothSim
     // Of the speed along what pushed it, the share a point loses in a step. Cloth rests on the back: from about .1
     // it stops short of its place after a turn instead of swinging past.
     private const float Friction = .06f;
+
+    // Cloth on a body that keeps still sticks to it, or every breath would move it: the pull that it withstands, and the
+    // seconds of quiet after which it begins to and until it does in full. Before that it swings freely.
+    private const float Grip = 8f, GripFrom = 1f, GripOver = 1.5f;
+
+    // The fastest a body that keeps still carries a pin, rig units per second. Breathing stays under a quarter of it.
+    private const float QuietSpeed = .4f;
 
     // How much a push out of the body leans to the side of the body the chain hangs on.
     private const float Lean = .7f;
@@ -177,14 +187,30 @@ internal static class ClothSim
         side.Y = 0f;
         side = side.LengthSquared > 1e-6f ? side.Normalized() : Vector3.UnitX;
         Vector3 bodySpeed = (BodyOf(cloth.HomeNow) - BodyOf(cloth.Home)) / passed;
+        Span<Vector3> homeBefore = stackalloc Vector3[ClothLayout.Count];
         for (int i = 0; i < steps; i++)
         {
+            cloth.Home.CopyTo(homeBefore);
             float part = StepSeconds / cloth.Rest;
             Approach(cloth.Home, cloth.HomeNow, part);
             Approach(cloth.Ends, cloth.EndsNow, part);
-            Step(cloth, bodySpeed, side, facing);
+            cloth.Quiet = KeepsStill(cloth, homeBefore) ? cloth.Quiet + StepSeconds : 0f;
+            Step(cloth, bodySpeed, side, facing, homeBefore);
             cloth.Rest = MathF.Max(cloth.Rest - StepSeconds, 1e-6f);
         }
+    }
+
+    private static bool KeepsStill(ClothState cloth, ReadOnlySpan<Vector3> homeBefore)
+    {
+        for (int point = 0; point < ClothLayout.Count; point++)
+        {
+            if (ClothLayout.Above[point] < 0 && (cloth.Home[point] - homeBefore[point]).Length > QuietSpeed * StepSeconds)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static Vector3 BodyOf(Vector3[] home) => (home[FrontPin] + home[BackPin]) * .5f;
@@ -205,7 +231,8 @@ internal static class ClothSim
         }
     }
 
-    private static void Step(ClothState cloth, Vector3 bodySpeed, Vector3 side, Quaternion facing)
+    private static void Step(
+        ClothState cloth, Vector3 bodySpeed, Vector3 side, Quaternion facing, ReadOnlySpan<Vector3> homeBefore)
     {
         Vector3 jolt = (bodySpeed - cloth.BodySpeed) * Carried;
         cloth.BodySpeed = bodySpeed;
@@ -221,8 +248,10 @@ internal static class ClothSim
 
             Vector3 speed = cloth.Speeds[point] + jolt;
             speed -= side * (Vector3.Dot(speed - bodySpeed, side) * SideDamping * StepSeconds);
+            float flies = speed.Length / FliesAt;
+            float air = ClothLayout.Cloak[point] ? CloakAirDamping + (CloakCatches / (1f + (flies * flies))) : AirDamping;
             Vector3 pull = (Spring * (cloth.Home[point] - cloth.Places[point]))
-                - (BodyDamping * (speed - bodySpeed)) - ((AirDamping + (SquareDrag * speed.Length)) * speed);
+                - (BodyDamping * (speed - bodySpeed)) - ((air + (SquareDrag * speed.Length)) * speed);
             pull.Y -= Gravity;
             speed += pull * StepSeconds;
             Vector3 own = speed - bodySpeed;
@@ -238,6 +267,8 @@ internal static class ClothSim
             KeepOffTheBody(cloth, facing);
         }
 
+        Stick(cloth, homeBefore);
+
         for (int point = 0; point < ClothLayout.Count; point++)
         {
             cloth.Speeds[point] = ClothLayout.Above[point] < 0
@@ -245,6 +276,18 @@ internal static class ClothSim
                 : AfterThePush((cloth.Places[point] - cloth.Before[point]) / StepSeconds, bodySpeed, cloth.Push[point]);
             cloth.AwayBefore[point] = cloth.Away[point];
             cloth.Away[point] = cloth.Places[point] - cloth.Home[point];
+        }
+    }
+
+    // Holds the cloth where it is on a body that has kept still, unless something pulls or pushes harder than it grips.
+    private static void Stick(ClothState cloth, ReadOnlySpan<Vector3> homeBefore)
+    {
+        float most = Grip * Math.Clamp((cloth.Quiet - GripFrom) / GripOver, 0f, 1f) * StepSeconds * StepSeconds;
+        for (int point = 0; point < ClothLayout.Count && most > 0f; point++)
+        {
+            Vector3 carried = cloth.Before[point] + cloth.Home[point] - homeBefore[point];
+            Vector3 own = cloth.Places[point] - carried;
+            cloth.Places[point] = carried + (own * MathF.Max(1f - (most / MathF.Max(own.Length, 1e-9f)), 0f));
         }
     }
 
