@@ -565,6 +565,31 @@ def case_refuse_meta():
 
 # cases: what the reader refuses ------------------------------------------------------------------
 
+def case_refuse_foot_names():
+    once = {"version": 1, "kind": "once", "layer": "body"}
+    for foot in ("foot-l", "Left", "left ", "", "tail"):
+        for feet in ({foot: [[0.0, 0.5]]}, {"left": [[0.0, 0.5]], "right": [], foot: []}):
+            for meta in ({**once, "contacts": feet}, {**GAIT, "contacts": feet}):
+                try:
+                    writes(plain(meta=meta))
+                except FormatError as error:
+                    assert repr(foot) in str(error), f"the message does not name {foot!r}: {error}"
+                else:
+                    raise AssertionError(f"foot {foot!r}: accepted")
+
+
+def case_read_refuses_foot_names():
+    doc, binary = unpack(writes(gait()))
+    contacts = doc["animations"][0]["extras"]["dreamClip"]["contacts"]
+    contacts["foot-l"] = contacts.pop("left")
+    try:
+        clips_module().read_clip(pack(doc, binary))
+    except FormatError as error:
+        assert "'foot-l'" in str(error), f"the message does not name foot-l: {error}"
+    else:
+        raise AssertionError("foot-l: accepted")
+
+
 def read_refused(change, what, clip=None):
     """A good file, changed by `change(doc, binary)`."""
     doc, binary = unpack(writes(gait() if clip is None else clip))

@@ -40,6 +40,8 @@ internal sealed class HumanClipLibrary : IHumanClips
 
     internal static IReadOnlyList<string> Layers { get; } = ["body", "upper", "right-arm", "left-arm"];
 
+    internal static IReadOnlyList<string> Feet => [];
+
     internal static IReadOnlyList<string> Fields { get; } =
     [
         "version", "kind", "layer", "speed", "direction", "contacts", "strike", "marks", "grip", "legs", "chainAt",
