@@ -69,8 +69,14 @@ namespace Dream.Client.Scenes;
 //   dev:<sub>[:<arg>...][;<sub>...]  send "/dev <sub> <arg>...; ..." as a Command chat line (the server's
 //                             staging commands; needs dev commands on and a loopback connection), then idle
 //                             until one [dev] reply per subcommand arrives or the timeout ends; no PNG
-//   wear:<id>|off            show that item alone on the local player, or the own gear again; drawn only, the
-//                             inventory and the server do not see it; no PNG
+//   wear:<entry>[+<entry>...] show gear on the local player, or wear:off the own gear again. An entry is a visual
+//                             id, set.<name> or off.<visual id> (the off hand). A single item replaces the set's
+//                             piece of its slot; two single items for one slot, or two sets, are refused
+//   act:<action>[:<ms>]|off  hold a moment of an action, 0 to 10000 ms after its start: stand, walk, run, sprint,
+//                             attack, runattack or a skill's key. Needs the new figure
+//   crowd:<n>                0 to 8 added players walk a circle around the local player; crowd:0 ends it
+//                             wear:, act: and crowd: change only what is drawn (no inventory, message or PNG).
+//                             A refused one changes nothing and logs "<step> failed: <reason>"
 //   tod:<hours>|off          set this client's visual time of day override (decimal hours, [0,24)), or turn
 //                             it off; the server clock is untouched; no PNG
 // <slot> is 0..63 for a bag anchor (row * 8 + col; the drag target is where the item's anchor lands, with the
@@ -601,6 +607,18 @@ public partial class PlayScene
                 _capturePhase = CapturePhase.Idle;
                 _captureIdleFrames = 1;
                 Console.WriteLine(ApplyWearStep(_gearPreview, name, EquipmentCatalog.Shipped, GalleryHeldLight));
+                break;
+            case HudCaptureVerb.Act:
+                _captureWritesPng = false;
+                _capturePhase = CapturePhase.Idle;
+                _captureIdleFrames = 1;
+                Console.WriteLine(ApplyActStep(_gearPreview, name, ContentCatalog.Shipped, FigureSwitch.UseNew));
+                break;
+            case HudCaptureVerb.Crowd:
+                _captureWritesPng = false;
+                _capturePhase = CapturePhase.Idle;
+                _captureIdleFrames = 1;
+                Console.WriteLine("[hud-capture] crowd failed: not joined yet");
                 break;
             case HudCaptureVerb.TimeOfDay:
                 _captureWritesPng = false;
@@ -1222,10 +1240,42 @@ public partial class PlayScene
         return $"[hud-capture] wear {PlayerEquipmentVisuals.Format(in gear)} light {light}";
     }
 
-    internal static string ApplyActStep(GearPreview preview, string step, ContentCatalog content, bool newFigure) =>
-        throw new NotImplementedException();
+    // Runs an act: step on the preview and returns its log line. The text is judged before the figure, so a
+    // wrong word is named with either one; the old figure holds no moment.
+    internal static string ApplyActStep(GearPreview preview, string step, ContentCatalog content, bool newFigure)
+    {
+        if (!HudCaptureActStep.TryRead(step, content, out bool off, out PreviewMoment moment, out string why))
+        {
+            return $"[hud-capture] act failed: {why}";
+        }
 
-    internal static string ApplyCrowdStep(string step, Action<int> show) => throw new NotImplementedException();
+        if (!newFigure)
+        {
+            return "[hud-capture] act failed: old figure";
+        }
+
+        if (off)
+        {
+            preview.ClearMoment();
+            return "[hud-capture] act off";
+        }
+
+        preview.ShowMoment(moment.Action, moment.Seconds, moment.SkillKey);
+        string action = moment.SkillKey ?? moment.Action.ToString().ToLowerInvariant();
+        return $"[hud-capture] act {action} {MathF.Round(moment.Seconds * 1000f):0} ms";
+    }
+
+    // Runs a crowd: step and returns its log line; show gets the number, and nothing for a refused step.
+    internal static string ApplyCrowdStep(string step, Action<int> show)
+    {
+        if (!HudCaptureCrowdStep.TryRead(step, out int players, out string why))
+        {
+            return $"[hud-capture] crowd failed: {why}";
+        }
+
+        show(players);
+        return $"[hud-capture] crowd {players}";
+    }
 
     // The corners of the new figure as drawn last, as world points; false, and nothing added, when it was not.
     internal static bool TryFigurePoints(IActorDrawFacts facts, List<Vector3> points)
