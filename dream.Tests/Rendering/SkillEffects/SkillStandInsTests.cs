@@ -1,6 +1,7 @@
 using Dream.Client.Scenes;
 using Dream.Client.Skills;
 using Dream.Rendering.Effects;
+using Dream.Rendering.SkillContracts;
 using Dream.Rendering.SkillEffects;
 using Dream.Server;
 using Dream.Simulation.Content;
@@ -433,6 +434,65 @@ public class SkillStandInsTests
                 Near(Vector3.UnitZ, unaimed.Events[0].Event.Direction);
             }
         }
+    }
+
+    private sealed class CountingSounds : IStandInSounds
+    {
+        public int Count;
+
+        public void Play(StandInSound sound, Vector3 place, float volume, float pitch) => Count++;
+    }
+
+    // A published event may allocate its record, so only the frames without one are measured.
+    [Fact]
+    public void A_Full_List_Of_Casts_Is_Shown_Without_Allocating_Between_Events()
+    {
+        SceneEventHub hub = new();
+        int events = 0;
+        using IDisposable listening = hub.Subscribe<SkillCastEvent>(_ => events++);
+        CountingSounds sounds = new();
+        SkillStandIns standIns = new(hub, new World(), sounds);
+        HandCasts casts = new();
+
+        void Fill()
+        {
+            casts.Clear();
+            for (int i = 0; i < RunningCast.MaxCasts; i++)
+            {
+                casts.Add(All[i % All.Length], actor: i + 1, target: Feet);
+            }
+        }
+
+        // Warm up through every moment once.
+        Fill();
+        for (int tick = 0; tick <= 90; tick++)
+        {
+            standIns.Advance(casts);
+            casts.Advance(1f / 64f);
+        }
+
+        Fill();
+        (int warmEvents, int warmSounds) = (events, sounds.Count);
+        int measured = 0;
+        long allocated = 0;
+        for (int tick = 0; tick <= 90; tick++)
+        {
+            int published = events;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            standIns.Advance(casts);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (events == published)
+            {
+                measured++;
+                allocated += bytes;
+            }
+
+            casts.Advance(1f / 64f);
+        }
+
+        Assert.Equal(0, allocated);
+        Assert.InRange(measured, 45, 90);
+        Assert.True(events > warmEvents && sounds.Count > warmSounds);
     }
 
     [Fact]

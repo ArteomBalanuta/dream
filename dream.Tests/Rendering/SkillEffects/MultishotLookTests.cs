@@ -60,6 +60,13 @@ public class MultishotLookTests
     private static void AssertNear(Vector3 expected, Vector3 actual, float tolerance = 0.01f) =>
         Assert.True((expected - actual).Length <= tolerance, $"expected {expected}, got {actual}");
 
+    // Steel at this strength, added to the picture and covering nothing.
+    private static uint SteelColour(float strength)
+    {
+        var colour = SkillColours.Steel * strength;
+        return FxInstance.PackColor(colour.X, colour.Y, colour.Z, 0f);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -80,6 +87,7 @@ public class MultishotLookTests
                 Assert.Equal(half, head.HalfSize);
                 Assert.InRange(head.Frame, (float)FxFrame.Bolt0, (float)FxFrame.Bolt0 + 1f);
                 AssertNear(Eye + (along * (flown - (length / 2f))), head.Position);
+                Assert.Equal(SteelColour(0.92f), head.Color);
             }
         }
 
@@ -111,10 +119,8 @@ public class MultishotLookTests
         foreach ((FxInstance line, Vector3 along) in lines.Zip(Directions()))
         {
             Assert.Equal(bow ? 0.055f : 0.10f, line.HalfSize);
-            if (bow)
-            {
-                AssertNear((hand + Eye + (along * 1.75f)) / 2f, line.Position);
-            }
+            AssertNear((hand + Eye + (along * 1.75f)) / 2f, line.Position);
+            Assert.Equal(SteelColour(bow ? 0.40f : 0.46f), line.Color);
         }
 
         // The tail leaves the hand, and the lines are gone when it has come to the end.

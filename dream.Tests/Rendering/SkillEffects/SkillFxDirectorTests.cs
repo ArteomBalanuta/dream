@@ -194,6 +194,25 @@ public class SkillFxDirectorTests
         Assert.Empty(rig.Looks.Fired);
     }
 
+    // The landing has a place of its own, so a caster whose body was never known does not blow at the take-off.
+    [Fact]
+    public void A_Landing_Without_A_Body_Is_At_The_Target()
+    {
+        Vector3 feet = new(1f, 2f, 3f), target = new(6f, 2f, 3f);
+        foreach (Vector3? aimed in new Vector3?[] { target, null })
+        {
+            DirectorRig rig = new();                // no body for anyone
+            int serial = rig.Casts.Add(Leap, origin: feet, target: aimed);
+            rig.Draw();
+            for (int tick = 1; tick <= 55; tick++)
+            {
+                rig.Step();
+            }
+
+            Assert.Equal((aimed ?? feet) + new Vector3(0f, 0.85f, 0f), rig.Looks.Frames[serial].LandingEye);
+        }
+    }
+
     [Fact]
     public void The_Places_Of_Release_And_Landing_Are_Kept()
     {
