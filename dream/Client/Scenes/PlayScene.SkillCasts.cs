@@ -77,6 +77,8 @@ public partial class PlayScene
     // Once an Update, after the cursor aim and before the prediction ticks.
     internal void UpdateSkillCasting(KeyboardState? keys, MouseState? mouse, in WorldPointerState pointer, bool gateOpen)
     {
+        // First, so that a cast ended by a mode change no longer bars the next press.
+        EndOwnCastsOutOfCombat();
         SkillCasting casting = Casting;
         string session = _remoteClient.SessionId;
         if (!_remoteClient.IsConnected || (_skillSession is not null && _skillSession != session))

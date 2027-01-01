@@ -1,6 +1,8 @@
 using Dream.Client.CameraControl;
 using Dream.Client.Input;
+using Dream.Client.Skills;
 using Dream.Rendering.Core;
+using Dream.Rendering.Hud;
 using Dream.Rendering.Ui;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.GraphicsLibraryFramework;
@@ -68,6 +70,10 @@ public partial class PlayScene
             && !_chatInput.IsTyping
             && _settings.CurrentRuntimeState.AllowGameplayInput;
         UpdateSkillCasting(keys, mouse, in pointer, skillsOpen);
+        UpdateSkillsWindow(
+            keys.IsKeyDown(SkillsKey.For(_settings.TacticalCamera)),
+            skillsOpen,
+            _render.CurrentHudSurface(_settings) == HudSurface.Classic);
     }
 
     // Per Render, before CapturePresentationState: the delegate that turns the player focus into this frame's pose.

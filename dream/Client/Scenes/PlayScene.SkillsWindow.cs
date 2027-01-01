@@ -48,4 +48,7 @@ public partial class PlayScene
         window.IsOpen = false;
         return true;
     }
+
+    // Esc: an aim first, then the window. False when there was neither.
+    internal bool TryEscapeSkills() => CancelSkillAim() || CloseSkillsWindow();
 }
