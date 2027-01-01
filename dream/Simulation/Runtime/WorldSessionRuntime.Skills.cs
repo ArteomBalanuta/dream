@@ -2,6 +2,7 @@ using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using OpenTK.Mathematics;
 
@@ -51,6 +52,12 @@ public sealed partial class WorldSessionRuntime
             }
 
             direction = aim;
+        }
+
+        // Mend is for the middle of a fight, also during a lock.
+        if (!isHeal && IsSeatLocked(message.SessionId))
+        {
+            return CreateRejectedActionResult(message, CastChecks.Say(CastRefusal.StillCasting));
         }
 
         ulong tick = CurrentServerTick;

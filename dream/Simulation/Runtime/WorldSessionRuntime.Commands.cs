@@ -77,6 +77,11 @@ public sealed partial class WorldSessionRuntime
         StartDueCasts();
         PlayerSimulationInput playerInput = CreatePlayerSimulationInput(commandFrame);
         AuthoritativeActionResult? actionResult = null;
+        // The trigger is barred, not its result, so the first blow after a lock waits no attack interval.
+        if (commandFrame.PrimaryUsePressed && IsSeatLocked(commandFrame.SessionId))
+        {
+            interaction = (commandFrame with { PrimaryUsePressed = false }).ToInteractionCommand();
+        }
 
         bool primaryUseTriggered = Player.ConsumePrimaryUsePressed(
             interaction,
@@ -107,6 +112,7 @@ public sealed partial class WorldSessionRuntime
         foreach (RemoteSessionPlayerState secondary in _orderedSecondaryRemotePlayers)
         {
             secondary.AdvanceCombat(delta);
+            secondary.AttacksBarred = IsSeatLocked(secondary.SessionId);
             secondary.Simulate(delta, playerTuning);
             if (secondary.PrimaryUseTriggered)
             {
@@ -231,6 +237,11 @@ public sealed partial class WorldSessionRuntime
 
         // Any action the seat gets processed is input: it ends a join's hold (before an attack clears all).
         ReleaseSpawnProtectionHold(context.Player);
+
+        if (message.Payload is CombatUseIntent && IsSeatLocked(message.SessionId))
+        {
+            return CreateRejectedActionResult(message, "Attack rejected: still casting.");
+        }
 
         // Attacking ends spawn protection, so it cannot be used to fight safely.
         if (message.Payload is CombatUseIntent && context.InteractionMode == PlayerInteractionMode.Combat)

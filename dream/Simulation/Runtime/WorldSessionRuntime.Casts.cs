@@ -253,8 +253,8 @@ public sealed partial class WorldSessionRuntime
         _struckCastTick = tick;
     }
 
-    // Drops the casts of whoever died. Leaving Combat mode is left to AdvanceCasts, which knows from which
-    // age it counts.
+    // Drops the casts of whoever died or left Combat mode, except that a cut that has not struck yet is left to
+    // AdvanceCasts, which knows from which age leaving counts for it.
     internal void EndLostCasts()
     {
         ulong tick = CurrentServerTick;
@@ -263,7 +263,7 @@ public sealed partial class WorldSessionRuntime
         for (int read = 0; read < _casts.Count; read++)
         {
             SkillCast cast = _casts[read];
-            if (KeepCast(cast, tick, endTick, modeCounts: false, out _))
+            if (KeepCast(cast, tick, endTick, modeCounts: cast.Skill.Kind != SkillKind.MeleeArc, out _))
             {
                 _casts[write++] = cast;
             }
@@ -274,6 +274,24 @@ public sealed partial class WorldSessionRuntime
         }
 
         _casts.RemoveRange(write, _casts.Count - write);
+        EndMotionsOfTheDead();
+    }
+
+    // Also of a caster whose cast is gone already: a way goes on after leaving Combat mode.
+    private void EndMotionsOfTheDead()
+    {
+        if (!Player.Combatant.Health.IsAlive)
+        {
+            Player.BodyMotion.End(SkillMotionEnd.Died);
+        }
+
+        foreach (RemoteSessionPlayerState secondary in _orderedSecondaryRemotePlayers)
+        {
+            if (!secondary.IsAlive)
+            {
+                secondary.PhysicsPlayer.BodyMotion.End(SkillMotionEnd.Died);
+            }
+        }
     }
 
     // False drops the cast. A cast that is over goes without a word, and so does one whose seat is gone or
@@ -296,13 +314,16 @@ public sealed partial class WorldSessionRuntime
         }
 
         CastEndReason reason;
+        SkillMotionEnd motionEnd;
         if (!target.IsAlive || !cast.Caster.Health.IsAlive)
         {
             reason = CastEndReason.Died;
+            motionEnd = SkillMotionEnd.Died;
         }
         else if (modeCounts && target.InteractionMode != PlayerInteractionMode.Combat)
         {
             reason = CastEndReason.LeftCombat;
+            motionEnd = SkillMotionEnd.CombatLeft;
         }
         else
         {
@@ -311,6 +332,7 @@ public sealed partial class WorldSessionRuntime
         }
 
         QueueCastEnd(new CastEndDelta(cast.ActorId, cast.StartTick, endTick, reason));
+        PlayerOf(cast.Message.SessionId)?.BodyMotion.End(motionEnd);
         return false;
     }
 
