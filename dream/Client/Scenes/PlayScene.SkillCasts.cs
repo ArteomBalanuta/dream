@@ -3,6 +3,7 @@ using Dream.Client.Skills;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Rendering.Core;
+using Dream.Rendering.Effects;
 using Dream.Rendering.Hud;
 using Dream.Rendering.SkillContracts;
 using Dream.Simulation.Content;
@@ -30,6 +31,9 @@ public partial class PlayScene
     private bool _cameraPoseAsked;
     private double _runningCastsSeconds;
 
+    // The session the casts belong to; null until the first Update or join.
+    private string? _skillSession;
+
     // A fixed point instead of the cursor's; null in the game.
     internal Func<Vector3?>? SkillGroundPick { get; set; }
 
@@ -37,18 +41,34 @@ public partial class PlayScene
     internal bool PressSkill(int slot, string skillKey) => Casting.Press(slot, skillKey);
 
     // Ends an aim without a cast; true when there was one.
-    internal bool CancelSkillAim() => false;
+    internal bool CancelSkillAim()
+    {
+        if (_skillCasting?.CancelAim() != true)
+        {
+            return false;
+        }
+
+        _aimPreview = AimPreview.None;
+        return true;
+    }
 
     // The casts and strengthenings the join brings, in place of what was there.
     internal void ApplyJoinCasts(JoinAcceptedMessage message)
     {
+        Casting.Clear();
+        _aimPreview = AimPreview.None;
+        _castBook!.ApplyJoin(message);
+
+        // Else the next Update would take this session for a new one and clear what the join brought.
+        _skillSession = _remoteClient.SessionId;
     }
 
     // Whether the own motion bars the jump of the next command.
-    internal bool SkillBarsJump() => false;
+    internal bool SkillBarsJump() =>
+        _commandTicks is not null && _runtime.Player.SkillMotion.HoldsJumpAt(_commandTicks.LastTick + 1);
 
     // The skills whose clip and effect start with the key press.
-    internal static bool StartsWithKeyPress(string skillKey) => false;
+    internal static bool StartsWithKeyPress(string skillKey) => CastWire.TryGetListed(skillKey, out _);
 
     // C# prefers this one for a skill press, its parameter being the more specific type, so that no skill
     // leaves this client without going through PressSkill.
@@ -58,13 +78,16 @@ public partial class PlayScene
     internal void UpdateSkillCasting(KeyboardState? keys, MouseState? mouse, in WorldPointerState pointer, bool gateOpen)
     {
         SkillCasting casting = Casting;
-        if (!_remoteClient.IsConnected)
+        string session = _remoteClient.SessionId;
+        if (!_remoteClient.IsConnected || (_skillSession is not null && _skillSession != session))
         {
             casting.Clear();
         }
 
+        _skillSession = session;
         _skillPointer = pointer.Position;
         casting.Update(gateOpen);
+        _aimPreview = casting.Preview;
 
         // Only the isometric view asks for a camera pose, which is where the casts are advanced otherwise.
         if (!_cameraPoseAsked)
@@ -152,13 +175,14 @@ public partial class PlayScene
             : _runtime.InteractionMode;
     }
 
-    private bool IsCooling(string skillKey)
+    // A skill on no slot has no known cooldown: the server decides.
+    private bool IsCooling(string skillKey, ulong tick)
     {
         for (int slot = 0; slot < InventoryConstants.QuickbarSlots; slot++)
         {
             if (_quickbarHud.Slot(slot).Key == skillKey)
             {
-                return _quickbarHud.RemainingTicks(slot, EstimatedServerTick, out _) > 0;
+                return _quickbarHud.RemainingTicks(slot, tick, out _) > 0;
             }
         }
 
@@ -213,30 +237,42 @@ public partial class PlayScene
             return true;
         }
 
-        public bool IsHeld(int slot) => false;
+        public bool IsHeld(int slot) => (scene._quickbarKeysDown & (1 << slot)) != 0;
 
-        public bool IsAlive => true;
+        public bool IsAlive => !scene._deathTracker.IsDead && scene._runtime.Player.Combatant.Health.IsAlive;
 
-        public Vector3 OnGround(Vector3 point) => point;
+        public Vector3 OnGround(Vector3 point) =>
+            FxGroundProbe.TryFindGroundY(scene._runtime.Map, point, out float y)
+                ? new Vector3(point.X, y, point.Z)
+                : point;
 
         public CastRefusal CheckStarPlace(string skillKey, Vector3 target, out Vector3 place)
         {
             place = default;
-            return CastRefusal.UnknownSkill;
+            if (!ContentCatalog.Shipped.TryGetSkill(skillKey, out SkillDefinition skill))
+            {
+                return CastRefusal.UnknownSkill;
+            }
+
+            Player player = scene._runtime.Player;
+            return CastChecks.CheckStarPlace(
+                skill, scene._runtime.Map, player.GetWorldPosition(), player.Camera.Position, target, out place);
         }
 
         public CastRefusal? Check(string skillKey, in SkillAimData aim, ulong command, int manaHeld, bool unanswered)
         {
             Player player = scene._runtime.Player;
             bool known = ContentCatalog.Shipped.TryGetSkill(skillKey, out SkillDefinition skill);
+            bool timed = SkillStartTick.TryFor(
+                scene._clientProtocol.Context.LastSnapshot, scene._remoteClient.SessionId, command, out ulong start);
             CastFacts facts = new(
                 known ? skill : null,
-                !scene._deathTracker.IsDead && player.Combatant.Health.IsAlive,
+                IsAlive,
                 scene.SkillMode() == PlayerInteractionMode.Combat,
                 (scene._castBook?.IsLocalLocked(command) ?? false) || player.SkillMotion.State.IsActive,
                 // Without data from the server nothing is ready.
-                scene._quickbarHud.HasData && !scene.IsCooling(skillKey),
-                scene._quickbarHud.CurrentMana,
+                timed && !unanswered && scene._quickbarHud.HasData && !scene.IsCooling(skillKey, start),
+                scene._quickbarHud.CurrentMana - manaHeld,
                 FullHealth: false,
                 player.GetWorldPosition(),
                 player.Camera.Position,
@@ -275,7 +311,11 @@ public partial class PlayScene
 
             // The commands of the held ticks go out idle, and a click goal would walk on after them.
             scene._commandTicks?.ObserveSkillMotion(scene._runtime.Player.SkillMotion);
-            scene._clickMoveController?.Cancel();
+            if (motion.Kind != SkillMotionKind.Free)
+            {
+                scene._clickMoveController?.Cancel();
+            }
+
             scene.OnOwnCastStarted(skillKey, direction);
             return CastRefusal.None;
         }
