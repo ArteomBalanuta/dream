@@ -1,6 +1,7 @@
 using Dream.Client.Skills;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.SkillContracts;
+using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Runtime;
 using Dream.Simulation.World;
@@ -501,6 +502,300 @@ public class CastBookTests
 
         At(1001);
 
+        Assert.Equal(64, _book.StrengtheningCount);
+    }
+
+    private static ActorSnapshot Actor(int id, int health = 100, bool alive = true) =>
+        new(id, CreatureKind.Player, $"session-{id}", Vector3.Zero, Vector3.UnitX, health, 100, alive);
+
+    private void Seen(ulong tick, bool complete, params ActorSnapshot[] actors) =>
+        _hub.Publish(new CastActorsSeen(tick, actors, complete));
+
+    [Fact]
+    public void An_Incomplete_List_Ends_Nothing()
+    {
+        Start(Peer, Leap, 1000);
+        Strengthen(Peer, 1000, 1640);
+        At(1030);
+
+        Seen(1031, complete: false, Actor(Own));
+        At(1031);
+
+        Assert.False(Only().Ended);
+        Assert.Equal(float.PositiveInfinity, Only().EndedAtSeconds);
+        Assert.Equal(float.PositiveInfinity, Only().BodyStopsAtSeconds);
+        Assert.Equal(1, _book.StrengtheningCount);
+        Assert.Equal(0f, _book.StrengtheningAt(0).EndedForSeconds);
+    }
+
+    [Fact]
+    public void Nothing_Of_A_Gone_Actor_Begins()
+    {
+        // One that has not begun on the caster's clock, and one not yet given an age, are removed.
+        Start(Peer, Leap, 1000);
+        Strengthen(Peer, 1000, 1640);
+        At(995, estimatedTick: 1001);
+        Start(Peer + 1, Leap, 1000);
+
+        Seen(1001, complete: true, Actor(Own));
+        Assert.Equal(0, _book.Count);
+        At(1002);
+        Assert.Equal(0, _book.Count);
+        Assert.Equal(0, _book.StrengtheningCount);
+
+        // A running one is cut at its present age, its body too; its strengthening ends now.
+        Start(Peer, Leap, 1100);
+        At(1130);
+        Strengthen(Peer, 1100, 1740);
+        Seen(1133, complete: true, Actor(Own));
+        Assert.True(Only().Ended);
+        Assert.Equal(Seconds(30), Only().EndedAtSeconds);
+        Assert.Equal(Seconds(30), Only().BodyStopsAtSeconds);
+        At(1140);
+        Assert.False(Only().Passed(Seconds(40)));
+        Assert.Equal(1, _book.StrengtheningCount);
+        Assert.Equal(0f, _book.StrengtheningAt(0).RemainingSeconds);
+        Assert.Equal(Seconds(10), _book.StrengtheningAt(0).EndedForSeconds);
+
+        // Also one that left Combat mode in the air: its body stops where it is now.
+        _book.Clear();
+        Start(Peer, Leap, 1200);
+        At(1220);
+        End(Peer, 1200, 1220, CastEndReason.LeftCombat);
+        At(1230);
+        Assert.Equal(Seconds(50), Only().BodyStopsAtSeconds);
+        Seen(1231, complete: true, Actor(Own));
+        Assert.Equal(Seconds(19), Only().EndedAtSeconds);
+        Assert.Equal(Seconds(30), Only().BodyStopsAtSeconds);
+
+        // Past its last mark there is nothing to cut.
+        _book.Clear();
+        Start(Peer, Leap, 1300);
+        At(1300);
+        At(1380);
+        Seen(1381, complete: true, Actor(Own));
+        Assert.Equal(float.PositiveInfinity, Only().EndedAtSeconds);
+    }
+
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(10, false)]
+    [InlineData(11, false)]
+    [InlineData(10, true)]
+    public void A_Dead_Caster_Stops_At_The_Snapshots_Tick(int deathAge, bool endBeside)
+    {
+        // Leap Slam departs at tick 10. The end message, when one comes, names tick 8: endedAt 7.
+        Start(Peer, Leap, 1000);
+        Start(Peer + 1, Leap, 1000);
+        Start(Peer, Dash, 1000 + (ulong)deathAge + 1);
+        Strengthen(Peer, 900, 1640);
+        At(1005);
+
+        if (endBeside)
+        {
+            End(Peer, 1000, 1008);
+        }
+
+        Seen(1000 + (ulong)deathAge, complete: true, Actor(Peer, health: 0), Actor(Peer + 1, alive: true));
+        // A later snapshot that still lists the dead moves nothing.
+        Seen(1000 + (ulong)deathAge + 3, complete: true, Actor(Peer, alive: false), Actor(Peer + 1));
+
+        At(1008);
+        RunningCast before = _book[0];
+        if (!endBeside)
+        {
+            Assert.Equal(float.PositiveInfinity, before.EndedAtSeconds);
+        }
+
+        At(1000 + deathAge);
+        RunningCast dead = _book[0];
+        int endedAt = endBeside ? 7 : deathAge;
+        Assert.Equal(Seconds(endedAt), dead.EndedAtSeconds);
+        Assert.Equal(Seconds(endedAt), dead.BodyStopsAtSeconds);
+        Assert.Equal(float.PositiveInfinity, _book[1].EndedAtSeconds);
+        // The cast that starts after the death is left alone.
+        Assert.Equal(float.PositiveInfinity, _book[2].EndedAtSeconds);
+        Assert.Equal(0f, _book.StrengtheningAt(0).RemainingSeconds);
+
+        // The end message of a cast that was cut already changes nothing.
+        if (!endBeside)
+        {
+            End(Peer, 1000, 1002);
+            At(1000 + deathAge + 1);
+            Assert.Equal(Seconds(deathAge), _book[0].EndedAtSeconds);
+        }
+    }
+
+    [Fact]
+    public void An_End_Message_After_The_Death_Wins()
+    {
+        Start(Peer, Leap, 1000);
+        At(1005);
+
+        Seen(1012, complete: true, Actor(Peer, alive: false));
+        End(Peer, 1000, 1009);
+        At(1012);
+
+        Assert.Equal(Seconds(8), Only().EndedAtSeconds);
+    }
+
+    [Theory]
+    [InlineData(Leap, 10)]
+    [InlineData(Dash, 5)]
+    public void The_Own_Death_Cuts_The_Own_Casts(string key, int age)
+    {
+        _book.StartLocal(key, Own, 500, Vector3.Zero, Vector3.UnitX, null);
+        Strengthen(Own, 400, 1040);
+        At(990, 500 + age, estimatedTick: 1000);
+
+        // Absence of the own actor means nothing.
+        Seen(1000, complete: true, Actor(Peer));
+        Assert.False(Only().Ended);
+        At(990, 500 + age, estimatedTick: 1000);
+        Assert.Equal(0f, _book.StrengtheningAt(0).EndedForSeconds);
+
+        Seen(1001, complete: true, Actor(Own, alive: false));
+
+        Assert.True(Only().Ended);
+        Assert.Equal(Seconds(age), Only().EndedAtSeconds);
+        Assert.Equal(Seconds(age), Only().BodyStopsAtSeconds);
+        At(991, 500 + age + 1, estimatedTick: 1001);
+        Assert.Equal(0f, _book.StrengtheningAt(0).RemainingSeconds);
+    }
+
+    [Theory]
+    [InlineData(Leap, 10, 50, 75)]
+    [InlineData(Dash, 5, 21, 42)]
+    public void Leaving_Combat_Mode_At_Every_Tick(string key, int moveStart, int moveEnd, int last)
+    {
+        for (int a = 0; a <= last + 2; a++)
+        {
+            _book.Clear();
+            _book.StartLocal(key, Own, 500, Vector3.Zero, Vector3.UnitX, null);
+            Start(Peer, key, 1000);
+            At(1000, 500);
+            At(1000, 500 + a);
+
+            // Every frame asks again, and the server's message comes after.
+            _book.LeaveCombat(500 + (ulong)a);
+            _book.LeaveCombat(500 + (ulong)a + 1);
+            _book.ConfirmLocal(500, 2000);
+            End(Own, 2000, 2000UL + (ulong)a + 3, CastEndReason.LeftCombat);
+            At(1000, 500 + a);
+
+            int endedAt = Math.Max(0, a - 1);
+            bool cut = endedAt < last;
+            bool inTheAir = a > moveStart && a <= moveEnd;
+            RunningCast own = _book[0];
+            Assert.True(
+                own.EndedAtSeconds == (cut ? Seconds(endedAt) : float.PositiveInfinity)
+                    && own.BodyStopsAtSeconds == (cut ? Seconds(inTheAir ? moveEnd : endedAt) : float.PositiveInfinity),
+                $"a = {a}: ended at {own.EndedAtSeconds}, body at {own.BodyStopsAtSeconds}");
+            // Another's cast is not touched.
+            Assert.Equal(float.PositiveInfinity, _book[1].EndedAtSeconds);
+        }
+
+        // A cast that starts after the command is left alone.
+        _book.Clear();
+        _book.StartLocal(key, Own, 600, Vector3.Zero, Vector3.UnitX, null);
+        _book.LeaveCombat(599);
+        At(0, 600);
+        Assert.Equal(float.PositiveInfinity, Only().EndedAtSeconds);
+    }
+
+    [Fact]
+    public void A_Strengthening_Outlives_The_Mode_Not_Its_Owner()
+    {
+        _book.StartLocal("skill.war-cry", Own, 500, Vector3.Zero, Vector3.UnitX, null);
+        Strengthen(Own, 1000, 1640);
+        At(0, 520, estimatedTick: 1020);
+
+        _book.LeaveCombat(520);
+        At(0, 530, estimatedTick: 1030);
+        Assert.Equal(0f, _book.StrengtheningAt(0).EndedForSeconds);
+        Assert.Equal(Seconds(610), _book.StrengtheningAt(0).RemainingSeconds);
+
+        Seen(1031, complete: true, Actor(Own, health: 0));
+        At(0, 540, estimatedTick: 1040);
+        Assert.Equal(0f, _book.StrengtheningAt(0).RemainingSeconds);
+        Assert.Equal(Seconds(10), _book.StrengtheningAt(0).EndedForSeconds);
+    }
+
+    [Fact]
+    public void The_Same_Start_Is_Listed_Once()
+    {
+        CastEventDelta cast = new(Peer, SkillKind.LeapStrike, Eye, Vector3.UnitX, 7f, Leap, 1000);
+        _book.ApplyJoin(new JoinAcceptedMessage("session", Own, 1004, null, RunningCasts: [cast]));
+        At(1004);
+        int serial = Only().Serial;
+
+        Start(Peer, Leap, 1000, resync: true);
+        Start(Peer, Leap, 1000);
+        At(1005);
+
+        Assert.Equal(serial, Only().Serial);
+    }
+
+    [Fact]
+    public void The_Old_Three_Are_Never_Listed()
+    {
+        string[] keys = ["skill.cleave", "skill.bolt", "skill.mend"];
+        _book.ApplyJoin(new JoinAcceptedMessage(
+            "session",
+            Own,
+            1000,
+            null,
+            RunningCasts: [.. keys.Select(k => new CastEventDelta(Peer, SkillKind.MeleeArc, Eye, Vector3.UnitX, 3f, k, 999))]));
+        foreach (string key in keys)
+        {
+            Start(Peer, key, 1000);
+            Start(Peer, key, 1000, resync: true);
+        }
+
+        At(1001);
+
+        Assert.Equal(0, _book.Count);
+    }
+
+    [Fact]
+    public void Limits_Hold_At_The_Last_Entry()
+    {
+        for (int i = 0; i < RunningCast.MaxCasts; i++)
+        {
+            Start(100 + i, Leap, 1000);
+        }
+
+        At(1001);
+        Assert.Equal(RunningCast.MaxCasts, _book.Count);
+        Assert.True(_book.TryGetNewest(100 + RunningCast.MaxCasts - 1, out _));
+        Start(900, Leap, 1001);
+        At(1002);
+        Assert.Equal(RunningCast.MaxCasts, _book.Count);
+        Assert.True(_book.TryGetNewest(900, out _));
+
+        _book.Clear();
+        for (int i = 0; i < 65; i++)
+        {
+            Strengthen(100 + i, 1000, 1640);
+        }
+
+        At(1001);
+        Assert.Equal(64, _book.StrengtheningCount);
+        Assert.True(_book.TryGetStrengthening(163, out _));
+        Assert.False(_book.TryGetStrengthening(164, out _));
+
+        _book.ApplyJoin(new JoinAcceptedMessage(
+            "session",
+            Own,
+            1004,
+            null,
+            RunningCasts: [.. Enumerable.Range(100, 65).Select(
+                actor => new CastEventDelta(actor, SkillKind.LeapStrike, Eye, Vector3.UnitX, 7f, Leap, 1000))],
+            Strengthenings: [.. Enumerable.Range(100, 65).Select(actor => new StrengthenDelta(actor, 1000, 1640, 25))]));
+        At(1004);
+        Assert.Equal(64, _book.Count);
+        Assert.True(_book.TryGetNewest(163, out _));
+        Assert.False(_book.TryGetNewest(164, out _));
         Assert.Equal(64, _book.StrengtheningCount);
     }
 

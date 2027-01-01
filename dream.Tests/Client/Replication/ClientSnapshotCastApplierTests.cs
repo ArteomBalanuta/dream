@@ -1,6 +1,7 @@
 using Dream.Client.Replication;
 using Dream.Client.Skills;
 using Dream.Rendering.Effects;
+using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
@@ -227,6 +228,38 @@ public class ClientSnapshotCastApplierTests
 
             Assert.Single(seen);
         }
+    }
+
+    [Fact]
+    public void Actors_Are_Published_Last()
+    {
+        SceneEventHub hub = new();
+        List<string> seen = ListenToRecords(hub);
+        hub.Subscribe<CastActorsSeen>(r => seen.Add(
+            $"actors {r.Tick} {string.Join(',', r.Actors.Select(a => a.ActorId))} {(r.Complete ? "complete" : "withheld")}"));
+        ActorSnapshot peer = new(PeerActorId, CreatureKind.Player, "peer", Vector3.Zero, Vector3.UnitX, 100, 100, true);
+        ServerSnapshotEnvelope snapshot = CastSnapshot(
+            casts: [Named(PeerActorId, SkillKind.DashStrike, "skill.dash-strike")],
+            ends: [new CastEndDelta(PeerActorId, 400, 410, CastEndReason.Died)],
+            strengthenings: [new StrengthenDelta(PeerActorId, 480, 1120, 25)]) with { Actors = [peer] };
+
+        ClientSnapshotCastApplier.Apply(hub, snapshot, LocalActorId);
+
+        Assert.Equal(4, seen.Count);
+        Assert.Equal($"actors 500 {PeerActorId} complete", seen[^1]);
+
+        // A delta frame that named an actor the list does not carry withheld it.
+        seen.Clear();
+        ActorWireRecord[] records = [new(PeerActorId, ActorFieldGroups.None), new(12, ActorFieldGroups.None)];
+        ClientSnapshotCastApplier.Apply(
+            hub, Snapshot(null) with { ServerTick = 501, Actors = [peer], ActorFrame = new ActorWireFrame(9, 8, records) }, LocalActorId);
+        Assert.Equal([$"actors 501 {PeerActorId} withheld"], seen);
+
+        // An empty list is a list; no list at all is not.
+        seen.Clear();
+        ClientSnapshotCastApplier.Apply(hub, Snapshot(null) with { ServerTick = 502 }, LocalActorId);
+        ClientSnapshotCastApplier.Apply(hub, default, LocalActorId);
+        Assert.Equal(["actors 502  complete"], seen);
     }
 
     [Fact]
