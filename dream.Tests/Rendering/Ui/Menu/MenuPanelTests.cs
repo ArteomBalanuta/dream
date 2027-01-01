@@ -266,7 +266,7 @@ public sealed class MenuPanelTests
             Assert.Equal(before, editor.BindingFor(action));
             Assert.True(Step(build, out _).HasText(KeyBindingsPanel.ListeningLabel));
 
-            CameraBinding next = CameraBinding.Of((Keys)((int)Keys.I + (int)action));
+            CameraBinding next = CameraBinding.Of((Keys)((int)Keys.L + (int)action));
             Assert.True(editor.Press(next));
             Assert.Equal(next, editor.BindingFor(action));
             InventoryFakeCanvas canvas = Step(build, out _);
