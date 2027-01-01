@@ -53,9 +53,10 @@ internal static class StandInBuilder
                 return mesh.ToMesh(skinned: true);
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Nothing is invisible: a part model that cannot be built gives the box of its slot.
+            fault = ex;
         }
 
         return PlainBox(item, held);

@@ -17,7 +17,7 @@ internal sealed class ActorPass : IDisposable
     private const int MaxJoints = AnimatedModelData.MaxSupportedJoints;
 
     // The hidden figure's outline, the tint of today's player silhouette.
-    private static readonly Vector3 SilhouetteTint = new(0.5f, 2f, 6f);
+    internal static readonly Vector3 SilhouetteTint = new(0.5f, 2f, 6f);
     private static readonly string[] PaletteUniform = ["jointMatrices[0]"];
     private static readonly int[] TextureUnits = [0, GlowTextureUnit, SurfaceTextureUnit];
 

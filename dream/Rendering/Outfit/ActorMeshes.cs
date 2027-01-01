@@ -64,11 +64,21 @@ internal sealed class ActorMeshes : IActorMeshes
             data.Vertices, data.Indices, data.Regions, data.BaseColour, data.Surface, data.Glow, skinned, cullBack: true);
     }
 
+    // Runs on the thread pool for a preload, so only the upload it returns touches GL or the log.
     // Stand-ins are plain shapes whose winding nothing holds, so both sides are drawn.
     private Func<ActorMesh> StandInShapes(EquipmentItem? item)
     {
-        var shape = item is null ? StandInBuilder.Mannequin() : StandInBuilder.Build(item, _shapes, out _);
-        return () => new ActorMesh(
-            shape.Vertices, shape.Indices, [], shape.BaseColour, shape.Surface, shape.Glow, shape.Skinned, cullBack: false);
+        Exception? fault = null;
+        var shape = item is null ? StandInBuilder.Mannequin() : StandInBuilder.Build(item, _shapes, out fault);
+        return () =>
+        {
+            if (fault is not null)
+            {
+                _loader.LogOnce("part-model:" + item!.VisualId, $"equipment:{item.VisualId}: part model: {fault.Message}");
+            }
+
+            return new ActorMesh(
+                shape.Vertices, shape.Indices, [], shape.BaseColour, shape.Surface, shape.Glow, shape.Skinned, cullBack: false);
+        };
     }
 }

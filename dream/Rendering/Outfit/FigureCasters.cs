@@ -81,9 +81,9 @@ internal sealed class FigureCasters
                 viewSet = true;
             }
 
-            meshes.BeginDepth(depth, record.Palette);
             try
             {
+                meshes.BeginDepth(depth, record.Palette);
                 FigurePieces pieces = record.Pieces;
                 for (int piece = 0; piece < pieces.Count; piece++)
                 {
