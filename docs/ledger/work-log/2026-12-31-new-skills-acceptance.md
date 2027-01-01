@@ -169,6 +169,8 @@ with S10 once it is there.
   - R044 moves the marks and watches hits, movement and effect; it measures no clip.
   - R076 checks the table of clips, not what the running game plays.
   - R058 tries no disconnect: a player who disconnects is gone from the scene at once, so no figure is left to observe.
+  - R105 lets up to 7 frames of a cast, or of a time of aiming, allocate more than a frame without one, so a rare
+    periodic allocation passes. It also takes a refused measurement again, so one that refuses only now and then passes.
 - No test of a red requirement has been green against a real skill. A bar may prove too tight or too loose when the
   slices land.
 - The gate ends a run in which no test finishes for 75 s. The shared scenes of R005, R011, R086 and the cost tests get

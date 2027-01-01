@@ -39,8 +39,9 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
     private const int Told = 4;
 
     // How many frames of one cast, or of one time of aiming, may allocate more than a frame without a cast: one-off work
-    // such as an arriving message, or a rare count of the scene's own. Own reading.
-    private const int OneOffFrames = 4;
+    // such as an arriving message, or a rare count of the scene's own. Own reading: at the base up to 7 were seen without any cast.
+    // An allocation of every third frame is over it in a stretch of 24 frames.
+    private const int OneOffFrames = 7;
 
     [NewSkillsAcceptanceFact(Id)]
     public void ARunningCastAndAimingAllocateNothingPerFrame()
@@ -48,7 +49,7 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         Stopwatch clock = Stopwatch.StartNew();
         long[] quiet = [.. Enumerable.Repeat(100L, 9)];
         Assert.True(Allocates(quiet, [100, 100, 100, 5000, 100]) is null, $"{Id}: the measure counted a single allocation");
-        Assert.True(Allocates(quiet, [164, 164, 164, 164, 164]) is not null, $"{Id}: the measure missed an allocation of every frame");
+        Assert.True(Allocates(quiet, [.. Enumerable.Repeat(164L, 24)]) is not null, $"{Id}: the measure missed an allocation of every frame");
         long[] everyThird = [.. Enumerable.Range(0, 24).Select(i => i % 3 == 0 ? 4196L : 100L)];
         Assert.True(Allocates(quiet, everyThird) is not null, $"{Id}: the measure missed an allocation of every third frame");
         CheckTheChoiceAmongTries(quiet);
@@ -154,7 +155,7 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         long[] moved = [.. Enumerable.Repeat(11072L, 9)];
         long[] still = [.. Enumerable.Repeat(10808L, 9)];
         (long[], long[], long[]) unsteady = (still, moved, moved);
-        (long[], long[], long[]) allocating = (quiet, [164, 164, 164, 164, 164], quiet);
+        (long[], long[], long[]) allocating = (quiet, [.. Enumerable.Repeat(164L, 24)], quiet);
         (long[], long[], long[]) clean = (quiet, quiet, quiet);
 
         Assert.True(!HeldStill(still, moved), $"{Id}: the measure took a scene that moved for one that held still");
