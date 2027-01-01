@@ -10,7 +10,7 @@ using Vector3 = OpenTK.Mathematics.Vector3;
 namespace Dream.Rendering.SkillEffects;
 
 // The sounds the stand-ins use. This folder does not name the client's audio.
-public enum StandInSound : byte { Swing, Jump, BlockBreak }
+public enum StandInSound : byte { Swing, Jump, BlockBreak, Land, BlockCrack, Respawn }
 
 public interface IStandInSounds
 {

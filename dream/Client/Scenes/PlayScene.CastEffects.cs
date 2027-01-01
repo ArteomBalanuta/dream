@@ -93,17 +93,18 @@ public partial class PlayScene
         public bool HoldsBow(int actorId) => scene.ActorHoldsBow(actorId);
     }
 
+    // What a stand-in sound is among the sounds the game has.
+    internal static SoundId SoundOf(StandInSound sound) => sound switch
+    {
+        StandInSound.Swing => SoundId.Swing,
+        StandInSound.Jump => SoundId.Jump,
+        StandInSound.BlockBreak => SoundId.BlockBreak,
+        _ => throw new ArgumentOutOfRangeException(nameof(sound), sound, "No sound for this stand-in.")
+    };
+
     private sealed class StandInAudio : IStandInSounds
     {
-        public void Play(StandInSound sound, Vector3 place, float volume, float pitch)
-        {
-            SoundId id = sound switch
-            {
-                StandInSound.Jump => SoundId.Jump,
-                StandInSound.BlockBreak => SoundId.BlockBreak,
-                _ => SoundId.Swing
-            };
-            CurrentGameAudio.Instance.PlayAt(id, place, volume, pitch);
-        }
+        public void Play(StandInSound sound, Vector3 place, float volume, float pitch) =>
+            CurrentGameAudio.Instance.PlayAt(SoundOf(sound), place, volume, pitch);
     }
 }

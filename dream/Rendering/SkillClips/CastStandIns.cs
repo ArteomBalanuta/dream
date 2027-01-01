@@ -27,21 +27,18 @@ public sealed class CastStandIns
             ref readonly RunningCast cast = ref casts[i];
             _nextSerials[i] = cast.Serial;
             _nextAges[i] = cast.AgeSeconds;
-            if (!CastStandInPlan.TryGet(cast.SkillKey, out CastStandInPlan plan))
+            float before = AgeBefore(cast.Serial, i);
+            foreach (ref readonly StandInSwing row in CastStandInPlan.Of(cast.SkillKey))
             {
-                continue;
-            }
-
-            OldFigureSwing swing = plan.Swing == OldFigureSwing.Blow && swings.HoldsBow(cast.CasterActorId)
-                ? OldFigureSwing.Cut
-                : plan.Swing;
-            if (TryStart(in cast, in plan, swing, out float start)
-                && AgeBefore(cast.Serial, i) < start
-                && start <= cast.AgeSeconds
-                && cast.AgeSeconds - start <= MaxOverdueSeconds
-                && start <= cast.EndedAtSeconds)
-            {
-                swings.Start(cast.CasterActorId, swing);
+                OldFigureSwing swing = CastStandInPlan.With(row.Swing, swings.HoldsBow(cast.CasterActorId));
+                if (TryStart(in cast, in row, swing, out float start)
+                    && before < start
+                    && start <= cast.AgeSeconds
+                    && cast.AgeSeconds - start <= MaxOverdueSeconds
+                    && start <= cast.EndedAtSeconds)
+                {
+                    swings.Start(cast.CasterActorId, swing);
+                }
             }
         }
 
@@ -60,12 +57,12 @@ public sealed class CastStandIns
     }
 
     // The age at which the swing starts, from the marks of the running cast itself.
-    private static bool TryStart(in RunningCast cast, in CastStandInPlan plan, OldFigureSwing swing, out float start)
+    private static bool TryStart(in RunningCast cast, in StandInSwing row, OldFigureSwing swing, out float start)
     {
         start = 0f;
         SkillTiming timing = SkillTiming.Of(cast.SkillKey);
-        if (!TryMark(cast.Marks.Span, timing, plan.First, out float first)
-            || !TryMark(cast.Marks.Span, timing, plan.Last, out float last))
+        if (!TryMark(cast.Marks.Span, timing, row.First, row.Nth, out float first)
+            || !TryMark(cast.Marks.Span, timing, row.Last, row.Nth, out float last))
         {
             return false;
         }
@@ -75,12 +72,12 @@ public sealed class CastStandIns
         return true;
     }
 
-    private static bool TryMark(ReadOnlySpan<float> seconds, SkillTiming timing, SkillMarkKind kind, out float mark)
+    private static bool TryMark(ReadOnlySpan<float> seconds, SkillTiming timing, SkillMarkKind kind, int nth, out float mark)
     {
         ReadOnlySpan<SkillMark> marks = timing.Marks.Span;
         for (int i = 0; i < marks.Length && i < seconds.Length; i++)
         {
-            if (marks[i].Kind == kind)
+            if (marks[i].Kind == kind && nth-- == 0)
             {
                 mark = seconds[i];
                 return true;
