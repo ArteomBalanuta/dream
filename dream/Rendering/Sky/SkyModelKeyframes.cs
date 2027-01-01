@@ -28,6 +28,7 @@ internal readonly struct SkyKeyframe
     public readonly float Stars;
     public readonly float NightScaled;      // 0 or 1; blended like everything else
     public readonly float CloudCoverage;    // FrameLighting.CloudParams.x
+    public readonly float FigureLight;      // FrameLighting.Params.w: the share of the light that lifts figures off the ground
 
     public SkyKeyframe(
         float hour,
@@ -36,7 +37,8 @@ internal readonly struct SkyKeyframe
         Vector3 moonColor, float moonIntensity,
         Vector3 ambientSky, Vector3 ambientGround,
         float exposure, float actorFloor, float actorAmbientScale, float stars, float nightScaled,
-        float cloudCoverage = DefaultCloudCoverage)
+        float cloudCoverage = DefaultCloudCoverage,
+        float figureLight = 0f)
     {
         Time01 = hour / 24f;
         Zenith = zenith;
@@ -56,6 +58,7 @@ internal readonly struct SkyKeyframe
         Stars = stars;
         NightScaled = nightScaled;
         CloudCoverage = cloudCoverage;
+        FigureLight = figureLight;
     }
 }
 
@@ -104,6 +107,9 @@ internal static class SkyModelKeyframes
     public const float NoonSunAzimuthDegrees = 15f;
     public static readonly Vector3 NoonSunDirection = ComputeNoonSunDirection();
 
+    // How far the moon stands beside the point opposite the sun, about the vertical from +X towards +Z.
+    public const float MoonAzimuthTurnDegrees = 60f;
+
     public static readonly Vector3 DaySunColor = new(1.00f, 0.98f, 0.94f);
     public const float DaySunIntensity = 0.93f;
 
@@ -148,13 +154,13 @@ internal static class SkyModelKeyframes
     {
         SunDirection = new Vector4(NoonSunDirection, DaySunIntensity),
         SunColor = new Vector4(DaySunColor, 0f),
-        MoonDirection = new Vector4(-NoonSunDirection, 0f),
+        MoonDirection = new Vector4(SkyModel.MoonDirectionFor(NoonSunDirection), 0f),
         MoonColor = new Vector4(MoonTint, 0f),
         AmbientSky = new Vector4(DayAmbientSky, 0f),
         AmbientGround = new Vector4(DayAmbientGround, 0f),
         FogColor = new Vector4(NoonHorizon, DayFogDensity),
         CameraPosition = new Vector4(0f, 0f, 0f, DayFogStart),
-        Params = new Vector4(DayExposure, DayActorFloor, DayActorAmbientScale, 0f),
+        Params = new Vector4(DayExposure, DayActorFloor, DayActorAmbientScale, 1f),
         CloudParams = new Vector4(SkyKeyframe.DefaultCloudCoverage, CloudSoftness, CloudShadowStrength, CloudScrollSpeed),
     };
 
@@ -191,7 +197,8 @@ internal static class SkyModelKeyframes
         sunColor: DaySunColor, sunIntensity: DaySunIntensity, sunDisc: new Vector3(1.00f, 0.95f, 0.85f),
         moonColor: MoonTint, moonIntensity: 0f,
         ambientSky: DayAmbientSky, ambientGround: DayAmbientGround,
-        exposure: DayExposure, actorFloor: DayActorFloor, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f);
+        exposure: DayExposure, actorFloor: DayActorFloor, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f,
+        figureLight: 1f);
 
     private static SkyKeyframe[] BuildTable() =>
     [
@@ -218,7 +225,8 @@ internal static class SkyModelKeyframes
             sunColor: new Vector3(1.00f, 0.88f, 0.72f), sunIntensity: 0.84f, sunDisc: new Vector3(1.00f, 0.88f, 0.72f),
             moonColor: MoonTint, moonIntensity: 0f,
             ambientSky: new Vector3(0.195f, 0.195f, 0.205f), ambientGround: new Vector3(0.175f, 0.165f, 0.150f),
-            exposure: SlopeExposure, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f),
+            exposure: SlopeExposure, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f,
+            figureLight: 1f),
         Day(10f),
         Day(14f),
         new(16.5f, // afternoon
@@ -227,7 +235,8 @@ internal static class SkyModelKeyframes
             sunColor: new Vector3(1.00f, 0.86f, 0.66f), sunIntensity: 0.86f, sunDisc: new Vector3(1.00f, 0.86f, 0.68f),
             moonColor: MoonTint, moonIntensity: 0f,
             ambientSky: new Vector3(0.200f, 0.190f, 0.180f), ambientGround: new Vector3(0.190f, 0.175f, 0.160f),
-            exposure: SlopeExposure, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f),
+            exposure: SlopeExposure, actorFloor: 0.32f, actorAmbientScale: DayActorAmbientScale, stars: 0f, nightScaled: 0f,
+            figureLight: 1f),
         new(18f, // sunset
             zenith: new Vector3(0.200f, 0.250f, 0.480f), horizon: new Vector3(0.980f, 0.470f, 0.200f),
             fogDensity: 0.062f, fogStart: 16f,
