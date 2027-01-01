@@ -220,14 +220,16 @@ def _transition_cells(options, run) -> tuple[str, str, list[Cell]]:
         return [sample.joints for sample in
                 clip_player.transition(first, second, np.asarray(times, float), switch_at=switch, **hands)]
 
-    def alone(name):
-        return lambda times: [clip_player.pose_at(name, max(float(at), 0.0)).joints for at in times]
+    def alone(name, **hands):
+        return lambda times: [clip_player.pose_at(name, max(float(at), 0.0), **hands).joints for at in times]
 
     end, offset = _blend_end(changed, alone(second), lengths[1], switch, _longest_blend(), rig.parents, rig.height,
                              compared)
     times = _window(switch, end, options.frames)
-    added = _added_turns(changed, alone(first), alone(second), times, switch, offset, rig.parents)
-    samples = clip_player.transition(first, second, times, switch_at=switch, **_hands(run.items))
+    hands = _hands(run.items)
+    added = _added_turns(lambda at: changed(at, **hands), alone(first, **hands), alone(second, **hands), times, switch,
+                         offset, rig.parents)
+    samples = clip_player.transition(first, second, times, switch_at=switch, **hands)
     cells = [Cell(_posed(run, sample.joints, sample.main_hand_left), rig.height, sample.ground, _texts(at, turn))
              for sample, at, turn in zip(samples, times, added)]
     return (f"{first}-to-{second}",

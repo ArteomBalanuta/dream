@@ -44,26 +44,6 @@ class Cut(NamedTuple):
     origin: tuple[float, float]
 
 
-def buffers(parts, camera: dict, rig_height: float, yaw: float, zoom: float = 1.) -> Buffers:
-    """What the camera sees of `parts` before any light. Zoom 1 is the real size."""
-    raise NotImplementedError
-
-
-def shaded(found: Buffers, parts, look: str) -> np.ndarray:
-    """(N,3) 0..1, each part with the tint of its tier."""
-    raise NotImplementedError
-
-
-def cut(parts, camera: dict, rig_height: float, look: str, yaw: float, zoom: float = 1.) -> Cut:
-    """The figure alone: no ground, label or margin."""
-    raise NotImplementedError
-
-
-def project(points: np.ndarray, camera: dict, rig_height: float, yaw: float, zoom: float = 1.) -> np.ndarray:
-    """(N,2) pixels of model points from the pixel of (0,0,0)."""
-    raise NotImplementedError
-
-
 def _projected(camera: dict, rig_height: float, points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Pixels (N,2) at the real size, depths (N,) and the eye, all for points already turned, in rig units."""
     scale = camera["figureHeight"] / rig_height

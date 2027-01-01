@@ -89,19 +89,6 @@ def _posed(run, items: list, options, *, body: bool) -> list[assets.Part]:
     return assets.figure(run.sources, run.rig, items, posed, body=body)
 
 
-def _drop(run, name: str) -> tuple[list, list[str]]:
-    """The new drop's parts, or today's drop of its category as a stand-in."""
-    try:
-        return assets.drop(run.sources, name), []
-    except (Missing, kit.ArtError) as error:
-        if not run.allow_missing:
-            raise Missing(f"{name}: no new drop: {error}") from error
-    from pictures import oldmodels
-
-    run.sources.stand_ins.add(name)
-    return oldmodels.drop(run.read, name)[0], [name]
-
-
 def _refuse(options, what: str, *, wear: bool, clip: bool, run) -> None:
     if not clip and options.clip is not None:
         raise Usage(f"--clip does not apply to {what}")
@@ -127,7 +114,8 @@ def plan(command: str, options, run) -> list[tuple]:
         if item not in drops:
             raise unknown("drop", item, drops)
         stem, scale = drops[item]["stem"], float(drops[item]["scale"])
-        parts, stand_ins = _drop(run, item)
+        parts = assets.dropped(run.sources, item, run.allow_missing)
+        stand_ins = [item] if item in run.sources.stand_ins else []
         name = f"drop.{item}"
         # enlarged, one kept picture serves every scale of a stem; a real one is kept for each
         real = next((key for key in index if key.startswith(f"drop.{stem}.")
