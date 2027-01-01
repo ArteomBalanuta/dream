@@ -1,13 +1,15 @@
+using OpenTK.Mathematics;
 using Xunit;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.World;
 
 namespace Dream.Tests.Simulation.Runtime;
 
-// Which skill requests the server takes. The content holds eleven skills; the old three, Dash Strike and Leap
-// Slam can be cast, and the others are refused as if unknown, before anything is spent.
+// Which skill requests the server takes. The content holds eleven skills and all of them can be cast; a key
+// that it does not hold is refused, before anything is spent.
 public sealed class MeleeSwingSkillRequestTests
 {
     private static readonly PlayerSessionId A = new("skill-request-a");
@@ -26,36 +28,56 @@ public sealed class MeleeSwingSkillRequestTests
         => runtime.ProcessAuthoritativeAction(new PlayerActionMessage(A, 1, new SkillUseIntent(key)));
 
     [Theory]
-    [InlineData("skill.whirlwind")]
-    [InlineData("skill.ground-slam")]
-    [InlineData("skill.multishot")]
-    [InlineData("skill.falling-star")]
-    [InlineData("skill.frost-nova")]
-    [InlineData("skill.war-cry")]
-    public void The_New_Skills_Are_Refused_And_Cost_Nothing(string key)
+    [InlineData("skill.whirlwind", false)]
+    [InlineData("skill.leap-slam", true)]
+    [InlineData("skill.ground-slam", false)]
+    [InlineData("skill.dash-strike", false)]
+    [InlineData("skill.multishot", false)]
+    [InlineData("skill.falling-star", true)]
+    [InlineData("skill.frost-nova", false)]
+    [InlineData("skill.war-cry", false)]
+    public void The_New_Skills_Are_Accepted(string key, bool needsPlace)
     {
-        foreach ((string asked, bool combat) in new[] { (key, true), (key, false), (key.ToUpperInvariant(), true) })
-        {
-            using WorldSessionRuntime runtime = Joined(out IAuthoritativePlayerTarget target);
-            if (combat)
-            {
-                WaveIRuntimeKit.EnterCombat(runtime, A);
-            }
+        using WorldSessionRuntime runtime = Joined(out IAuthoritativePlayerTarget target);
+        WaveIRuntimeKit.EnterCombat(runtime, A);
+        Vector3? place = needsPlace ? target.Position + new Vector3(-3f, -0.5f, 0f) : null;
 
-            Assert.True(runtime.Sessions.TryGet(A, out ConnectedPlayer? player));
-            ulong protectedThrough = player!.ProtectedThroughTick;
-            Assert.True(protectedThrough > 0, "the seat must still have its join protection");
-            Assert.Equal(target.Combatant.MaxMana, target.Combatant.CurrentMana);
+        AuthoritativeActionResult result =
+            runtime.ProcessAuthoritativeAction(new PlayerActionMessage(A, 1, new SkillUseIntent(key, AimPoint: place)));
 
-            AuthoritativeActionResult result = Use(runtime, asked);
+        Assert.True(result.Accepted, result.Rejection?.Reason);
+        CastEventDelta cast = Assert.Single(runtime.ExportServerSnapshotEnvelope().CastEvents!);
+        Assert.Equal((key, runtime.CurrentServerTick), (cast.SkillKey, cast.StartTick));
+    }
 
-            Assert.False(result.Accepted, asked);
-            Assert.Equal("Skill rejected: unknown skill.", result.Rejection?.Reason);
-            Assert.Equal(target.Combatant.MaxMana, target.Combatant.CurrentMana);
-            Assert.True(player.Cooldowns.IsReady(key, runtime.CurrentServerTick));
-            Assert.Equal(protectedThrough, player.ProtectedThroughTick);
-            Assert.Null(runtime.ExportServerSnapshotEnvelope().CastEvents);
-        }
+    public static TheoryData<string?> UnknownKeys => new()
+    {
+        "skill.nonsense",
+        "SKILL.WHIRLWIND",
+        "Skill.War-Cry",
+        "",
+        null,
+        new string('x', 100_000)
+    };
+
+    [Theory]
+    [MemberData(nameof(UnknownKeys))]
+    public void An_Unknown_Key_Is_Refused_And_Costs_Nothing(string? key)
+    {
+        using WorldSessionRuntime runtime = Joined(out IAuthoritativePlayerTarget target);
+        WaveIRuntimeKit.EnterCombat(runtime, A);
+        Assert.True(runtime.Sessions.TryGet(A, out ConnectedPlayer? player));
+        ulong protectedThrough = player!.ProtectedThroughTick;
+        Assert.True(protectedThrough > 0, "the seat must still have its join protection");
+
+        AuthoritativeActionResult result = Use(runtime, key!);
+
+        Assert.False(result.Accepted);
+        // The words alone: the key is not echoed.
+        Assert.Equal("Skill rejected: unknown skill.", result.Rejection?.Reason);
+        Assert.Equal(target.Combatant.MaxMana, target.Combatant.CurrentMana);
+        Assert.Equal(protectedThrough, player.ProtectedThroughTick);
+        Assert.Null(runtime.ExportServerSnapshotEnvelope().CastEvents);
     }
 
     [Theory]

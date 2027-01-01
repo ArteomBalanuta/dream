@@ -17,12 +17,7 @@ public sealed partial class WorldSessionRuntime
         AuthoritativeSessionActionContext context,
         SkillUseIntent intent)
     {
-        if (!ContentCatalog.Shipped.TryGetSkill(intent.SkillKey ?? string.Empty, out SkillDefinition? skill)
-            || skill == null
-            // The content also holds skills that nothing can cast yet. They would pass for attacks below, so only
-            // the kinds with a resolution are taken.
-            || !(IsCastable(skill.Kind)
-                || skill.Kind is SkillKind.MeleeArc or SkillKind.RangedBolt or SkillKind.SelfHeal))
+        if (!TryGetRequestedSkill(intent.SkillKey, out SkillDefinition? skill))
         {
             return CreateRejectedActionResult(message, "Skill rejected: unknown skill.");
         }

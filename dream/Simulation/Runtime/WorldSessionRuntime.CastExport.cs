@@ -35,6 +35,32 @@ public sealed partial class WorldSessionRuntime
         return ends;
     }
 
+    // Exported and cleared like the ends.
+    private readonly List<StrengthenDelta> _pendingStrengthenings = [];
+
+    private const int MaxPendingStrengthenings = 256;
+
+    internal void QueueStrengthening(in StrengthenDelta delta)
+    {
+        if (_pendingStrengthenings.Count < MaxPendingStrengthenings)
+        {
+            _pendingStrengthenings.Add(delta);
+        }
+    }
+
+    // Null when there is none, so the wire carries no list at all.
+    private StrengthenDelta[]? TakePendingStrengthenings()
+    {
+        if (_pendingStrengthenings.Count == 0)
+        {
+            return null;
+        }
+
+        StrengthenDelta[] strengthenings = _pendingStrengthenings.ToArray();
+        _pendingStrengthenings.Clear();
+        return strengthenings;
+    }
+
     // Each running cast as the start the clients were told; null when none runs.
     internal IReadOnlyList<CastEventDelta>? CaptureRunningCasts()
     {
