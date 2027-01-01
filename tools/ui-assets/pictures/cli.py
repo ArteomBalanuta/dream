@@ -1,4 +1,4 @@
-"""The command line of contracts/picture_tool.md: `item` and `clip`; the other commands are not there yet."""
+"""The command line of contracts/picture_tool.md: `item`, `set`, `clip` and `drop`; the others are not there yet."""
 import argparse
 import json
 import math
@@ -6,14 +6,14 @@ import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 from contracts import artkit as kit
-from pictures import assets, draw
-from pictures.errors import Missing, Usage, unknown
+from pictures import assets, draw, label
+from pictures.errors import Missing, NoModel, Usage, unknown
 
-COMMANDS = ("item", "clip")
-LATER = ("set", "strip", "compare", "enemy", "villager", "drop")
-LATER_OPTIONS = ("--wear", "--with", "--allow-missing")
+COMMANDS = ("item", "set", "clip", "drop")
+LATER = ("strip", "compare", "enemy", "villager")
 LOOKS = ("neutral", "day", "night", "torch")
 YAWS = (45.0, 225.0)
 NOTES = ("not in the picture: received shadows, clouds, fog, mist, bloom, MSAA",
@@ -26,6 +26,16 @@ class _Parser(argparse.ArgumentParser):
         raise Usage(f"{message}\n{self.format_usage().strip()}")
 
 
+def _common(parser: argparse.ArgumentParser) -> None:
+    """The options every command takes."""
+    parser.add_argument("--size", choices=("real", "enlarged", "both"), default="both")
+    parser.add_argument("--distance", type=float, help="of the camera, metres")
+    parser.add_argument("--yaw", type=float, nargs="+", default=list(YAWS), help="turns of the figure, degrees")
+    parser.add_argument("--look", choices=LOOKS + ("all",), default="all")
+    parser.add_argument("--out", help="target folder")
+    parser.add_argument("--workers", type=int, help="processes")
+
+
 def _parsed(argv: list[str]) -> argparse.Namespace:
     if not argv:
         raise Usage(f"a command is needed: {', '.join(COMMANDS + LATER)}")
@@ -34,35 +44,35 @@ def _parsed(argv: list[str]) -> argparse.Namespace:
         raise Usage(f"{command!r} is not there yet")
     if command not in COMMANDS:
         raise unknown("command", command, COMMANDS + LATER)
-    for option in LATER_OPTIONS:
-        if any(word == option or word.startswith(f"{option}=") for word in rest):
-            raise Usage(f"{option} is not there yet")
 
     parser = _Parser(prog=f"pictures {command}", allow_abbrev=False)
-    if command == "item":
+    if command in ("item", "drop"):
         parser.add_argument("names", nargs="+", metavar="visual-id")
-        parser.add_argument("--clip", help="pose; the rest pose without it")
-        parser.add_argument("--at", type=float, help="seconds into the clip")
-        parser.add_argument("--alone", action="store_true", help="without the body")
+    elif command == "set":
+        parser.add_argument("set")
     else:
         parser.add_argument("clip")
         moment = parser.add_mutually_exclusive_group(required=True)
         moment.add_argument("--at", type=float, help="seconds into the clip")
         moment.add_argument("--phase", type=float, help="0..1 of the clip")
         moment.add_argument("--strike", action="store_true", help="the moment of the strike")
-    parser.add_argument("--size", choices=("real", "enlarged", "both"), default="both")
-    parser.add_argument("--distance", type=float, help="of the camera, metres")
-    parser.add_argument("--yaw", type=float, nargs="+", default=list(YAWS), help="turns of the figure, degrees")
-    parser.add_argument("--look", choices=LOOKS + ("all",), default="all")
-    parser.add_argument("--out", help="target folder")
-    parser.add_argument("--workers", type=int, help="processes")
+        parser.add_argument("--wear", metavar="entries", help="gear: <id>, set.<name> or off.<id>, joined by +")
+    if command in ("item", "set"):
+        parser.add_argument("--with", dest="extra", metavar="entries", help="items beside, as in --wear of clip")
+        parser.add_argument("--clip", help="pose; the rest pose without it")
+        parser.add_argument("--at", type=float, help="seconds into the clip")
+    if command == "item":
+        parser.add_argument("--alone", action="store_true", help="without the body")
+    parser.add_argument("--allow-missing", action="store_true", help="today's model for a known item without a new one")
+    _common(parser)
     options = parser.parse_args(rest)
     options.command = command
 
-    if command == "item" and options.at is not None and options.clip is None:
+    if command in ("item", "set") and options.at is not None and options.clip is None:
         raise Usage("--at needs --clip")
-    if options.at is not None and not (math.isfinite(options.at) and options.at >= 0):
-        raise Usage(f"--at {options.at}: seconds from 0 on")
+    at = getattr(options, "at", None)
+    if at is not None and not (math.isfinite(at) and at >= 0):
+        raise Usage(f"--at {at}: seconds from 0 on")
     if command == "clip" and options.phase is not None and not 0 <= options.phase <= 1:
         raise Usage(f"--phase {options.phase}: from 0 to 1")
     if not all(map(math.isfinite, options.yaw)):
@@ -94,34 +104,84 @@ def _moment(options, clip: assets.Clip) -> tuple[float, str]:
     return options.at, f"at {options.at:.2f} s"
 
 
-def _figures(options, sources: assets.Sources, rig):
-    """(name, moment for the label, meshes) of each figure to draw. Everything is read and checked here."""
+class _Figure(NamedTuple):
+    name: str             # of the files
+    said: str             # the moment, for the label
+    parts: list           # assets.Part
+    stand_ins: list       # ids drawn as today's models
+    height: float         # of parts' units that the camera's figure height stands for
+    longest: bool = False  # the enlarged picture is measured by the longer side
+
+
+def _extra(text: str | None) -> list[str]:
+    return [] if text is None else assets.entries(text)
+
+
+def _standing_in(sources: assets.Sources, names: list[str]) -> list[str]:
+    return [name for name in names if name in sources.stand_ins]
+
+
+def _drops(options, sources: assets.Sources, camera: dict):
+    names = list(dict.fromkeys(options.names))
+    for name in names:
+        sources.check_item(name)
+    without = []
+    for name in names:
+        try:
+            parts = assets.dropped(sources, name, options.allow_missing)
+        except NoModel as error:
+            without.append(str(error))
+            continue
+        # a drop is made in world units, so the figure's height there stands for itself
+        yield _Figure(name, "drop", parts, _standing_in(sources, [name]), camera["figureHeight"], longest=True)
+    if without:
+        raise NoModel("; ".join(without))
+
+
+def _figures(options, sources: assets.Sources, camera: dict):
+    """Each figure to draw. Everything is read and checked here."""
+    if options.command == "drop":
+        yield from _drops(options, sources, camera)
+        return
+    sources.tool_json("contracts/human_rig.json")
+    rig = kit.load_rig()
+
+    def figure(name, said, items, clip, seconds, body=True):
+        posed = assets.pose(rig, items, clip, seconds)
+        return _Figure(name, said, assets.figure(sources, rig, items, posed, body=body),
+                       _standing_in(sources, [item.name for item in items]), rig.height)
+
     if options.command == "clip":
         seconds, said = _moment(options, sources.clip(options.clip))
-        posed = assets.pose(rig, [], options.clip, seconds)
-        yield options.clip, f"clip {options.clip} {said}", assets.figure(sources, rig, [], posed, body=True)
+        items = assets.resolve(sources, _extra(options.wear), options.allow_missing)
+        yield figure(options.clip, f"clip {options.clip} {said}", items, options.clip, seconds)
         return
-    items = [sources.item(name) for name in dict.fromkeys(options.names)]
+
     seconds, said = 0.0, "rest pose"
     if options.clip is not None:
         sources.clip(options.clip)
         seconds = options.at or 0.0
         said = f"clip {options.clip} at {seconds:.2f} s"
-    for item in items:
-        posed = assets.pose(rig, [item], options.clip, seconds)
-        yield item.name, said, assets.figure(sources, rig, [item], posed, body=not options.alone)
+    if options.command == "set":
+        wanted = [(options.set, [f"set.{options.set}"])]
+    else:
+        for name in options.names:
+            sources.check_item(name)
+        wanted = [(name, [name]) for name in dict.fromkeys(options.names)]
+    extra = _extra(options.extra)
+    for name, own in wanted:
+        items = assets.resolve(sources, own + extra, options.allow_missing)
+        yield figure(name, said, items, options.clip, seconds, body=not getattr(options, "alone", False))
 
 
 def _run(argv: list[str]) -> None:
     options = _parsed(argv)
     sources = assets.Sources()
     camera = _camera(sources, options.distance)
-    sources.tool_json("contracts/human_rig.json")
     sources.tool_json("contracts/actor_asset.json")
-    rig = kit.load_rig()
-    figures = list(_figures(options, sources, rig))
+    figures = list(_figures(options, sources, camera))
 
-    names = [name for name, _, _ in figures]
+    names = [figure.name for figure in figures]
     folder_name = names[0] if len(names) == 1 else f"{names[0]}+{len(names) - 1}"
     folder = Path(options.out) if options.out else (
         assets.REPO / "artifacts" / "pictures" / f"{options.command}-{folder_name}")
@@ -129,15 +189,19 @@ def _run(argv: list[str]) -> None:
     sizes = ("real", "enlarged") if options.size == "both" else (options.size,)
 
     jobs, listed = [], []
-    for name, said, parts in figures:
+    for name, said, parts, stand_ins, height, longest in figures:
         for look in looks:
             for yaw in dict.fromkeys(options.yaw):
                 for size in sizes:
                     file = f"{name}.{look}.{yaw:g}.{size}.png"
+                    cloth = "" if said == "drop" else "; cloth at rest"
                     lines = [f"{name}  {said}", f"{look}  yaw {yaw:g}  {camera['distance']:g} m  {size}",
-                             "no shadows, clouds, fog, bloom, msaa; cloth at rest"]
-                    jobs.append(draw.Job(parts, camera, rig.height, look, yaw, size, lines, str(folder / file)))
-                    listed.append({"file": file, "id": name, "moment": said, "look": look, "yaw": yaw, "size": size})
+                             f"no shadows, clouds, fog, bloom, msaa{cloth}"]
+                    if stand_ins:
+                        lines += label.listed("stand-in", stand_ins)
+                    jobs.append(draw.Job(parts, camera, height, look, yaw, size, lines, str(folder / file), longest))
+                    listed.append({"file": file, "id": name, "moment": said, "look": look, "yaw": yaw, "size": size,
+                                   "standIns": stand_ins})
 
     folder.mkdir(parents=True, exist_ok=True)
     workers = min(options.workers or min(8, os.cpu_count() or 1), len(jobs))
@@ -147,8 +211,9 @@ def _run(argv: list[str]) -> None:
         with ProcessPoolExecutor(workers) as pool:
             drawn = list(pool.map(draw.make, jobs))
 
+    notes = list(NOTES) + [f"stand-in: {name}" for name in sorted(sources.stand_ins)]
     report = {"command": argv, "inputs": sources.inputs,
-              "pictures": [entry | result for entry, result in zip(listed, drawn)], "notes": list(NOTES)}
+              "pictures": [entry | result for entry, result in zip(listed, drawn)], "notes": notes}
     beside = folder / f"pictures.json.{os.getpid()}.tmp"
     beside.write_text(json.dumps(report, indent=1, sort_keys=True), encoding="utf-8", newline="\n")
     os.replace(beside, folder / "pictures.json")
