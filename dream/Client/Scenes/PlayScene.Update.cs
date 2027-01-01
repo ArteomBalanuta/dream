@@ -149,7 +149,7 @@ public partial class PlayScene
         rawCommandFrame = _gameplayInputResumeFilter.Filter(rawCommandFrame, allowGameplayInput);
         PlayerCommandFrame commandFrame = _commandInputFilter.Filter(rawCommandFrame);
         _localPlayerWasMoving = IsMoving(commandFrame.MoveIntent);
-        PlayJumpSoundIfPressed(commandFrame.MoveIntent.JumpPressed);
+        PlayJumpSoundIfPressed(commandFrame.MoveIntent.JumpPressed && !SkillBarsJump());
         _commandTicks.CaptureInput(commandFrame);
         ApplyImmediateLocalLook(commandFrame, allowGameplayInput);
         // Predict with the server's movement values; a local NoclipSpeed the server does not use
@@ -333,9 +333,9 @@ public partial class PlayScene
     internal Func<bool>? TryEscapeBack { get; set; }
 
     // Esc, in order: an open chat line already took it (HandleChatInput); a pause-menu sub-screen goes
-    // back one screen; an open vendor window, NPC dialogue or trade closes (the trade is cancelled); an
-    // open inventory closes (a second Esc opens the pause menu); from play it opens the pause menu, and in
-    // the menu it closes it. The capture script calls these same methods.
+    // back one screen; a skill being aimed is cancelled, else the skills window closes; an open vendor
+    // window, NPC dialogue or trade closes (the trade is cancelled); an open inventory closes (a second Esc
+    // opens the pause menu); from play it opens the pause menu, and in the menu it closes it. The capture script calls these same methods.
     internal void PressEscape()
     {
         if (LoadingBlocksInput && _loadingGate.Phase != LoadingGatePhase.Loading && !_settings.PauseMenuVisible)
@@ -344,6 +344,11 @@ public partial class PlayScene
         }
 
         if (TryEscapeBack?.Invoke() == true)
+        {
+            return;
+        }
+
+        if (!_settings.SettingsVisible && TryEscapeSkills())
         {
             return;
         }

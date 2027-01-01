@@ -70,10 +70,6 @@ public partial class PlayScene
     // The skills whose clip and effect start with the key press.
     internal static bool StartsWithKeyPress(string skillKey) => CastWire.TryGetListed(skillKey, out _);
 
-    // C# prefers this one for a skill press, its parameter being the more specific type, so that no skill
-    // leaves this client without going through PressSkill.
-    private void SendEconomyIntent(SkillUseIntent intent) => PressSkill(HeldSlotOf(intent.SkillKey), intent.SkillKey);
-
     // Once an Update, after the cursor aim and before the prediction ticks.
     internal void UpdateSkillCasting(KeyboardState? keys, MouseState? mouse, in WorldPointerState pointer, bool gateOpen)
     {
@@ -150,20 +146,6 @@ public partial class PlayScene
         {
             _skillCasting?.ObserveResult(result);
         }
-    }
-
-    // The lowest slot whose key is down and which holds the skill, else -1.
-    private int HeldSlotOf(string skillKey)
-    {
-        for (int slot = 0; slot < InventoryConstants.QuickbarSlots; slot++)
-        {
-            if ((_quickbarKeysDown & (1 << slot)) != 0 && _quickbarHud.Slot(slot).Key == skillKey)
-            {
-                return slot;
-            }
-        }
-
-        return -1;
     }
 
     // The mode of the newest request for one that the server has not acknowledged, else the replicated one:

@@ -11,7 +11,8 @@ public partial class PlayScene
     private string? _skillsSession;
 
     // Once an Update. The key acts when it goes down with the keys open, on the classic HUD, and once that HUD
-    // has called the window; one held across a closed gate does not fire.
+    // has called the window; one held across a closed gate does not fire. Without the classic HUD the window
+    // closes, so that Esc never closes one nobody sees.
     internal void UpdateSkillsWindow(bool keyDown, bool gateOpen, bool classicHud)
     {
         // A new session starts with a window that is closed and knows nothing.
@@ -32,6 +33,11 @@ public partial class PlayScene
         if (pressed && gateOpen && classicHud && _skillsWindow.Hosted)
         {
             _skillsWindow.IsOpen = !_skillsWindow.IsOpen;
+        }
+
+        if (!classicHud)
+        {
+            _skillsWindow.IsOpen = false;
         }
 
         SkillsWindow.Current = _skillsWindow;
