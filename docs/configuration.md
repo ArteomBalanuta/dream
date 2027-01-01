@@ -280,12 +280,11 @@ Read only by `dream.Tests` (see `docs/build-and-run.md`, Testing):
 | --- | --- | --- |
 | `DREAM_LOAD_TEST` | `LoadFactAttribute` | `1` enables the load, measurement and soak tests (`dream.Tests/Load`). Without it they are skipped, so the default suite stays fast. They write `artifacts/load/<scenario>.json` and a `.md` summary. |
 | `DREAM_GL_TESTS` | `GlFactAttribute` | `0` skips the tests that need a hidden OpenGL context (the `ShaderCompileTests` GL facts) with a reason. Unset, they run and FAIL if no context can be created (no GPU or display), so the gate cannot go blind silently. |
-| `DREAM_ACCEPTANCE` | `WorldLookFactAttribute` | `1` runs the acceptance tests in `dream.Tests/Acceptance/WorldLook`. Without it they are skipped with a reason. One requirement is selected with `--filter "WorldLook=R034"`. |
+| `DREAM_ACCEPTANCE` | `AcceptanceFactAttribute`, `WorldLookFactAttribute`, `NewSkillsAcceptanceFactAttribute` | `1` runs the acceptance tests in `dream.Tests/Acceptance`: those of the figures and their motion, of the world's look (`Acceptance/WorldLook`) and of the new skills (`Acceptance/NewSkills`). Without it they are skipped with a reason. The three number their requirements separately. One is selected with `--filter "Requirement=R034"`, `--filter "WorldLook=R034"` or `--filter "NewSkills=R023"`. |
 | `DREAM_LOAD_DURATION_SECONDS` | `LoadScenario.DurationOverrideEnvironmentVariable` | Overrides every scenario's duration, in seconds. |
 | `DREAM_W9_RUNS` | `Wave9NetworkMeasurementTests` | Repetitions per cell of the stall table (default 3). |
 | `DREAM_W9_SCENARIOS` | `Wave9NetworkMeasurementTests` | Comma-separated stall scenarios to run (default `SendStall,FrameStall,NetworkStall,Steady200Ms,Hitchy`). |
 | `DREAM_SOAK_REFERENCE_P99_MS` | `StoredWorldSoakTests.LongSoak_StoredWorld10k_115200Ticks_SixRestarts` | Optional. The tick p99 in milliseconds of `LongSoak_GeneratedReference_115200Ticks_SixRestarts` on the C0 build; when set, the stored soak fails if its own p99 exceeds it by more than 10%. |
-| `DREAM_ACCEPTANCE` | `NewSkillsAcceptanceFactAttribute` | `1` runs the acceptance tests of the new skills; otherwise they are skipped with a reason. One requirement is selected with `--filter "NewSkills=R023"`. |
 
 `DREAM_BULLET_PROFILER_STRESS_SECONDS` and `DREAM_TEST_MAX_COLLECTIONS` are test-only too and are described under Physics and Test Scheduling below.
 
