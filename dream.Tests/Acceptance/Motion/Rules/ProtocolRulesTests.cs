@@ -14,9 +14,9 @@ namespace Dream.Tests.Acceptance.Motion.Rules;
 
 /// <summary>
 /// R003: the network protocol stays as it is. Each case is one message of join, movement, attack, cast or worn items,
-/// compared as a whole encoded message with the bytes of commit <c>1fbfac0d</c>. Their version number is 24, which the
-/// new skills brought; nothing else in these messages changed with it. A red case means a peer of protocol 24 and a
-/// peer of this checkout no longer speak the same protocol.
+/// compared as a whole encoded message with the bytes of commit <c>1fbfac0d</c>, but for what the new skills brought:
+/// the version number 24, and the start tick of a cast event. A red case means a peer of protocol 24 and a peer of this
+/// checkout no longer speak the same protocol.
 /// </summary>
 public sealed class ProtocolRulesTests
 {
@@ -53,7 +53,7 @@ public sealed class ProtocolRulesTests
             ("cast.intent", """{"protocolVersion":24,"messageKind":"player.action","sequence":7,"payload":{"sessionId":{"value":"session-a"},"actionSequence":77,"payload":{"$type":"skill.use","skillKey":"skill.cleave"}}}"""),
             ("cast.intent-aimed", """{"protocolVersion":24,"messageKind":"player.action","sequence":7,"payload":{"sessionId":{"value":"session-a"},"actionSequence":77,"payload":{"$type":"skill.use","skillKey":"skill.bolt","aimDirection":{"x":0.6,"y":0,"z":0.8}}}}"""),
             ("cast.result", """{"protocolVersion":24,"messageKind":"server.action","sequence":7,"payload":{"result":{"sessionId":"session-a","actionSequence":77,"serverTick":22,"accepted":true,"payload":{"$type":"ability.used","key":"skill.mend","targetsHit":0,"damageApplied":0,"healthRestored":35}}}}"""),
-            ("cast.snapshot-events", """{"protocolVersion":24,"messageKind":"server.snapshot","sequence":7,"payload":{"snapshot":{"serverTick":100,"lastAcceptedCommandSequences":{"session-a":12},"actors":[],"interactionMode":1,"worldMutations":[],"damageEvents":[],"worldChecksumSequence":0,"castEvents":[{"actorId":101,"kind":0,"origin":{"x":1.5,"y":2,"z":-3.25},"direction":{"x":-0,"y":-0,"z":-1},"range":3.5},{"actorId":102,"kind":1,"origin":{"x":-10,"y":0.5,"z":4},"direction":{"x":0.6,"y":0,"z":0.8},"range":18},{"actorId":103,"kind":2,"origin":{"x":0,"y":1,"z":0},"direction":{"x":0,"y":0,"z":0},"range":0}]}}}"""),
+            ("cast.snapshot-events", """{"protocolVersion":24,"messageKind":"server.snapshot","sequence":7,"payload":{"snapshot":{"serverTick":100,"lastAcceptedCommandSequences":{"session-a":12},"actors":[],"interactionMode":1,"worldMutations":[],"damageEvents":[],"worldChecksumSequence":0,"castEvents":[{"actorId":101,"kind":0,"origin":{"x":1.5,"y":2,"z":-3.25},"direction":{"x":-0,"y":-0,"z":-1},"range":3.5,"startTick":0},{"actorId":102,"kind":1,"origin":{"x":-10,"y":0.5,"z":4},"direction":{"x":0.6,"y":0,"z":0.8},"range":18,"startTick":0},{"actorId":103,"kind":2,"origin":{"x":0,"y":1,"z":0},"direction":{"x":0,"y":0,"z":0},"range":0,"startTick":0}]}}}"""),
             ("worn.equip", """{"protocolVersion":24,"messageKind":"player.action","sequence":7,"payload":{"sessionId":{"value":"session-a"},"actionSequence":77,"payload":{"$type":"inventory.equip","slotIndex":3}}}"""),
             ("worn.equip-slot", """{"protocolVersion":24,"messageKind":"player.action","sequence":7,"payload":{"sessionId":{"value":"session-a"},"actionSequence":77,"payload":{"$type":"inventory.equip","slotIndex":3,"targetSlotIndex":102}}}"""),
             ("worn.unequip", """{"protocolVersion":24,"messageKind":"player.action","sequence":7,"payload":{"sessionId":{"value":"session-a"},"actionSequence":77,"payload":{"$type":"inventory.unequip","slotIndex":102}}}"""),
