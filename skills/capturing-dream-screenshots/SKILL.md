@@ -118,7 +118,7 @@ so follow them with `snap`.
   skill by its key; `act:off` ends it. It needs `DREAM_NEW_FIGURE=1`.
   Example: `play,keys:g:3,act:walk:700,wait:60,snap`. **It shows nothing in the picture until moments are played**:
   the state and the log change, the figure goes on standing.
-- `crowd:<n>` (0 to 8) lets n geared players walk a circle round the local player, for the frame rate.
+- `crowd:<n>` (0 to 8) lets n geared players walk a circle round the place where the local player stands, for the frame rate.
   Example: `play,keys:g:3,crowd:8,wait:600,snap,crowd:0`.
 
 A step that names something unknown changes nothing, logs `[hud-capture] <wear|act|crowd> failed: <reason>` and
