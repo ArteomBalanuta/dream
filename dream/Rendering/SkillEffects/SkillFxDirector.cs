@@ -384,7 +384,7 @@ public sealed class SkillFxDirector
 
         if (slot.LandingEye is null && slot.Age >= slot.ArriveSeconds)
         {
-            slot.LandingEye = EyeNow(slot);
+            slot.LandingEye = slot.HasBody ? EyeNow(slot) : LandingWithoutBody(in view);
         }
 
         Measure(slot);
@@ -519,16 +519,14 @@ public sealed class SkillFxDirector
 
         // First seen after a mark: its place was not seen.
         ReadOnlySpan<float> marks = cast.Marks.Span;
-        Vector3 rise = new(0f, EyeAboveFeet, 0f);
-        Vector3 feet = IsSane(cast.Feet) ? cast.Feet : default;
         if (marks.Length > 0 && cast.AgeSeconds > marks[0])
         {
-            slot.ReleaseEye = feet + rise;
+            slot.ReleaseEye = (IsSane(cast.Feet) ? cast.Feet : default) + new Vector3(0f, EyeAboveFeet, 0f);
         }
 
         if (cast.AgeSeconds > slot.ArriveSeconds)
         {
-            slot.LandingEye = (cast.Target is { } target && IsSane(target) ? target : feet) + rise;
+            slot.LandingEye = LandingWithoutBody(in cast);
         }
 
         Update(slot, in cast);
@@ -700,6 +698,15 @@ public sealed class SkillFxDirector
     private static Vector3 EyeNow(Slot slot) => slot.HasBody
         ? slot.Body + new Vector3(0f, EyeHeight, 0f)
         : slot.View.Feet + new Vector3(0f, EyeAboveFeet, 0f);
+
+    // Where a cast arrives when no body shows it: at its target, and at the feet only without one.
+    private static Vector3 LandingWithoutBody(in CastView cast)
+    {
+        Vector3 place = cast.Target is { } target && IsSane(target) ? target
+            : IsSane(cast.Feet) ? cast.Feet
+            : default;
+        return place + new Vector3(0f, EyeAboveFeet, 0f);
+    }
 
     // Keeps the four lights that matter most: the own cast first, then the strongest at the view centre.
     private void Offer(in LookLight light, bool own)
