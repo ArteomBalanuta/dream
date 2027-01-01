@@ -1,7 +1,11 @@
-# Geared captures: golden scenes, exit code 4, skills and documents
+# Geared captures: capture steps, crowd, golden scenes, skills and documents
 
 ## What changed
 
+- The capture script takes three steps that change only what this client draws: `wear:` (gear, sets and lists of
+  items), `act:` (a held moment of an action) and `crowd:` (up to eight geared players walking a circle around the
+  player, for frame rate measurements). The crowd carries the names `Crowd 1` to `Crowd 8` on the player list and the
+  name plates.
 - `capture.ps1` prints the lines of the `wear:`, `act:` and `crowd:` steps under `--- gear steps ---` and ends with
   exit code 4 when one of them failed, also with `-AllowDevErrors`; 1 and 3 come first. The choice is in
   `skills/capturing-dream-screenshots/scripts/gear-steps.ps1`, which is tested without starting the game.
@@ -11,7 +15,11 @@
   `docs/handoff/graphics-stack-brief.md` describe equipment and clips as ArtKit modules and the renderer with its
   HDR target, tone shoulder, specular light, moon shadows and zoom.
 
-No landed test changed.
+- `docs/rendering-and-assets.md`, `docs/configuration.md` and `AGENTS.md` describe the steps, exit code 4, the new
+  player figure and the recipes. `.gitattributes` keeps item manifests and art contracts LF.
+
+Landed tests changed on purpose: the five "not there yet" rows of `HudCaptureWearStepTests`, which the steps now
+accept or refuse with a reason. No other landed test changed.
 
 ## Adding an item
 
@@ -36,6 +44,31 @@ No landed test changed.
 4. Name it in `dream/animations/actions.json` if an action uses it.
 
 The full recipes are in `skills/generating-dream-assets/references/asset-families.md`.
+
+## Picture commands in the texts
+
+Compared with the tool on this branch: `pictures item` and `pictures clip` run. `set`, `strip`, `compare`, `enemy`,
+`villager` and `drop` answer "is not there yet"; the texts name `set`, `strip clip` and `strip transition` as
+`tools/ui-assets/contracts/picture_tool.md` defines them.
+
+## Acceptance ids
+
+| Ids | Base `805b85ec` | Head |
+| --- | --- | --- |
+| R074, R247 to R254 | not run | green (23 C# tests) |
+| R201, R226 to R236 | 12 of the file's 19 tests red | green (19 of 19) |
+| R267 | its test file red | green (3 of 3) |
+| R204 | red | red |
+
+R204 stays red for the same reason at both: `skills/creature-asset-generator/designs/hare.py` writes `GreyHare.glb`,
+which git does not track. R205, in the same test file, is red at both too (no quick gate reads
+`skeleton_warrior.glb`).
+
+## Verification
+
+On the joined code: `dream-gate setup`, `lint` and `build` pass; `dream-gate test` passes with 37 Python gates and 286
+C# tests. The first run ended because `art-equipment-shipped_items` passed its 300 s limit on a busy machine; run
+alone it took 137 s. The full suite was not run here.
 
 ## Commands to run in the game
 
