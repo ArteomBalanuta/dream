@@ -522,6 +522,38 @@ def case_refuse_range_sum():
                  rotations={"spine1": held(swing(30, 30)), "spine2": held(swing(-30, -30))}))
 
 
+def lying(name, pelvis, **rotations):
+    """A body that stays down: the pelvis turned as given, other joints as in `rotations`."""
+    turns = {"pelvis": held(pelvis), **{joint.replace("_", "-"): held(q) for joint, q in rotations.items()}}
+    return plain(name=name, meta={**IDLE, "kind": "hold"}, rotations=turns)
+
+
+def case_a_dying_body_lies_down():
+    for name, pelvis in (("die-back", swing(-84, -13)), ("die-front", swing(87, 9)), ("die-back", swing(-90, 0)),
+                         ("die-front", swing(90, 0)), ("die-side", swing(0, 15)), ("die-side", swing(0, -15))):
+        clip = lying(name, pelvis)
+        same_clip(clips_module().read_clip(writes(clip)), clip)
+
+
+def case_refuse_lying_under_another_name():
+    for name in ("stand", "fall", "die", "die-", "diet", "undie-back", "hit-die-back", "jump-land"):
+        for degrees in (-84, 87, 20.5):
+            no_write(lying(name, turn("x", degrees)), f"{name} with the pelvis at {degrees}")
+    for degrees in (-84, 87):
+        read_refused(lambda doc, _: doc["animations"][0].update(name="fall-back"),
+                     f"a file that lies at {degrees} under the name fall-back", lying("die-back", turn("x", degrees)))
+
+
+def case_a_dying_body_keeps_all_other_limits():
+    down = turn("x", -84)
+    for axis, degrees in (("x", -90.5), ("x", 90.5), ("z", -15.5), ("z", 15.5), ("y", -65.5), ("y", 65.5)):
+        no_write(lying("die-back", turn(axis, degrees)), f"die-back with the pelvis {degrees} about {axis}")
+    writes(lying("die-back", down, thigh_l=turn("x", -100)))
+    no_write(lying("die-back", down, thigh_l=turn("x", -100.5)), "die-back with a thigh over its limit")
+    no_write(lying("die-back", down, thigh_r=turn("z", -45.5)), "die-back with a right thigh over its limit")
+    no_write(lying("die-back", down, spine1=swing(25, 20), spine2=swing(25, 20)), "die-back with a spine bent 64 degrees")
+
+
 def case_refuse_meta():
     feet = {"left": [[0.0, 0.5]]}
     once = {"version": 1, "kind": "once", "layer": "body"}

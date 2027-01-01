@@ -1,6 +1,9 @@
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dream.Rendering.Contracts;
+using Dream.Tests.Acceptance.Motion.Stances;
 using Dream.Tests.Integration;
 using Xunit;
 
@@ -185,16 +188,68 @@ public class ClipFormatContractTests
         Assert.Equal(60, sum.GetProperty("bend").GetDouble());
     }
 
+    [Fact]
+    public void JointRangeExceptions_LetOnlyThePelvisOfADyingBodyTurnFurther()
+    {
+        JsonElement exception = Assert.Single(At("jointRangeExceptions").EnumerateArray().ToArray());
+        Assert.Equal("^die-[a-z0-9-]+$", exception.GetProperty("names").GetString());
+        JsonProperty pelvis = Assert.Single(exception.GetProperty("jointRange").EnumerateObject().ToArray());
+        Assert.Equal("pelvis", pelvis.Name);
+        Assert.Equal(["flex", "side"], pelvis.Value.EnumerateObject().Select(part => part.Name));
+        Assert.Equal([-90d, 90d], pelvis.Value.GetProperty("flex").EnumerateArray().Select(value => value.GetDouble()));
+        Assert.Equal([-15d, 15d], pelvis.Value.GetProperty("side").EnumerateArray().Select(value => value.GetDouble()));
+
+        // What every other clip keeps, and what the checks of body and armour pose.
+        Assert.Equal([-20, 20], Numbers("jointRange/pelvis/flex"));
+        Assert.Equal([-10, 10], Numbers("jointRange/pelvis/side"));
+        Assert.Equal([-65, 65], Numbers("jointRange/pelvis/twist"));
+    }
+
     [Theory]
-    [InlineData("gait", 0.20, true, 0)]
+    [InlineData("die-back", -84f)]
+    [InlineData("die-front", 87f)]
+    public void TheHarnessReadsADyingBodyThatLiesDown(string name, float flex)
+    {
+        Assert.Empty(HarnessProblems(Lying(name, flex)));
+    }
+
+    [Theory]
+    [InlineData("fall-back", -84f)]
+    [InlineData("undie-back", -84f)]
+    [InlineData("diet", 87f)]
+    [InlineData("die-back", -91f)]
+    public void TheHarnessRefusesAnyOtherLyingBody(string name, float flex)
+    {
+        Assert.Equal($"pelvis: flex {flex:0} is out of range", Assert.Single(HarnessProblems(Lying(name, flex))));
+    }
+
+    [Fact]
+    public void TheHarnessHoldsTheOtherJointsOfADyingBody()
+    {
+        MadeClip clip = Lying("die-back", -84f).Turn(HumanJoints.ThighL, _ => MadeClip.Flex(-102f));
+        Assert.Equal("thigh-l: flex -102 is out of range", Assert.Single(HarnessProblems(clip)));
+    }
+
+    private static MadeClip Lying(string name, float flex)
+    {
+        MadeClip clip = MadeClip.Hold(name);
+        clip.Meta["layer"] = "body";
+        return clip.Turn(HumanJoints.Pelvis, _ => MadeClip.Flex(flex));
+    }
+
+    private static List<string> HarnessProblems(MadeClip clip) =>
+        ClipRules.Problems(clip.Glb(), JsonNode.Parse(Root.GetRawText())!, "death");
+
+    [Theory]
+    [InlineData("gait", 0.25, true, 0)]
     [InlineData("idle-to-gait", 0.20, false, 0.67)]
     [InlineData("idle-to-gait-right", 0.20, false, 0.17)]
-    [InlineData("gait-reversal", 0.20, false, 0)]
-    [InlineData("landing-run", 0.12, false, 0.02)]
+    [InlineData("gait-reversal", 0.25, false, 0)]
+    [InlineData("landing-run", 0.16, false, 0.02)]
     [InlineData("gait-to-idle", 0.20, false, 0)]
-    [InlineData("takeoff", 0.10, false, 0)]
+    [InlineData("takeoff", 0.18, false, 0)]
     [InlineData("fall", 0.20, false, 0)]
-    [InlineData("landing", 0.08, false, 0)]
+    [InlineData("landing", 0.12, false, 0)]
     [InlineData("landing-out", 0.20, false, 0)]
     [InlineData("action-in", 0.10, false, 0)]
     [InlineData("action-out", 0.14, false, 0)]
@@ -206,7 +261,7 @@ public class ClipFormatContractTests
     [InlineData("enemy-bite-out", 0.14, false, 0)]
     [InlineData("enemy-hit", 0.08, false, 0)]
     [InlineData("enemy-death", 0.10, false, 0)]
-    [InlineData("death-in", 0.10, false, 0)]
+    [InlineData("death-in", 0.18, false, 0)]
     [InlineData("death-out", 0, false, 0)]
     [InlineData("inertial", 0.25, false, 0)]
     public void Blends_HaveTheTimesOfTheDesign(string name, double seconds, bool matchPhase, double startPhase)
