@@ -568,7 +568,7 @@ On the player side, the camera now follows a configurable eye-height offset inst
 
 When rendering, it:
 
-- Enables depth testing. The caller chooses face culling: terrain culls back faces, while players, enemies, villagers, props, drops, and worn and held items are drawn with culling off
+- Enables depth testing. The caller chooses face culling: terrain culls back faces, while the old player figure, enemies, villagers, props, drops and the part models of worn and held items are drawn with culling off. The new player figure and the ArtKit items have a path of their own (`ActorMesh`): their files are drawn with back faces culled, so every surface must be closed and face outwards. Only their stand-ins and their depth pass draw both sides
 - Applies the caller-supplied model, view, and projection transforms
 - Iterates renderable descendants of the default scene rather than only top-level mesh nodes
 - Composes the instance model matrix with each glTF node world matrix through a dedicated helper so authored node-local scale/translation remains stable in world space
