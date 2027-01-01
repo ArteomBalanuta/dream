@@ -53,7 +53,7 @@ Isometric click-to-move; `Esc` always backs out one layer (chat, then an open ve
 - Left mouse button: the character faces the cursor, and in Combat mode holding the button attacks.
 - `W` `A` `S` `D`: move relative to the facing. `Space`: jump.
 - `B` / `G`: Building / Combat mode.
-- `1` to `6`: the quickbar (skills Cleave, Bolt, Mend and the health and mana potions by default). Skills need Combat mode, except Mend.
+- `1` to `6`: the quickbar (skills Cleave, Bolt, Mend and the health and mana potions by default). Skills need Combat mode, except Mend. Leap Slam and Falling Star: hold the key to aim, let go to cast, `Esc` cancels.
 - `Q` / `R`: drink the first healing / mana potion in the bag. `E`: pick up the nearest item or talk to the nearest NPC.
 - Camera: `,` / `.` rotate left / right, hold the middle mouse button and drag to rotate freely (all three can be changed under Options -> Key Bindings); arrow keys or the screen edge pan; the mouse wheel zooms; `Home` recentres; `Y` switches between the following and the free camera.
 - `V`: inventory and character windows. `Enter`: chat. `Tab` (held): the online list. `Esc`: pause menu.

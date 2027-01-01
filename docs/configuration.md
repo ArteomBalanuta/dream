@@ -652,7 +652,7 @@ A kind refuses what it does not take, also with the value 0. `RangedBolt` and `S
 
 On a skill with `marks`, `cooldownTicks` must not be below the tick of `End`. On `LeapStrike` and `DashStrike`, the marks, `lockTicks` and `range` must also make a valid motion: the way ends at least 3 ticks after `HoldEnd` and no later than `lockTicks`, at no more than 0.45 m a tick. The server takes the striking window and the length of a `MeleeArc` swing from its marks, so a `MeleeArc` without `marks` no longer loads.
 
-`defaultQuickbar` holds at most 6 entries, for keys 1 to 6: `{"kind":"Skill","key":...}`, `{"kind":"Item","key":...}` or `{"kind":"None"}`. A missing skill, or an item with no `use`, stops the load. The bar is per character and per world (`player_quickbar_slots`, schema 13): a character who never bound a slot has no rows and sees this default, and the first bind stores all 6 slots.
+`defaultQuickbar` holds at most 6 entries, for keys 1 to 6: `{"kind":"Skill","key":...}`, `{"kind":"Item","key":...}` or `{"kind":"None"}`. A missing skill, or an item with no `use`, stops the load. The bar is per character and per world (`player_quickbar_slots`, schema 13): a character who never bound a slot has no rows and sees this default, and the first bind stores all 6 slots. Leap Slam and Falling Star: hold the key to aim, let go to cast, `Esc` cancels.
 
 An item is a consumable when `items.json` gives it a `"use"` object: `{"restoreHealth":50,"restoreMana":0,"cooldownTicks":320}`. Each kind has its own cooldown. Using an item costs an inventory action from the budget and, unlike the other inventory actions, is refused while dead, as are skills; a potion with nothing to restore is refused and kept.
 
