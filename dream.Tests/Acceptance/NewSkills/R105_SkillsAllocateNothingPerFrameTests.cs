@@ -9,8 +9,9 @@ using Xunit;
 namespace Dream.Tests.Acceptance.NewSkills;
 
 // R105: the new skills allocate nothing per frame. Measured on the scene as it runs: a frame of a running cast or of
-// aiming allocates no more on the drawing thread than a frame without one. The median of the frames is taken, so what
-// happens once, as when the message of a cast arrives, does not count.
+// aiming allocates no more on the drawing thread than a frame without one. The frames of a cast that allocate more than
+// the usual frame without one are counted, and a few are let through for what happens once, as when the message of a
+// cast arrives.
 [Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R105_SkillsAllocateNothingPerFrameTests
 {
@@ -26,12 +27,18 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
     // Frames until the scene has learnt what the server changed.
     private const int Told = 4;
 
+    // How many frames of one cast, or of one time of aiming, may allocate more than a frame without a cast: one-off work
+    // such as an arriving message. Own reading; Cleave at the base has at most one such frame.
+    private const int OneOffFrames = 4;
+
     [NewSkillsAcceptanceFact(Id)]
     public void ARunningCastAndAimingAllocateNothingPerFrame()
     {
         long[] quiet = [.. Enumerable.Repeat(100L, 9)];
-        Assert.True(Extra(quiet, [100, 100, 100, 5000, 100]) == 0, $"{Id}: the measure counted a single allocation");
-        Assert.True(Extra(quiet, [164, 164, 164, 100, 164]) == 64, $"{Id}: the measure missed an allocation of every frame");
+        Assert.True(Allocates(quiet, [100, 100, 100, 5000, 100]) is null, $"{Id}: the measure counted a single allocation");
+        Assert.True(Allocates(quiet, [164, 164, 164, 164, 164]) is not null, $"{Id}: the measure missed an allocation of every frame");
+        long[] everyThird = [.. Enumerable.Range(0, 24).Select(i => i % 3 == 0 ? 4196L : 100L)];
+        Assert.True(Allocates(quiet, everyThird) is not null, $"{Id}: the measure missed an allocation of every third frame");
         Skills.RequireCasts(Id, Skills.All);
 
         Stage.Run(Id, stage =>
@@ -49,8 +56,15 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
         });
     }
 
-    private static long Extra(IReadOnlyList<long> idle, IReadOnlyList<long> busy) =>
-        Math.Max(0, busy.Order().ElementAt(busy.Count / 2) - idle.Order().ElementAt(idle.Count / 2));
+    // What is wrong with the frames of a cast beside those without one; null when nothing is.
+    private static string? Allocates(IReadOnlyList<long> idle, IReadOnlyList<long> busy)
+    {
+        long usual = idle.Order().ElementAt(idle.Count / 2);
+        long[] over = [.. busy.Where(bytes => bytes > usual).Select(bytes => bytes - usual)];
+        return over.Length > OneOffFrames
+            ? $"{over.Length} of {busy.Count} frames allocate up to {over.Max()} bytes more than the {usual} of a frame without a cast"
+            : null;
+    }
 
     private static void Round(Stage stage, List<string>? faults)
     {
@@ -85,10 +99,9 @@ public sealed class R105_SkillsAllocateNothingPerFrameTests
 
         void Judge(string what, long[] idle, long[] busy)
         {
-            long extra = Extra(idle, busy);
-            if (extra > 0)
+            if (Allocates(idle, busy) is { } fault)
             {
-                faults?.Add($"{what}: {extra} bytes more in each frame than the {idle.Order().ElementAt(idle.Length / 2)} of a frame without a cast");
+                faults?.Add($"{what}: {fault}");
             }
         }
     }
