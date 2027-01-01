@@ -5,6 +5,8 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.NewSkills;
 
+using Figure = Dream.Tests.Acceptance.NewSkills.Support.Poses.Figure;
+
 [Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R025_MultishotWithABowDrawsAndShootsArrowsTests
 {

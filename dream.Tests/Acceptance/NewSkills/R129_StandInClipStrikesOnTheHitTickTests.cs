@@ -3,6 +3,8 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.NewSkills;
 
+using Motion = Dream.Tests.Acceptance.NewSkills.Support.Order.Motion;
+
 [Collection(RenderThreadAffinityCollection.Name)]
 public sealed class R129_StandInClipStrikesOnTheHitTickTests
 {

@@ -3,6 +3,8 @@ using Xunit;
 
 namespace Dream.Tests.Acceptance.NewSkills;
 
+using Figure = Dream.Tests.Acceptance.NewSkills.Support.Poses.Figure;
+
 public sealed class R075_SkillsLookRightWithBareHandsTests
 {
     [NewSkillsAcceptanceFact("R075")]
