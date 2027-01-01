@@ -3,7 +3,7 @@ using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Animation;
 
-// A foot that landed in the newest frame.
+// A foot that landed in the newest frame. Turning or stepping on the spot, its speed is that of the body: none.
 internal readonly record struct FootContact(ActorKey Actor, int Foot, Vector3 Position, float Speed);
 
 // The feet that landed in the newest frame, for the footsteps.
@@ -19,15 +19,16 @@ internal sealed class ContactFeed
 
     public ReadOnlySpan<FootContact> Contacts => _contacts.AsSpan(0, _count);
 
-    // Marks in the state the feet whose contact begins in this frame and can be heard.
+    // Marks in the state the feet that came to stand in this frame, as the foot stage shows them, and can be heard.
     public static void Apply(HumanMotionState state, in ActorMotionInputs inputs, float seconds)
     {
         state.Landed = 0;
-        bool quiet = state.Fresh || !inputs.Grounded || !inputs.IsAlive || PoseBlender.Weight(state) < LeastWeight;
+        bool quiet = state.Fresh || !inputs.Grounded || !inputs.IsAlive || state.Airborne
+            || (state.Now.Move == BodyMove.Gait && PoseBlender.Weight(in state.Now) < LeastWeight && state.SourceCount > 1);
         for (int foot = 0; foot < Feet.Length; foot++)
         {
             state.SinceContact[foot] += seconds;
-            bool down = state.Clip < 0 || state.Clips.InContact(state.Clip, foot, state.Phase);
+            bool down = state.Now.Move == BodyMove.Rest || state.Feet[foot].Planted;
             if (down && !state.Down[foot] && !quiet && state.SinceContact[foot] >= SoonestAgain)
             {
                 state.Landed |= 1 << foot;

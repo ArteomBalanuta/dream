@@ -37,6 +37,6 @@ internal interface IHumanClips
     bool InContact(int clip, int foot, float phase);
 
     // Writes the local turn of every joint of HumanJoints, the identity for a joint without a key, and the
-    // pelvis as an offset from its rest position.
+    // pelvis as an offset from its rest position. An additive clip writes what it adds to its first key.
     void Sample(int clip, float seconds, Span<Quaternion> turns, out Vector3 pelvis);
 }
