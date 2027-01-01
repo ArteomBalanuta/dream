@@ -3,6 +3,7 @@ using Dream.Client.Audio;
 using Dream.Client.Presentation;
 using Dream.Multiplayer.Protocol;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Effects;
 using Dream.Rendering.ViewModels;
 using Dream.Simulation.Enemies;
@@ -87,7 +88,7 @@ public partial class PlayScene
         bool dead = _deathTracker.IsDead;
 
         UpdateLocalMovementAudio(audio, feet, dead, delta);
-        UpdateRemoteWalkerAudio(audio, remotePlayers, delta);
+        PlayRemoteSteps(FigureSwitch.UseNew, audio, remotePlayers, delta);
         UpdateEnemyWalkerAudio(audio, presentation.ActiveEnemies, feet, delta);
 
         bool inventoryVisible = _settings.InventoryVisible;
@@ -158,13 +159,18 @@ public partial class PlayScene
         _audioLastFeetY = feet.Y;
         _audioHasFeet = true;
         _audioGrounded = grounded;
+        PlayLocalSteps(FigureSwitch.UseNew, audio, feet, grounded, dead, delta);
+    }
+
+    internal void PlayLocalSteps(bool newFigure, IGameAudio audio, Vector3 feet, bool grounded, bool dead, float delta)
+    {
         if (_localFootsteps.Advance(feet, grounded, delta) && !dead)
         {
             audio.Play(SoundId.Footstep, 0.8f, Jitter(0.07f));
         }
     }
 
-    private void UpdateRemoteWalkerAudio(IGameAudio audio, IReadOnlyList<RemotePlayerPresentationState> remotePlayers, float delta)
+    internal void PlayRemoteSteps(bool newFigure, IGameAudio audio, IReadOnlyList<RemotePlayerPresentationState> remotePlayers, float delta)
     {
         for (int i = 0; i < remotePlayers.Count; i++)
         {

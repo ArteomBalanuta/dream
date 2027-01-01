@@ -2,6 +2,7 @@ using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Effects;
+using Dream.Simulation.Enemies;
 using Dream.Simulation.Physics;
 using Dream.Simulation.Players;
 using OpenTK.Mathematics;
@@ -113,7 +114,7 @@ public partial class PlayScene
 
     // This frame's facts of the local player, first, and of every remote one; none with the old figure.
     internal ReadOnlySpan<ActorMotionInputs> CollectActorInputs(
-        bool newFigure, IReadOnlyList<RemotePlayerPresentationState> remotePlayers)
+        bool newFigure, IReadOnlyList<RemotePlayerPresentationState> remotePlayers, IReadOnlyList<EnemyActor>? enemies = null)
     {
         if (!newFigure)
         {
