@@ -827,7 +827,9 @@ internal static class FootSolver
             own.Bend = leg.Write(state.Turns, state.Pelvis, ankle, turn, own.Toe, axis, target.Reach);
         }
 
-        if (own.Bent && !state.Fresh && state.Now.Age < GiveWaySeconds
+        // A new speed changes the gait without beginning a new movement.
+        bool changing = state.Now.Age < GiveWaySeconds || MathF.Abs(state.Speed - state.LegSpeed) > .1f;
+        if (own.Bent && !state.Fresh && changing
             && leg.Hold(state.Turns, own.Shown, own.Clip, clipped, FastestJoint * seconds))
         {
             GiveWay(state, ref own, leg, axis, target.Reach);

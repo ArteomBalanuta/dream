@@ -47,8 +47,8 @@ internal static class ClothSim
 
     // Each second: speed lost against the air and against the body, and sideways against the body. More than this
     // sideways and the cloth creeps back after a turn instead of swinging past its place.
-    private const float AirDamping = 1.75f, BodyDamping = 2.5f, SideDamping = 2f;
-    private const float SquareDrag = .10f / RigPerWorld;
+    private const float AirDamping = 1.72f, BodyDamping = 2.5f, SideDamping = 2f;
+    private const float SquareDrag = .11f / RigPerWorld;
 
     // The pull to the rest shape for each unit away from it.
     private const float Spring = 6f;

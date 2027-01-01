@@ -41,15 +41,19 @@ internal static class HitLayer
         }
 
         state.HitFlash = state.HitAge < ReactionSeconds ? 1f - (state.HitAge / ReactionSeconds) : 0f;
+        // A reaction that runs at death goes out with the blend into the fall; the dead begin none.
+        float alive = 1f;
         if (!inputs.IsAlive)
         {
-            state.HitClip = state.LastHitClip = -1;
-            return;
+            float dead = state.Now.Move == BodyMove.Death ? state.Now.Age : float.PositiveInfinity;
+            alive = Rotations.Smoothstep(1f - (dead / PoseBlender.DeathSeconds));
+            state.HitClip = state.HitClipAge > dead ? state.HitClip : -1;
+            state.LastHitClip = state.LastHitClipAge > dead ? state.LastHitClip : -1;
         }
 
         float present = Rotations.Smoothstep(1f - (state.HitClipAge / LeaveSeconds));
-        Show(state, ref state.LastHitClip, state.LastHitClipAge, present);
-        Show(state, ref state.HitClip, state.HitClipAge, 1f);
+        Show(state, ref state.LastHitClip, state.LastHitClipAge, present * alive);
+        Show(state, ref state.HitClip, state.HitClipAge, alive);
     }
 
     private static void Show(HumanMotionState state, ref int clip, float age, float weight)
