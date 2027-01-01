@@ -2,6 +2,8 @@ using OpenTK.Mathematics;
 using Xunit;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
+using Dream.Simulation.Enemies;
+using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
 using Dream.Simulation.SkillContracts;
@@ -14,6 +16,7 @@ internal sealed class CastRig : IDisposable
 {
     public const string Dash = "skill.dash-strike";
     public const string Leap = "skill.leap-slam";
+    public const string Star = "skill.falling-star";
 
     private ulong _receiveOrder;
 
@@ -53,7 +56,7 @@ internal sealed class CastRig : IDisposable
         return new PlayerActionMessage(
             session,
             sequence,
-            new SkillUseIntent(key, west, key == Leap ? feet + (west * 3f) : null, startCommand));
+            new SkillUseIntent(key, west, key is Leap or Star ? feet + (west * 3f) : null, startCommand));
     }
 
     public IReadOnlyList<AuthoritativeActionResult> Tick(
@@ -91,7 +94,7 @@ internal sealed class CastRig : IDisposable
     public void Dispose() => Host.Dispose();
 }
 
-// When a request for Dash Strike or Leap Slam starts: with its movement command, or on arrival without one.
+// When a request for one of the eight starts: with its movement command, or on arrival without one.
 public sealed class CastStartTests
 {
     private const string Stale = "Action sequence is stale or has already been accepted.";
@@ -163,6 +166,99 @@ public sealed class CastStartTests
 
         Started(rig, result, caster, 1);
         Assert.Equal(7UL, rig.Body(caster).SkillMotion.State.StartSequence);
+    }
+
+    public static TheoryData<string, bool, bool> EveryStart()
+    {
+        TheoryData<string, bool, bool> data = [];
+        foreach (string key in new[]
+        {
+            "skill.whirlwind", "skill.leap-slam", "skill.ground-slam", "skill.dash-strike",
+            "skill.multishot", "skill.falling-star", "skill.frost-nova", "skill.war-cry"
+        })
+        {
+            foreach (bool secondary in new[] { false, true })
+            {
+                data.Add(key, secondary, false);
+                data.Add(key, secondary, true);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryStart))]
+    public void Each_Of_The_Eight_Starts_With_Its_Command_Or_On_Arrival(string key, bool secondary, bool withCommand)
+    {
+        using CastRig rig = new(A, B);
+        PlayerSessionId caster = secondary ? B : A;
+        PlayerActionMessage request = rig.Request(caster, 1, key, startCommand: withCommand ? 5UL : null);
+        Vector3? point = ((SkillUseIntent)request.Payload).AimPoint;
+        Vector3 eye = rig.Target(caster).EyePosition;
+
+        if (withCommand)
+        {
+            Assert.Empty(rig.Send(request));
+        }
+
+        AuthoritativeActionResult result = Assert.Single(
+            withCommand ? rig.Tick([CastRig.Command(caster, 5)]) : rig.Send(request));
+
+        Started(rig, result, caster, 1);
+        CastEventDelta cast = Assert.Single(rig.Casts());
+        Assert.Equal((key, rig.Now, rig.Target(caster).ActorId), (cast.SkillKey, cast.StartTick, cast.ActorId));
+        Assert.Equal(eye.X, cast.Origin.X, 0.001f);
+        Assert.Equal(eye.Y, cast.Origin.Y, 0.001f);
+        Assert.Equal(eye.Z, cast.Origin.Z, 0.001f);
+        Assert.Equal(new Vector3(-1f, 0f, 0f), cast.Direction);
+        if (point is Vector3 place)
+        {
+            Assert.Equal(place.X, cast.Target!.Value.X, 0.001f);
+            Assert.Equal(place.Y, cast.Target.Value.Y, 0.001f);
+            Assert.Equal(place.Z, cast.Target.Value.Z, 0.001f);
+        }
+        else
+        {
+            Assert.Null(cast.Target);
+        }
+    }
+
+    // Bare-handed and with a bow: both start, and both hit.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Weapon_Does_Not_Matter(bool bow)
+    {
+        using StrikeRig rig = new(A, B);
+        WorldSessionRuntime runtime = rig.Rig.Runtime;
+        if (bow)
+        {
+            (bool given, string message) = runtime.DevGive(A, "gear.long-bow", null, 1);
+            Assert.True(given, message);
+            int slot = runtime.TryCaptureInventorySnapshot(A)!.Value.Slots
+                .First(candidate => candidate.Item?.ItemKind == "gear.long-bow").SlotIndex;
+            AuthoritativeActionResult equipped =
+                Assert.Single(rig.Rig.Send(new PlayerActionMessage(A, 1, new InventoryEquipIntent(slot))));
+            Assert.True(equipped.Accepted, equipped.Rejection?.Reason);
+        }
+        else
+        {
+            // A seat starts with a hammer in hand.
+            AuthoritativeActionResult emptied = Assert.Single(rig.Rig.Send(
+                new PlayerActionMessage(A, 1, new InventoryUnequipIntent(InventoryConstants.EquippedSlotIndex))));
+            Assert.True(emptied.Accepted, emptied.Rejection?.Reason);
+        }
+
+        Assert.Equal(
+            bow ? "gear.long-bow" : null,
+            runtime.TryCaptureInventorySnapshot(A)!.Value.EquippedSlot!.Value.Item?.ItemKind);
+        EnemyActor wolf = rig.Enemy(2f);
+
+        rig.Cast("skill.whirlwind");
+        rig.Until(10);
+
+        Assert.Equal([(10, StrikeRig.Id(wolf))], rig.Hits);
     }
 
     [Theory]
