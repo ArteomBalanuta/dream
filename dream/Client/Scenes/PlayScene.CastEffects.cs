@@ -20,6 +20,13 @@ public partial class PlayScene
     partial void AdvanceCastEffectStandIns() =>
         (_skillStandIns ??= new SkillStandIns(_events, new SkillFxWorld(this), new StandInAudio())).Advance(_castBook!);
 
+    // Once a frame, before the effects are advanced, so that a push of the picture acts in the same frame.
+    internal void UpdateCastEffects(in WorldSessionPresentationState presentation, float night, float dt) =>
+        throw new NotImplementedException();
+
+    // The held pictures of the casts, before the particles. Returns the end index of what was written.
+    internal int WriteCastEffects(FxInstance[] destination, int start) => throw new NotImplementedException();
+
     // True while the actor's main hand shows a bow.
     private bool ActorHoldsBow(int actorId)
     {
