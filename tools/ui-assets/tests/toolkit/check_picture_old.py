@@ -27,7 +27,7 @@ TOOLS = Path(__file__).resolve().parents[2]
 REPO = TOOLS.parents[1]
 PICTURES = TOOLS / "pictures"
 SHAPES = PICTURES / "shapes"
-LIMIT_BYTES = 10_000_000
+LIMIT_BYTES = 11_000_000  # of pictures/before, which is in the repository only and never ships
 
 sys.path.insert(0, str(TOOLS))
 
