@@ -346,6 +346,7 @@ public sealed partial class WorldSessionRuntime
         }
         // What runs dies with the occupant.
         RemoveCasts(sessionId);
+        DropUntoldStrengthenings(player.ActorId);
         player.StrengthenStartTick = 0;
         player.StrengthenEndTick = 0;
         player.StrengthenPercent = 0;

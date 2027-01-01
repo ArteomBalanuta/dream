@@ -48,6 +48,11 @@ public sealed partial class WorldSessionRuntime
         }
     }
 
+    // For a seat that is given up: a start or renewal not yet told must not reach the next one on its actor id.
+    // An end that a death queued stays, for the clients that know the start.
+    private void DropUntoldStrengthenings(int actorId) =>
+        _pendingStrengthenings.RemoveAll(delta => delta.ActorId == actorId && delta.EndTick > CurrentServerTick);
+
     // Null when there is none, so the wire carries no list at all.
     private StrengthenDelta[]? TakePendingStrengthenings()
     {
