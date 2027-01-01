@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dream.Assets;
 using Dream.Rendering.Animation;
 using Dream.Rendering.Contracts;
 using Dream.Tests.Acceptance.Motion.Stances;
@@ -556,10 +557,186 @@ public sealed class ClipLibraryTests : IDisposable
         Assert.Equal(ranges.EnumerateObject().Count(), HumanClipLibrary.JointRanges.Count);
         foreach (JsonProperty joint in ranges.EnumerateObject())
         {
-            float[] Pair(string part) => [.. joint.Value.GetProperty(part).EnumerateArray().Select(v => v.GetSingle())];
-            float[] flex = Pair("flex"), side = Pair("side"), twist = Pair("twist");
-            Assert.Equal(new JointRange(flex[0], flex[1], side[0], side[1], twist[0], twist[1]), HumanClipLibrary.JointRanges[joint.Name]);
+            Assert.Equal(Range(joint.Value, default), HumanClipLibrary.JointRanges[joint.Name]);
         }
+
+        // An exception names only the limits it replaces.
+        (string, string, JointRange)[] exceptions =
+        [
+            .. format.GetProperty("jointRangeExceptions").EnumerateArray().SelectMany(entry =>
+                entry.GetProperty("jointRange").EnumerateObject().Select(joint => (
+                    entry.GetProperty("names").GetString()!,
+                    joint.Name,
+                    Range(joint.Value, HumanClipLibrary.JointRanges[joint.Name])))),
+        ];
+        Assert.NotEmpty(exceptions);
+        Assert.Equal(exceptions, HumanClipLibrary.JointRangeExceptions);
+    }
+
+    private static JointRange Range(JsonElement joint, JointRange otherwise)
+    {
+        (float Min, float Max) Pair(string part, float min, float max) => joint.TryGetProperty(part, out JsonElement pair)
+            ? (pair[0].GetSingle(), pair[1].GetSingle())
+            : (min, max);
+        (float flexMin, float flexMax) = Pair("flex", otherwise.FlexMin, otherwise.FlexMax);
+        (float sideMin, float sideMax) = Pair("side", otherwise.SideMin, otherwise.SideMax);
+        (float twistMin, float twistMax) = Pair("twist", otherwise.TwistMin, otherwise.TwistMax);
+        return new JointRange(flexMin, flexMax, sideMin, sideMax, twistMin, twistMax);
+    }
+
+    [Theory]
+    [InlineData("die-made-up", HumanJoints.Pelvis, 85f, 0f, true)]
+    [InlineData("die-made-up", HumanJoints.Pelvis, -88f, 0f, true)]
+    [InlineData("die-made-up", HumanJoints.Pelvis, 95f, 0f, false)]
+    [InlineData("die-made-up", HumanJoints.Pelvis, 0f, 14f, true)]
+    [InlineData("die-made-up", HumanJoints.Pelvis, 0f, 17f, false)]
+    [InlineData("made-up", HumanJoints.Pelvis, 85f, 0f, false)]
+    [InlineData("the-die-made-up", HumanJoints.Pelvis, 85f, 0f, false)]
+    [InlineData("die-made-up", HumanJoints.ForearmL, -150f, 0f, false)]
+    [InlineData("die-made-up", HumanJoints.Spine1, 45f, 0f, false)]
+    public void OnlyThePelvisOfADyingBodyMayLieDown(string name, string joint, float flex, float side, bool loads)
+    {
+        Quaternion turn = flex != 0f ? MadeUpClip.About(Vector3.UnitX, flex) : MadeUpClip.About(Vector3.UnitZ, side);
+        new MadeUpClip(name, 1f, 3, MadeUpClip.Facts("hold")).Turn(joint, turn).Write(_folder);
+
+        HumanClipLibrary library = Load();
+
+        Assert.Equal(loads, library.Find(name) >= 0);
+    }
+
+    private static Quaternion Forearm(float flex, float twist) =>
+        MadeUpClip.About(Vector3.UnitX, flex) * MadeUpClip.About(Vector3.UnitY, twist);
+
+    // Whole poses are stored; the first key is what the clip is laid on.
+    private static MadeUpClip Push(string kind = "additive")
+    {
+        JsonObject meta = MadeUpClip.Facts(kind, "upper", ("mirror", "push-right"));
+        MadeUpClip clip = new("push", 1f, 3, meta);
+        Quaternion lean = MadeUpClip.About(Vector3.UnitY, 10f);
+        clip.Turn(HumanJoints.Spine1, lean, lean * MadeUpClip.About(Vector3.UnitX, 20f), lean);
+        clip.Turn(HumanJoints.ForearmL, Forearm(-90f, 40f), Forearm(-20f, -10f), Forearm(-90f, 40f));
+        clip.Pelvis = [new(0f, .01f, 0f), new(.02f, .05f, .03f), new(0f, .01f, 0f)];
+        return clip;
+    }
+
+    [Fact]
+    public void AnAdditiveClipGivesWhatItAddsToItsFirstKey()
+    {
+        Push().Write(_folder);
+
+        HumanClipLibrary library = Load();
+        Assert.Empty(_log);
+        int push = library.Find("push");
+
+        Quaternion[] start = Turns(library, push, 0f, out Vector3 still);
+        Assert.All(start, turn => Assert.True(Degrees(turn, Quaternion.Identity) < .05f, $"{Degrees(turn, Quaternion.Identity)}"));
+        Assert.True(still.Length < 1e-4f, $"{still}");
+
+        Quaternion[] middle = Turns(library, push, .5f, out Vector3 pelvis);
+        Quaternion spine = middle[HumanJoints.IndexOf(HumanJoints.Spine1)];
+        Assert.True(Degrees(spine, MadeUpClip.About(Vector3.UnitX, 20f)) < .05f, $"{spine}");
+
+        // The elbow bends 70 degrees less and turns 50 back, and never sideways.
+        Quaternion elbow = middle[HumanJoints.IndexOf(HumanJoints.ForearmL)];
+        Assert.True(Degrees(elbow, Forearm(70f, -50f)) < .05f, $"{elbow}");
+        Assert.True((pelvis - new Vector3(.02f, .04f, .03f)).Length < 1e-4f, $"{pelvis}");
+    }
+
+    [Fact]
+    public void AMirroredAdditiveClipAddsTheSameOnTheOtherSide()
+    {
+        Push().Write(_folder);
+
+        HumanClipLibrary library = Load();
+        int mirrored = library.Find("push-right");
+
+        Quaternion[] middle = Turns(library, mirrored, .5f, out Vector3 pelvis);
+        Quaternion elbow = middle[HumanJoints.IndexOf(HumanJoints.ForearmR)];
+        Assert.True(Degrees(elbow, Forearm(70f, 50f)) < .05f, $"{elbow}");
+        Assert.True((pelvis - new Vector3(-.02f, .04f, .03f)).Length < 1e-4f, $"{pelvis}");
+    }
+
+    [Fact]
+    public void AClipThatIsNotAdditiveGivesItsPosesAsStored()
+    {
+        Push("once").Write(_folder);
+
+        HumanClipLibrary library = Load();
+
+        Quaternion[] start = Turns(library, library.Find("push"), 0f, out Vector3 pelvis);
+        Assert.True(Degrees(start[HumanJoints.IndexOf(HumanJoints.ForearmL)], Forearm(-90f, 40f)) < .05f);
+        Assert.Equal(.01f, pelvis.Y, 4);
+    }
+
+    [Fact]
+    public void AGaitTellsWhereItGoesAndWhenItsFeetStand()
+    {
+        new MadeUpClip("left-walk", 1f, 3, MadeUpClip.Facts("loop", "body", ("speed", .64), ("direction", 90),
+            ("contacts", new JsonObject
+            {
+                ["left"] = new JsonArray(new JsonArray(.1, .5)),
+                ["right"] = new JsonArray(new JsonArray(.6, 1.0)),
+            }),
+            ("mirror", "right-walk"))).Turn(HumanJoints.Spine1, Quaternion.Identity).Write(_folder);
+        Idle().Write(_folder);
+
+        HumanClipLibrary library = Load();
+
+        int left = library.Find("left-walk"), right = library.Find("right-walk"), idle = library.Find("idle");
+        Assert.Equal(90f, library.Direction(left), 4);
+        Assert.Equal(-90f, library.Direction(right), 4);
+        Assert.Equal(.1f, library.Landing(left), 4);
+        Assert.Equal(.6f, library.Landing(right), 4);
+        Assert.Equal(.4f, library.StanceShare(left), 4);
+        Assert.Equal(.4f, library.StanceShare(right), 4);
+        Assert.Equal(0f, library.Direction(idle));
+        Assert.Equal(0f, library.Landing(idle));
+        Assert.Equal(1f, library.StanceShare(idle));
+        Assert.False(library.LegsLed(left));
+    }
+
+    [Theory]
+    [InlineData("led", true)]
+    [InlineData("clip", false)]
+    [InlineData("gait", false)]
+    public void ASkillSaysWhetherItsLegsAreLed(string legs, bool led)
+    {
+        new MadeUpClip("lunge", 1f, 3, MadeUpClip.Facts("once", "body", ("marks", new JsonArray(.5)), ("legs", legs),
+            ("contacts", new JsonObject { ["left"] = new JsonArray(new JsonArray(0, 1)) })))
+            .Turn(HumanJoints.Spine1, Quaternion.Identity).Write(_folder);
+
+        HumanClipLibrary library = Load();
+
+        Assert.Equal(led, library.LegsLed(library.Find("lunge")));
+    }
+
+    [Fact]
+    public void TheShippedClipsOfMovementAllLoad()
+    {
+        HumanClipLibrary library = Wait(new HumanClipLibrary(
+            AssetPaths.Animation(Path.Combine("clips", "human")), _log.Add));
+
+        Assert.Empty(_log);
+        string[] gaits = [.. new[] { "forward", "left", "right", "back" }
+            .SelectMany(sector => new[] { "walk", "run", "sprint" }.Select(pace => $"{sector}-{pace}"))];
+        string[] others =
+        [
+            "idle", "idle-shift", "idle-look", "idle-roll", "jump-takeoff", "jump-rise", "jump-fall", "jump-land",
+            "jump-land-run", "hit-front", "hit-back", "hit-left", "hit-right", "start", "stop", "turn-left",
+            "turn-right", "die-back", "die-front",
+        ];
+        Assert.All(gaits.Concat(others), name =>
+        {
+            int clip = library.Find(name);
+            Assert.True(clip >= 0, $"no {name}");
+            Assert.Equal(name, library.NameOf(clip));
+        });
+        Assert.All(gaits, name =>
+        {
+            float direction = name.Split('-')[0] switch { "left" => 90f, "right" => -90f, "back" => 180f, _ => 0f };
+            Assert.Equal(direction, library.Direction(library.Find(name)), 4);
+            Assert.True(library.Speed(library.Find(name)) > 0f, $"{name} has no speed");
+        });
     }
 
     private static string[] Strings(JsonElement array) => [.. array.EnumerateArray().Select(v => v.GetString()!)];
