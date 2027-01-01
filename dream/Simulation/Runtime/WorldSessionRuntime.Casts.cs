@@ -43,6 +43,10 @@ public sealed partial class WorldSessionRuntime
         cast.Direction = direction;
         cast.Started = started;
         cast.Target = started.Target ?? default;
+        cast.HeldEye = started.Origin;
+        cast.LiveBolts = skill.Kind == SkillKind.BoltFan
+            ? (1u << Math.Clamp(skill.Bolts, 0, SkillShapes.MaxBolts)) - 1u
+            : 0u;
         _casts.Add(cast);
     }
 
