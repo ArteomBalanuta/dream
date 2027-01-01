@@ -168,7 +168,8 @@ public sealed class AnimatedModelFigureLightTests
         }
     }
 
-    // The terrain program shares dreamPointLights, so nobody else may give it a value.
+    // The terrain program shares dreamPointLights, so nobody else may give it a value. ActorPass, which draws the new
+    // figure with the same program, only takes away what the last model left.
     [Fact]
     public void NoOtherFileWritesTheLight()
     {
@@ -177,10 +178,14 @@ public sealed class AnimatedModelFigureLightTests
         [
             .. Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories)
                 .Where(file => File.ReadAllText(file).Contains("uFigureLight", StringComparison.Ordinal))
-                .Select(file => Path.GetFileName(file)),
+                .Select(file => Path.GetFileName(file))
+                .Order(StringComparer.Ordinal),
         ];
 
-        Assert.Equal(["AnimatedModel.cs"], writers);
+        Assert.Equal(["ActorPass.cs", "AnimatedModel.cs"], writers);
+        string pass = Read("dream", "Rendering", "Outfit", "ActorPass.cs");
+        Assert.Single(Regex.Matches(pass, "uFigureLight"));
+        Assert.Contains("program." + Write + ", Vector3.Zero);", Body(pass, "internal void Begin("), StringComparison.Ordinal);
     }
 
     // A villager's pale paint turns flat white under the light, and villagers stand out without it. Their draws keep the

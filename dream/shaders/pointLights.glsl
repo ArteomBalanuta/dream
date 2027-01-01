@@ -21,8 +21,8 @@ float dreamPointWindow(float s) {
 }
 
 // The light a figure gets of its own by day (Rendering/Look/FigureLight): AnimatedModel sets it for the draw of a
-// posed figure and zero for everything else; no other program ever sets it. It falls mostly from above (n in the
-// world), and uLightingParams.w is its share by hour.
+// posed figure and zero for everything else, ActorPass sets zero for the new figure; no other program ever sets it.
+// It falls mostly from above (n in the world), and uLightingParams.w is its share by hour.
 uniform vec3 uFigureLight;
 const float FigureLightFloor = 0.1; // FigureLight.FloorShare
 const float FigureLightPower = 3.0; // FigureLight.AbovePower
