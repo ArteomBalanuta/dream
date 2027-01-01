@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import numpy as np  # noqa: E402
 
+from contracts import artkit as kit  # noqa: E402
 from contracts.artkit import Chart, Layout, Mesh, ShapeError, Texels, Weights  # noqa: E402
 
 failures: list[str] = []
@@ -335,6 +336,32 @@ def occlusion_convex() -> None:
 
 # the time of a large bake --------------------------------------------------------------------
 
+def occlusion_by_joints() -> None:
+    """A piece is of an arm when its main joint hangs on that arm in the rig; what it is called says nothing."""
+    charts, light = charts_module(), light_module()
+    rig = kit.load_rig()
+    body = kit.body_mesh(kit.load_body_form())
+
+    def shade(name: str, joint: str, x: float, y: float) -> np.ndarray:
+        """A small plate that faces the side of the body, close to it."""
+        weights = one_row(rig.joints.index(joint))
+        piece = flat(name, .14, .2, origin=(x, y, .06), weights=weights)
+        mesh, texels = charts.build_mesh([piece], charts.layout([piece], 64))
+        return light.occlusion(texels, [mesh, body], directions=32)
+
+    # where the body's own upper arm stands between the plate and the light
+    for joint, x in (("hand-l", .36), ("upperarm-l", .22), ("shoulder-half-l", .22), ("upperarm-r", -.36)):
+        side = joint[-1]
+        named = shade(f"main.upperarm-{side}", joint, x, 1.6)
+        other = shade("main.guard", joint, x, 1.6)
+        expect((named == other).all(), f"{joint}: the name changes the shade by {np.abs(named - other).max():.2f}")
+    # and a piece of the trunk is none of an arm, whatever it is called
+    named, other = shade("main.cap-l", "spine2", .22, 1.6), shade("main.breast", "spine2", .22, 1.6)
+    expect((named == other).all(), f"spine2: the name changes the shade by {np.abs(named - other).max():.2f}")
+    arm = shade("main.guard", "upperarm-l", .22, 1.6)
+    expect(np.abs(arm - other).max() > .05, "the made pieces cannot tell an arm from the trunk")
+
+
 def occlusion_time() -> None:
     occlusion = light_module().occlusion
     around = tube("round", .4, 2.6, 101, 101)
@@ -352,7 +379,8 @@ def occlusion_time() -> None:
 
 CASES = [layout_places, layout_by_surface, layout_refuses, mesh_faces, mesh_places_by_grid, mesh_caps, mesh_weights,
          mesh_unknown_and_left_out, mesh_texels, raster_nearer_wins, raster_shared_edge, raster_view, raster_refuses,
-         occlusion_open_plane, occlusion_corner, occlusion_cover, occlusion_convex]
+         occlusion_open_plane, occlusion_corner, occlusion_cover, occlusion_convex,
+         occlusion_by_joints]
 FULL_CASES = [occlusion_time]
 
 

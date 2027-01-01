@@ -26,6 +26,18 @@ _ADVANCE, _LINE, _PAD = 6 * SCALE, 10 * SCALE, 8
 _BACK, _INK = (16, 16, 18), (220, 220, 220)
 
 
+def listed(head: str, names: list[str], width: int = 80) -> list[str]:
+    """`head: a, b, c` in lines of about `width` letters, so a long list does not widen or leave the picture."""
+    lines = [f"{head}: {names[0]}"]
+    for name in names[1:]:
+        if len(lines[-1]) + len(name) + 2 > width:
+            lines[-1] += ","
+            lines.append(f"  {name}")
+        else:
+            lines[-1] += f", {name}"
+    return lines
+
+
 def size(lines: list[str]) -> tuple[int, int]:
     """(width, height) of the strip that holds `lines`."""
     return max(map(len, lines)) * _ADVANCE + 2 * _PAD, len(lines) * _LINE + 2 * _PAD

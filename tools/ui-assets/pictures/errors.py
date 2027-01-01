@@ -9,6 +9,10 @@ class Missing(Exception):
     """An asset is missing or breaks its contract: exit 3."""
 
 
+class NoModel(Missing):
+    """There is no file of a model that the game knows; a stand-in may take its place."""
+
+
 def _distance(first: str, second: str) -> int:
     row = list(range(len(second) + 1))
     for i, a in enumerate(first, 1):

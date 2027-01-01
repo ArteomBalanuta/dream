@@ -103,7 +103,7 @@ def _sphere(count: int) -> np.ndarray:
 # A worn item is a set of pieces, charts named "<group>.<piece>", over a body whose arms hang beside it at rest and
 # swing away when it moves.
 _GROUPS = ("under", "main", "trim")
-_ARM = re.compile(r"(?:shoulder|upperarm|forearm|hand|sleeve|cap|lame-\d)-([lr])$")
+_ARM_PART = re.compile(r"(?:shoulder|upperarm|forearm|hand)-([lr])$")   # the body's own parts keep their names
 DARKEST_CREASE = .46    # the pieces of a worn item darken each other no further: what covers a piece may move off
 
 
@@ -116,10 +116,24 @@ def _piece(chart: str) -> str:
     return ".".join(chart.split(".")[:2])
 
 
-def _arm(piece: str) -> str:
-    """"l" or "r" for a piece or a body part of that arm, else ""."""
-    found = _ARM.search(piece)
+def _part_arm(part: str) -> str:
+    """"l" or "r" for a part of the body on that arm, else ""."""
+    found = _ARM_PART.search(part)
     return found.group(1) if found else ""
+
+
+def _piece_arm(mesh, faces) -> str:
+    """"l" or "r" when the joint that carries most of these faces hangs on that arm in the rig, else ""."""
+    rig = kit.load_rig()
+    at = np.unique(faces)
+    weight = np.zeros(len(rig.joints))
+    np.add.at(weight, mesh.weights.joints[at], mesh.weights.weights[at])
+    joint = int(weight.argmax())
+    while joint >= 0:
+        if rig.joints[joint].startswith("clavicle-"):
+            return rig.joints[joint][-1]
+        joint = rig.parents[joint]
+    return ""
 
 
 def _joint(mesh, faces) -> int | None:
@@ -138,12 +152,12 @@ def _bound(mesh, faces) -> set[str]:
     return {names[joint] for joint in used}
 
 
-def _beside(part: str, piece: str, bound: set[str]) -> bool:
+def _beside(part: str, arm: str, bound: set[str]) -> bool:
     """Whether a part of the body keeps its place beside a piece: off the arms for a piece off the arms; for a piece
     of an arm, that arm's shoulder and the parts it is bound to."""
-    if not _arm(piece):
-        return not _arm(part)
-    return _arm(part) == _arm(piece) and (part.startswith("shoulder") or part in bound)
+    if not arm:
+        return not _part_arm(part)
+    return _part_arm(part) == arm and (part.startswith("shoulder") or part in bound)
 
 
 def occlusion(texels, occluders, *, directions: int = 72) -> np.ndarray:
@@ -175,10 +189,10 @@ def occlusion(texels, occluders, *, directions: int = 72) -> np.ndarray:
         mine = of == piece
         beside = [faces[other] for other in faces
                   if other == piece or (joints[piece] is not None and joints[other] == joints[piece])]
-        below, bound = [], _bound(item, faces[piece])
+        below, bound, arm = [], _bound(item, faces[piece]), _piece_arm(item, faces[piece])
         for body in bodies:
             kept = [body.faces[first:end] for part, first, end in body.parts
-                    if _beside(part, piece, bound)]
+                    if _beside(part, arm, bound)]
             below.append(_Mesh(body.positions, np.concatenate(kept)))
         here = type(texels)(texels.xy[mine], texels.positions[mine], texels.normals[mine], chart[mine], texels.size)
         shaded = _open(here, [_Mesh(item.positions, np.concatenate(beside)), *below], directions)

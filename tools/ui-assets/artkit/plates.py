@@ -15,6 +15,10 @@ PUSHES = 64
 PARTINGS = 100          # rounds of PART to take a layer out of the one below
 PART = .002
 SMOOTHINGS = 20         # rounds to take the folds out of a layer
+EDGES = ("edge0", "edge1", "side0", "side1")    # the edges a rim can lie on
+# a rim's cross section: (out beyond the edge, up from the plate) in heights of the rim; the foot goes down the edge
+ROLL = ((-1.3, -.1), (-.35, 1.), (.75, .25))
+FOOT = (.1, .75)        # out in heights of the rim, down in thicknesses of the plate
 
 
 def _numbers(value, what):
@@ -295,13 +299,55 @@ def _angles(nu, arc, name):
     return np.radians(np.linspace(ends[0], ends[1], nu + 1))
 
 
-def _surface(rows, angles, nv, wrap, name):
-    """The grid the rows describe, rows along the first axis, and each point's offset from its row's centre."""
-    r = curve(np.linspace(0, 1, len(rows)), rows, np.linspace(0, 1, nv + 1))
+def _called(name, option, call):
+    """What a caller's function gives, as numbers; its own failure to take the arguments is a wrong value."""
+    try:
+        return _numbers(call(), f"{name}: {option}")
+    except ShapeError:
+        raise
+    except (TypeError, ValueError) as error:
+        raise ShapeError(f"{name}: {option}: {error}") from None
+
+
+def _hem(hem, u, plain, name, option):
+    """The share of the rows at which an edge lies, for each column."""
+    if hem is None:
+        return np.full(len(u), plain)
+    if not callable(hem):
+        raise ShapeError(f"{name}: {option} is a function of u, not {hem!r}")
+    found = [_called(name, option, lambda: hem(float(x))) for x in u]
+    if any(share.ndim for share in found):
+        raise ShapeError(f"{name}: {option} gives one share of the rows for each u")
+    return np.array(found)
+
+
+def _surface(rows, angles, u, nv, name, *, wrap, keel, hem0, hem1, floor):
+    """The grid the rows describe, rows along the first axis, and each point's offset from its row's centre.
+
+    `u` runs from -1 to 1 across the plate, one for each of the `angles`; every radius stays above `floor`."""
+    first, last = _hem(hem0, u, 0., name, "hem0"), _hem(hem1, u, 1., name, "hem1")
+    if not (last - first > 1e-6).all():
+        raise ShapeError(f"{name}: hem0 reaches hem1, the first edge lies before the last")
+    v = first + (last - first) * np.linspace(0, 1, nv + 1)[:, None]
+    r = curve(np.linspace(0, 1, len(rows)), rows, v)
+    # beyond the rows their first and last step go on
+    steps = len(rows) - 1
+    r = r + np.maximum(v - 1, 0)[..., None] * (rows[-1] - rows[-2]) * steps
+    r = r + np.minimum(v, 0)[..., None] * (rows[1] - rows[0]) * steps
+    if not (r[..., 3:] > floor).all():
+        raise ShapeError(f"{name}: hem0 or hem1 takes the rows to a radius that is not above {floor}")
     offset = np.zeros((nv + 1, len(angles), 3))
-    offset[..., 0] = r[:, 3:4] * np.sin(angles)
-    offset[..., 2] = r[:, 4:5] * np.cos(angles)
-    points = r[:, None, :3] + offset
+    offset[..., 0] = r[..., 3] * np.sin(angles)
+    offset[..., 2] = r[..., 4] * np.cos(angles)
+    if keel is not None:
+        if not callable(keel):
+            raise ShapeError(f"{name}: keel is a function of angle and v, not {keel!r}")
+        degrees = np.array(np.broadcast_to(np.degrees(angles), v.shape))
+        factor = _called(name, "keel", lambda: np.broadcast_to(keel(degrees, v.copy()), v.shape))
+        if not (r[..., 3:].min(axis=-1) * factor > floor).all():
+            raise ShapeError(f"{name}: keel takes a radius to {floor} or less")
+        offset *= factor[..., None]
+    points = r[..., :3] + offset
     if wrap:
         points[:, -1] = points[:, 0]
     return points, offset
@@ -363,21 +409,110 @@ def _layers(base, asked, under, outer_chart, *, layer, thick, clear, wrap, name)
     return flat.reshape(under.shape)
 
 
+def _rim_heights(rim, rim_material, wrap, name):
+    """Edge -> height of its rim, checked with the material."""
+    if rim is None:
+        if rim_material is not None:
+            raise ShapeError(f"{name}: rim_material without rim")
+        return {}
+    edges = EDGES[:2] if wrap else EDGES
+    if not isinstance(rim, dict) or not rim or any(edge not in edges for edge in rim):
+        raise ShapeError(f"{name}: rim is a height for each edge named, of edge0 and edge1, "
+                         f"and with an arc of side0 and side1; not {rim!r}")
+    for edge, height in rim.items():
+        if isinstance(height, bool) or not isinstance(height, (int, float, np.number)) or not 0 < height < np.inf:
+            raise ShapeError(f"{name}: rim {edge} has a height above 0, not {height!r}")
+    if rim_material is not None and (not isinstance(rim_material, str)
+                                     or rim_material not in kit.contract("actor_asset")["materials"]):
+        raise ShapeError(f"{name}: rim_material {rim_material!r} is not a material kind")
+    return {edge: float(rim[edge]) for edge in EDGES if edge in rim}
+
+
+def _roll(base, path, normals, within, *, height, thick, closed, longer, clear, name):
+    """The grid and normals of a closed roll along an edge of a plate.
+
+    `path` are the edge's points, `normals` the plate's there and `within` the points next to them on the plate. A
+    `closed` path joins its ends; an open one is closed to a point at each end, and `longer` says which ends go on
+    past the corner to meet the rim of the next edge. Columns go round the cross section, rows along the edge."""
+    if closed:
+        along = np.roll(path, -1, axis=0) - np.roll(path, 1, axis=0)
+    else:
+        along = np.gradient(path, axis=0)
+    along = _unit(along, name)
+    up = _unit(normals - np.einsum("ij,ij->i", normals, along)[:, None] * along, name)
+    out = np.cross(up, along)
+    if np.einsum("ij,ij->", out, path - within) < 0:
+        out = -out
+    path = path.copy()
+    for end, way, goes_on in ((0, -1, longer[0]), (-1, 1, longer[1])):
+        if goes_on:
+            path[end] += way * along[end] * ROLL[-1][0] * height
+    section = [(a * height, b * height) for a, b in ROLL] + [(FOOT[0] * height, -FOOT[1] * thick)]
+    points = np.stack([path + out * a + up * b for a, b in section], axis=1)
+    count, round_ = points.shape[:2]
+    ids = np.arange(count * round_).reshape(count, round_)
+    flat = points.reshape(-1, 3)
+    if closed:
+        ids = np.concatenate([ids, ids[:1]])
+    else:
+        tips = points[[0, -1]].mean(axis=1)
+        tip = len(flat) + np.arange(2)
+        ids = np.concatenate([np.full((1, round_), tip[0]), ids, np.full((1, round_), tip[1])])
+        flat = np.concatenate([flat, tips])
+    ids = _closed(ids, True)
+    a, b, c = flat[ids.ravel()[_triangles(np.arange(ids.size).reshape(ids.shape))]].transpose(1, 0, 2)
+    if np.einsum("ij,ij->", a, np.cross(b, c)) < 0:
+        ids = ids[:, ::-1]
+    if base is not None:
+        flat = _push(base, flat, clear, [ids.ravel()[group] for group in _samples(*ids.shape, False)], name)
+    grid = flat[ids]
+    if closed:
+        crosses = _crosses(np.concatenate([grid[-2:-1], grid, grid[1:2]]), True)[1:-1]
+    else:
+        crosses = _crosses(grid, True)
+        crosses[0], crosses[-1] = -along[0], along[-1]
+    return grid, _unit(crosses, name)
+
+
+def _rims(base, outer, heights, turned, *, thick, clear, name):
+    """(edge, grid, normals) of the rim on every edge named. `turned`: the columns run from the arc's second angle."""
+    points, normals = outer.points, outer.normals
+    sides = ("side1", "side0") if turned else ("side0", "side1")       # the names of the first and last column
+    found = []
+    for edge, height in heights.items():
+        across = edge.startswith("edge")        # a row of the grid, else a column
+        at, within = (0, 1) if edge == ("edge0" if across else sides[0]) else (-1, -2)
+        if across:
+            line = lambda grid, i: grid[i, :grid.shape[1] - outer.wrap]
+            longer = tuple(not outer.wrap and side in heights for side in sides)
+        else:
+            line = lambda grid, i: grid[:, i]
+            longer = ("edge0" in heights, "edge1" in heights)
+        found.append((edge, *_roll(base, line(points, at), line(normals, at), line(points, within), height=height,
+                                   thick=thick, closed=outer.wrap, longer=longer, clear=clear,
+                                   name=f"{name}.rim-{edge}")))
+    return found
+
+
 def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc=None, keel=None, hem0=None,
           hem1=None, thick=.012, rim=None, rim_material=None) -> list[Chart]:
-    """A closed rigid plate: outer face `name`, then `name.inner` and the edges.
+    """A closed rigid plate: outer face `name`, then `name.inner`, the edges and the rims.
 
     `rows` (cx, cy, cz, r_side, r_front) describe the outer face; `arc` is in degrees, 0 = front, 90 = the figure's
     left, None = all round. The inner face is pushed to `clear` from `base`. A higher layer is built over the layers
     below it, made from the same arguments and THICKNESS thick, and lies `layer` times LAYER_STEP further from the
     base or more. A chart that still comes closer to the base than `clear` is refused. Without a `base` there is
     nothing to clear, so `clear` must be 0. A face turned against the surface the rows ask for is a fold: it is
-    smoothed out, and a plate whose outer face still has one is refused. Name the body parts the plate covers in `base`: a field of the whole body
-    pushes it far out.
+    smoothed out, and a plate whose outer face still has one is refused. Name the body parts the plate covers in
+    `base`: a field of the whole body pushes it far out.
+
+    v is the share of the rows at a point and u runs from -1 to 1 across the plate with the angle (angle / 180 all
+    round). `keel(angle in degrees, v)` takes two arrays and gives factors on both radii. `hem0(u)` and `hem1(u)` give
+    the v of the first and last edge; beyond 0 and 1 the last step of the rows goes on. `rim` maps edges (edge0, edge1,
+    and with an arc side0 at its first angle and side1 at its second) to the height of a closed roll, chart
+    `name.rim-<edge>`, of `rim_material` or else the plate's material; it keeps `clear` too. An edge tucked under
+    another plate takes none. The plates below a higher layer are built without rims.
     """
-    for option, value in (("keel", keel), ("hem0", hem0), ("hem1", hem1), ("rim", rim), ("rim_material", rim_material)):
-        if value is not None:
-            raise NotImplementedError(f"artkit: plate({option})")
     wrap = arc is None
     nu, nv = _whole(nu, 3 if wrap else 1, f"{name}: nu"), _whole(nv, 1, f"{name}: nv")
     layer = _whole(layer, 0, f"{name}: layer")
@@ -393,12 +528,16 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
         raise ShapeError(f"{name}: two or more rows of cx, cy, cz and two radii above thick, "
                          f"above {THICKNESS} too for a higher layer")
     _rigid_weights(weights, name)
+    heights = _rim_heights(rim, rim_material, wrap, name)
 
     angles = _angles(nu, arc, name)
-    points, offset = _surface(rows, angles, nv, wrap, name)
-    if _faces_inward(points, offset, base, wrap, name):
+    u = np.clip(angles / np.pi, -1, 1) if wrap else np.linspace(-1, 1, nu + 1)
+    shape = dict(wrap=wrap, keel=keel, hem0=hem0, hem1=hem1, floor=max(thick, THICKNESS) if layer else thick)
+    points, offset = _surface(rows, angles, u, nv, name, **shape)
+    turned = _faces_inward(points, offset, base, wrap, name)
+    if turned:
         # columns run the other way, so that the rows keep their order
-        points, offset = _surface(rows, angles[::-1], nv, wrap, name)
+        points, offset = _surface(rows, angles[::-1], u[::-1], nv, name, **shape)
 
     cols = nu if wrap else nu + 1
     face = points[:, :cols]
@@ -416,6 +555,11 @@ def plate(name, material, rows, weights, *, layer, base, clear, nu=20, nv=6, arc
         return _chart(f"{name}.{part}" if part else name, material, grid, weights, layer, wrapped)
 
     charts = [chart(*found) for found in _closed_parts(over, under, wrap)]
+    # the roll closes on itself round its cross section, whatever the plate does
+    charts += [Chart(f"{name}.rim-{edge}", grid, normals, material if rim_material is None else rim_material,
+                     weights, layer, True)
+               for edge, grid, normals in _rims(base, charts[0], heights, turned, thick=float(thick),
+                                                clear=float(clear), name=name)]
     if base is not None:
         _check_clear(base, charts, float(clear))
         if _turned(points, over, wrap, name).any():
