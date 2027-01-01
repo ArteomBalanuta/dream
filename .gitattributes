@@ -17,3 +17,7 @@ dream/animations/ground/*.json text eol=lf
 
 # The ground-drop manifest is compared byte for byte against its generator (check_drops): keep LF
 dream/animations/drops/*.json text eol=lf
+
+# Item manifests and art contracts are compared byte for byte by the art checks: keep LF
+dream/animations/equipment/*.json text eol=lf
+tools/ui-assets/contracts/*.json text eol=lf

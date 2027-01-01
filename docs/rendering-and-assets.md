@@ -81,10 +81,10 @@ Runtime shader file paths are provided through `AssetPaths.cs`.
 - **One lighting model.** `cubeFragment.glsl` and `enemyFragment.glsl` both include `shaders/lighting.glsl`. That file declares the std140 uniform block `FrameLighting` and the helpers `dreamAmbient` (hemisphere ambient), `dreamDirect` (sun plus moon), `dreamExpose` and `dreamApplyFog` (exp2-squared fog starting at `CameraPosition.w`). The hard-coded point lights are gone.
   - Terrain, cubes, models and the view model use `(ambient + direct) * base`.
   - Actors (the `enemy` program) use `ambient × Params.z + direct × 0.75`, floored at `Params.y × base`. `Params.z`, the actor ambient scale, comes from the sky: 3.25 by day (today's 0.65 actor ambient at noon), 1.5 at night, and values in between at twilight, so wolves and players do not look self-lit at night (about 1.2× terrain on up faces at midnight).
-- **The C# side.** `Rendering/Lighting/FrameLighting.cs` mirrors the block member for member: 144 bytes, binding point 0. GL 3.3 has no `layout(binding)` on a block, so after link `Shader` calls `FrameLightingBuffer.BindProgramBlock`. That runs `GL.UniformBlockBinding` for every program that declares the block.
+- **The C# side.** `Rendering/Lighting/FrameLighting.cs` mirrors the block member for member: 272 bytes (17 vec4), binding point 0. GL 3.3 has no `layout(binding)` on a block, so after link `Shader` calls `FrameLightingBuffer.BindProgramBlock`. That runs `GL.UniformBlockBinding` for every program that declares the block.
 - **Uploading.** `FrameLightingBuffer` owns one uniform buffer with two ranges:
   - the world range, at offset 0;
-  - the view-model range, at 144 rounded up to `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`. It holds eye-space sun and moon directions, the camera at the origin, and ambient floored at 0.05 (`FrameLightingBuffer.ViewModelAmbientFloor`). The view model draws with view = identity.
+  - the view-model range, at the size of the block rounded up to `GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT`. It holds eye-space sun and moon directions, the camera at the origin, and ambient floored at 0.05 (`FrameLightingBuffer.ViewModelAmbientFloor`). The view model draws with view = identity.
   - `WorldRenderer.DrawWorld(WorldSessionPresentationState)` calls `Render.UploadFrameLighting(camera)` once per frame. It writes both ranges with `BufferSubData` of a stack struct (0 B allocated) and binds the world range. `ViewModelRenderer.Draw` binds the view-model range and restores the world range afterwards.
   - The scene picks the lighting with `Render.SetFrameLighting`. Until the first call, `Render` holds `FrameLighting.ReferenceNoon`, which reproduces the old cube point light at spawn with fog density 0. In play, `PlayScene` sets the `SkyModel` lighting every frame, so fog is always on (see Sky and time of day).
   - `FrameLightingContractTests` pins the layout, the GLSL member order, the include rules and the noon match against the old formulas.
@@ -117,9 +117,9 @@ Runtime shader file paths are provided through `AssetPaths.cs`.
 - **Time source.** Without the override, the time comes from the replicated world clock (`ClientWorldClock`), read at the remote-player render tick.
 - `SkyModelTests`, `SkyPassContractTests` and `WaveT1DayCycleLightingTests` pin the noon match, the night floor, the fog bounds, the continuity over the whole day, the pass order and state, and the midnight actor-to-terrain ratio.
 
-### Effects (LDR particles and halos)
+### Effects (particles and halos)
 
-- **Scope.** A client-only pass in LDR on the back buffer: hit sparks, death bursts, torch embers, ambient dust and additive halos around lamps, torches and lanterns. No HDR target, bloom, tone mapping or soft particles. Nothing in the server, the protocol or the simulation changes, and the jitter comes from a private xorshift (`FxRandom`), never from simulation randomness.
+- **Scope.** A client-only pass into the HDR scene target: hit sparks, death bursts, torch embers, ambient dust and additive halos around lamps, torches and lanterns. Bloom and the tone shoulder follow later, in the Scene Post Pass. There are no soft particles. Nothing in the server, the protocol or the simulation changes, and the jitter comes from a private xorshift (`FxRandom`), never from simulation randomness.
 - **Frame order.** `PlayScene.DrawEffectsPass` runs right after the sky (step 6 of the frame order in Rendering Overview), in its own `Effects` GPU timer section. A timer section cannot reopen within a frame, so the debug overlays and the view model that follow are untimed. The `GPU:` line reads `actors X ms, fx Y ms, hud Z ms`.
 - **Simulation.** `FxSimulation` (`Rendering/Effects`) holds up to `FxLimits.ParticleCapacity` (1,888) particles in a swap-remove pool and at most `FxLimits.HaloBudget` (128) halos. `Advance` clamps the frame time to 0.1 s and rebuilds the halos from `Render.Lights`, classifying a light by its radius (`LampLightIndex.LampRadius`, `HeldLightCatalog.TorchRadius`, `LanternRadius`); the tint is the light's colour, so the torch flicker carries through. Halos within 1.5 m of the camera (the torch in hand) or beyond 30 m of the view centre are skipped (the last 5 m before the cull fade out), and their strength is 0.12 at noon up to 1 at night (`SkyState.StarVisibility`). Held torches shed embers. About 96 dust motes wrap around `FxSimulation.ViewCentre`: the point along the view direction at least 6 m out, or as far as the player when the player is farther. With the isometric camera that is the player's surroundings, not the air by the lens. The dust is additive (alpha 0). A full pool drops the spawn and counts it in `DroppedSpawns`.
 - **Flash lights.** `FxFlashList` (4 slots) turns each hit and kill into a short point light at the actor's anchor (Hit, Critical, Incoming, Death; radii 3.5, 4.5, 3.0 and 5.5, lives 0.11 to 0.40 s, intensity `peak * (1 - t/life)^2`, scaled from 0.3 by day to 1 at night). `PlayScene.CollectEffectLights` appends them after the held lights and lamps, and only into the slots `LightList.MaxLights` (16) still has free, strongest first, so a flash never displaces a collected light. No flash radius equals the lamp, torch or lantern radius, so a flash is never drawn as a halo. A trigger within 1.5 m of a live flash restarts it only if it is at least as strong as what is left and the flash is 0.1 s old, except a death, which always restarts; a full list replaces its weakest flash for an at least as strong trigger.
@@ -206,18 +206,20 @@ This is intentionally the first dedicated world-actor render seam so future crea
 
 ## Remote Player Rendering Path
 
-Remote player actors render through `RemotePlayerRenderer` rather than the cube/world renderer. The renderer consumes `RemotePlayerPresentationState`, builds a `PlayerRenderState`, and draws the Kenney blocky character model through the shared animated-model path.
+Remote player actors render through `RemotePlayerRenderer` rather than the cube/world renderer. The renderer consumes `RemotePlayerPresentationState`. With the new figure (`DREAM_NEW_FIGURE=1`) every player is drawn from `players/human.glb`; otherwise the old figure below is drawn through the shared animated-model path.
 
 The player asset is `dream/animations/players/player-grim.glb`, **original art generated by `tools/ui-assets/gen_char_player.py`** and gated by `tools/ui-assets/tests/check_char.py`. The base figure is an **unarmoured traveller**: a weathered-linen tunic over near-black breeches and boots, a bare head and bare hands, two dim ember eye sockets and one red cloth tail, in 15 primitives (253,588 bytes). All armour lives in the equipment layer (`ArmourMeshCatalog`, drawn by `WornArmourRenderer`), so an unequipped character reads as unarmoured and a worn piece is authored against the figure's envelope (head 0.12 half-width, torso 0.26 hip / 0.195 chest, arm 0.09, leg 0.11, foot 0.132; the figure may stand short of the table by 0.015 but never past it, and `ArmourMeshCatalogTests` holds the table to the shipped mesh) instead of enclosing baked plate; `check_char.py` gates that table. The base figure keeps a light end (linen tunic) so it carries contrast without armour: base M3 0.6717, and 0.5150 with the reference worn set against a 0.50 floor, the legibility of the figure that shipped plated (0.5064). The head node sits 1.37 authored units higher than before so the 0.42-unit bare head holds the authored height at 2.68. It is a rigid part hierarchy with no skin, carrying its albedo as a PNG `bufferView` inside the GLB rather than an external texture file. It replaced a third-party CC0 model (Kenney Blocky Characters 2.0); that model, its copied licence and its external texture were removed with it, so nothing under `players/` is third-party any more. Other Kenney kits are still vendored under `dream/animations/library/kenney/`, each beside its own licence.
 
-The current player model contract uses:
+### The player's figure and gaits
 
-- `idle` for stationary remote actors
-- `walk` for actors whose authoritative snapshot position changed
-- `head` as the named node reserved for head/look overrides
-- a body-center-to-foot visual offset so the blocky model is grounded on the player collision body's bottom plane rather than floating at body-center height
+`players/human.glb` is one skin on the human rig (`tools/ui-assets/contracts/human_rig.json`). Its clips are separate
+files under `dream/animations/clips/human/`, and worn and held items are separate files under `dream/animations/equipment/`.
 
-For this first pass, replicated facing rotates the body/root model matrix. A head-node override seam is already present in `AnimatedModel.RenderPrepared(...)`, but because the protocol currently carries one look direction rather than separate body and head aim, the default head override remains identity to avoid double-rotating the head. Future aim/pitch replication can apply its local transform through that same node override map.
+The player walks at 0.64, runs at 1.72 and sprints at 4.0 world units a second (`PlayerSimulationTuning`). A gait clip
+carries its own speed, and the game plays it faster or slower to match the body.
+
+A player's position is the centre of the body, 0.5 above the feet. Facing turns the whole figure; the protocol carries
+one look direction, so the head has no aim of its own.
 
 ## Equipment Rendering Path
 
@@ -263,10 +265,10 @@ The last six are **profiled shells**: the same construction as `Plate` but with 
 When it is on, the block adds:
 
 - **surface grain**: three octaves of value noise on the world position at about 4, 11 and 26 cycles per metre, chosen against the *pixel* rate rather than the metre (one pixel spans about 0.02 m on a worn piece at the shipped zoom, so a finer octave averages to flat grey). It only ever takes light away, never adds it, so it cannot lift a piece past the albedo ceiling;
-- **specular**: a normalised Blinn-Phong lobe, (shininess + 8) / (8 pi), against the sun (multiplied by `dreamSunVisibility`, so armour does not glint in shadow), the moon, and every point light (`dreamPointSpecular` in `pointLights.glsl`, multiplied by `dreamFireVisibility` exactly as the diffuse loop is). The normalisation is what makes the material table mean anything: without it a rough material resolves to a shininess near 2 and gets a lobe nearly as wide as the diffuse term at full amplitude, which washes the whole figure to cream;
+- **specular**: a normalised Blinn-Phong lobe, (shininess + 8) / (8 pi), against the sun, the moon and every point light. The one shadow map belongs to the stronger of sun and moon, so at night the moon casts shadows, and `dreamSunVisibility` takes the highlight of that light away in shadow. Point lights use `dreamPointSpecular` in `pointLights.glsl`, multiplied by `dreamFireVisibility` exactly as the diffuse loop is. The normalisation is what makes the material table mean anything: without it a rough material resolves to a shininess near 2 and gets a lobe nearly as wide as the diffuse term at full amplitude, which washes the whole figure to cream;
 - **a fresnel edge sheen**, weighted toward metal, which is what separates a helm's rim from the head behind it at 28 pixels.
 
-The strength of each lives in one named constant at the top of the file (`EquipSpecularStrength`, `EquipFresnelStrength`). A specular highlight is allowed to reach white — a highlight is supposed to be the brightest thing in frame — and this is the one deliberate exception to the no-clipping rule; the albedo bound itself is unchanged and still gated.
+The highlight's strength is `EquipSpecularStrength` in `enemyFragment.glsl`; the rim is set by `EquipRimBase` and `EquipRimMetal` in `surface.glsl`. A specular highlight is allowed to reach white — a highlight is supposed to be the brightest thing in frame — and this is the one deliberate exception to the no-clipping rule; the albedo bound itself is unchanged and still gated.
 
 `EquipmentSurface.For(material)` is the per-material table of `Metallic`, `Roughness`, `Grain` and `AccentMix`, uploaded as `uEquipSurface` whenever the material or the item changes during a pass.
 
@@ -288,10 +290,31 @@ A worn piece must sit on the baked body, and each section comment in `ArmourMesh
 
 ### Adding an item
 
-1. Add the item to `dream/config/content/items.json` with a `visualId` carrying its slot's prefix (`held.` for the hands, `worn.<slot>.` for the rest). `PlayerEquipmentVisuals` drops anything else on the wire.
-2. Add the model to `WeaponMeshCatalog` (`Hand` or `Shield`) or `ArmourMeshCatalog` (`Add`, with its `ArmourMount`), as up to 14 parts. Give every structural part a shape: a haft is a `Shaft`, a blade a `Blade`, a helm skull a `Dome`, a pauldron or cuirass a `Plate`, a cloak a `Panel`. `Box` is not used anywhere any more and the catalog tests enforce that.
-3. Watch the values, not just the shapes. The world pass has no tonemap and the gain reaches about 2.2 beside a brazier, so an albedo channel over roughly 0.42 clips to a flat patch. The direction is dark with bright accents: `DarkIron` is the structural material, `Steel` is an edge, a rim or a bevel, and `Bone` is an ornament. The camera is pitched 50 degrees down, so an up-facing surface takes the sky ambient before any light reaches it and is the brightest thing on the figure — keep the light materials off large up-facing domes, rings and plate tops.
-4. Add it to `EquipmentTintCatalog`'s tier table (below), run the catalog tests and `python tools/ui-assets/tests/check_char.py`, then look at it in the engine with `skills/capturing-dream-screenshots` and `DREAM_LOOPBACK_REMOTE_PLAYERS=1`, which cycles the whole catalog through the gallery figures every three seconds.
+1. Add the item to `dream/config/content/items.json` with a `visualId` that begins with its slot's prefix (`held.`, or
+   `worn.<slot>.`). `PlayerEquipmentVisuals` drops anything else.
+2. Copy a module in `tools/ui-assets/equipment/` and name it after the visual id.
+3. `python tools/ui-assets/build_all.py --only "<visual id>"` writes model, drop and manifest. No C# changes.
+4. Run `tools/dev/pygates.ps1 -Group art`, look at `python tools/ui-assets/pictures item <visual id>`, then at a capture
+   with `wear:<visual id>`.
+
+### Adding a set
+
+Put the shapes its pieces share into a helper `_<set>.py` in `tools/ui-assets/equipment/` and give each piece the same
+`set`. Look at `python tools/ui-assets/pictures set <set>`, then at a capture with `wear:set.<set>`.
+
+### Adding a clip
+
+Add a module to `tools/ui-assets/clips/human/` with its contacts, and its speed or strike moment. Build it with
+`--only`, look at `python tools/ui-assets/pictures strip clip <clip>` and `strip transition <from> <to>`, and name it in
+`dream/animations/actions.json` if an action is to use it.
+
+The full recipes are in `skills/generating-dream-assets/references/asset-families.md`.
+
+### Part models, until every item has its own
+
+1. Add the model to `WeaponMeshCatalog` (`Hand` or `Shield`) or `ArmourMeshCatalog` (`Add`, with its `ArmourMount`), as up to 14 parts. Give every structural part a shape: a haft is a `Shaft`, a blade a `Blade`, a helm skull a `Dome`, a pauldron or cuirass a `Plate`, a cloak a `Panel`. `Box` is not used anywhere any more and the catalog tests enforce that.
+2. Watch the values, not just the shapes. The gain reaches about 2.2 beside a brazier and the world pass rolls off only above 0.80 (see Scene Post Pass), so an albedo channel over roughly 0.42 loses its detail. The direction is dark with bright accents: `DarkIron` is the structural material, `Steel` is an edge, a rim or a bevel, and `Bone` is an ornament. The camera is pitched 50 degrees down, so an up-facing surface takes the sky ambient before any light reaches it and is the brightest thing on the figure — keep the light materials off large up-facing domes, rings and plate tops.
+3. Add it to `EquipmentTintCatalog`'s tier table (below), run the catalog tests and `python tools/ui-assets/tests/check_char.py`, then look at it in the engine with `skills/capturing-dream-screenshots` and `DREAM_LOOPBACK_REMOTE_PLAYERS=1`, which cycles the whole catalog through the gallery figures every three seconds.
 
 ### Tinting an item
 
@@ -331,7 +354,7 @@ Every ground item draws as a generated category model on a flat rarity ring, ins
 
 The local client can now switch between first-person and third-person presentation through `GameSettings.CameraViewMode`. The settings menu exposes a `Third Person View` checkbox, and gameplay input also supports `C` as a quick toggle.
 
-Third person is client presentation only. Movement, combat, collision, and replicated facing continue to use the same local player camera/facing state, while `ThirdPersonCameraRig` derives a follow camera behind and above the player for rendering. When third person is active, `LocalPlayerRenderer` draws the same Kenney blocky player model in world space and the first-person viewmodel pass is skipped. When first person is active, the original first-person viewmodel pass remains the visible local-player presentation.
+Third person is client presentation only. Movement, combat, collision, and replicated facing continue to use the same local player camera/facing state, while `ThirdPersonCameraRig` derives a follow camera behind and above the player for rendering. When third person is active, `LocalPlayerRenderer` draws the same player figure as for remote players in world space and the first-person viewmodel pass is skipped. When first person is active, the original first-person viewmodel pass remains the visible local-player presentation.
 
 ## First-Person Viewmodels
 
@@ -544,7 +567,7 @@ On the player side, the camera now follows a configurable eye-height offset inst
 
 When rendering, it:
 
-- Enables depth testing and back-face culling
+- Enables depth testing. The caller chooses face culling: terrain culls back faces, while players, enemies, villagers, props, drops, and worn and held items are drawn with culling off
 - Applies the caller-supplied model, view, and projection transforms
 - Iterates renderable descendants of the default scene rather than only top-level mesh nodes
 - Composes the instance model matrix with each glTF node world matrix through a dedicated helper so authored node-local scale/translation remains stable in world space
@@ -564,6 +587,8 @@ The first wolf enemy now uses explicit asset metadata through `WolfAssetDefiniti
 - `AnimalArmature|Walk`
 - `AnimalArmature|Attack`
 
+The clips of the new figure are one file each in `animations/clips/human/`; which clip an action uses stands in `animations/actions.json`.
+
 ## First-Pass Skinning Support
 
 The current milestone now supports the most important missing creature-asset behavior:
@@ -574,9 +599,8 @@ The current milestone now supports the most important missing creature-asset beh
 
 This support is intentionally bounded:
 
-- one logical skin per asset is supported cleanly today
-- it is sufficient for the current wolf asset
-- broader multi-skin or richer animation-system work can be layered later if future assets require it
+- one skin per asset
+- worn items are skinned too; they find their joints in the figure by name
 
 ## Texture Handling
 
@@ -600,7 +624,7 @@ The repository currently includes:
 - World and HUD shaders under `dream/shaders/`
 - Classic HUD atlases and their sprite JSON under `dream/ui/` (`window`, `hud`, `items`, `fx`)
 - An animated wolf asset under `dream/animations/enemies/wolf.glb`
-- A Kenney blocky player model under `dream/animations/players/`
+- The player figures under `dream/animations/players/`: `human.glb`, and `player-grim.glb` of the old figure
 - First-person hands and held-item blockout assets under `dream/animations/viewmodels/`
 - A curated source library under `dream/animations/library/` with:
   - Quaternius `animals` and `characters` source packs in `library/quaternius/`

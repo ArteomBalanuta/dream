@@ -231,6 +231,24 @@ The in-game HUD is the classic sprite HUD by default. The ImGui HUD is the autom
 - `chat:open|close` opens or closes the chat line (`ChatInput.Open` / `Cancel`) and writes `NN-chat-open.png` like `snap`, so the open chat panel can be judged: `play,dev:help,chat:open`. A `[dev]` reply with several lines is logged on one line, with ` | ` between them.
 - capture.ps1 exit code 3: an out.log line matches `^\[hud-capture\] dev .* -> (\[dev\] error:|no reply)` and `-AllowDevErrors` was not passed.
 
+#### Capture steps `wear:`, `act:` and `crowd:`
+
+They change only what this client draws: no inventory, stats or network traffic. None writes a PNG; `snap` does.
+
+- `wear:<entry>[+<entry>...]` shows gear on the local player; `wear:off` gives the own gear back. An entry is a visual id,
+  `set.<name>` (`leather`, `iron`, `plate`, `sorcerer`) or `off.<visual id>` for the off hand. Shields go there by
+  themselves. A single item replaces the set's piece of its slot, in any order. Two single items for one slot, or two
+  sets, are refused. Logs `[hud-capture] wear <key> light <kind>`.
+- `act:<action>[:<milliseconds>]` holds a moment of an action, 0 to 10000 ms after its start; `act:off` ends it. Actions:
+  `stand walk run sprint attack runattack`, or the key of any skill (`act:skill.bolt:200`). Without a time: stand 2000;
+  walk, run and sprint 1500; attack and runattack 250; a skill half of its timeline, or 200 if it has none. Needs
+  `DREAM_NEW_FIGURE=1`. Logs `[hud-capture] act <action> <milliseconds> ms`. The figure does not play the moment yet.
+- `crowd:<n>` (0 to 8) lets n geared players walk a circle of 3 m around the place where the local player stands, beside
+  the real players, NPCs and enemies; `crowd:0` ends it. It is for measuring the frame rate. Logs `[hud-capture] crowd <n>`.
+- A refused step changes nothing and logs `[hud-capture] <wear|act|crowd> failed: <reason>`. capture.ps1 then ends with exit
+  code 4, also with `-AllowDevErrors`; 1 and 3 come first. Example:
+  `play,keys:g:3,wear:set.plate+held.weapon.sword+held.shield.kite,act:walk:700,wait:5,snap`.
+
 #### Capture traps
 
 Every one of these presents as the *same* symptom - the run writes no PNG, hangs until the timeout, and its last stdout line is the harmless `[startup] GL debug output: high and medium severity`. Each has cost this project real time, so check them in this order before suspecting the script:
@@ -267,6 +285,7 @@ These are read by the desktop client (`RemoteClientOptions`, `PlayScene`) and by
 | `DREAM_CLIENT_NAME` | same | Player name for the prefill. Default `dream-client`. |
 | `DREAM_CLIENT_SESSION_ID` | same | Parsed, but `Game` forwards only host, port and name, so the desktop client still joins with a fresh `client-<guid>` (`ClientConnectionOptions`). |
 | `DREAM_LOOPBACK_REMOTE_PLAYERS` | `PlayScene.ResolveLoopbackRemotePlayersEnabled` | `1` or `true` feeds fake remote-player snapshots into the presenter for local render checks. |
+| `DREAM_ART_WORKERS` | `tools/ui-assets/build_all.py` and the older generators | Number of processes that build art; `--workers` wins. |
 | `DREAM_MODEL_DIAGNOSTICS` | `AnimatedModelData` | `1` prints glTF vertex, material and skinning diagnostics to the console while models load. |
 | `DREAM_DATA_DIR` | `DataPaths` (`dream/Assets/DataPaths.cs`) | Folder for the run's writable state: database, `desktop-client.txt`, default identity. See Run directories. |
 | `DREAM_ASSET_ROOT` | `AssetPaths.RuntimeRoot` | Folder the read-only assets load from instead of the exe folder (normally the source `dream` folder). See Run directories. |
