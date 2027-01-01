@@ -633,8 +633,13 @@ internal static class FootSolver
             float clear = MathF.Min(
                 MathF.Min(Clearance, .016f * own.Pace), Metre * MathF.Min(.9f * own.SettleAge, SetDown(toContact)));
 
-            // One that still travels is not there yet, however near the contact is: it does not skim the ground.
-            clear = MathF.Max(clear, MathF.Min(TravelClearance, .004f * own.Pace));
+            // One that still travels is not there yet, however near the contact is: it does not skim the ground. One that
+            // has arrived comes down with its clip.
+            if (own.SettleAge < own.Place.Seconds)
+            {
+                clear = MathF.Max(clear, MathF.Min(TravelClearance, .004f * own.Pace));
+            }
+
             own.Clearance = Math.Clamp(clear, own.Clearance - (ClearanceStep * seconds), own.Clearance + (ClearanceStep * seconds));
             ankle.Y += MathF.Max(0f, own.Clearance - leg.Lowest(ankle, turn, toe));
         }
@@ -822,11 +827,12 @@ internal static class FootSolver
             legs[foot] = AimLeg(state, in targets[foot], foot, seconds);
         }
 
-        // What neither leg can keep out of the ground, the hips do: they come down no faster than a knee bends.
+        // What neither leg can keep out of the ground, the hips do: they come down no faster than a knee bends. The dead
+        // fall as they fall.
         for (int pass = 0; pass < 2; pass++)
         {
             float sunk = MathF.Max(WriteLeg(state, in legs[0], 0), WriteLeg(state, in legs[1], 1));
-            if (state.Airborne || sunk < 1e-4f)
+            if (state.Airborne || state.Now.Move == BodyMove.Death || sunk < 1e-4f)
             {
                 break;
             }
