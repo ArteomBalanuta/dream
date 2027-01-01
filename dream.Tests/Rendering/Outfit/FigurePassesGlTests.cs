@@ -293,6 +293,10 @@ public sealed class FigurePassesGlTests
 
         public IActorMesh StandIn(EquipmentItem? item) => inner.StandIn(item);
 
+        public void PreloadStandIns(IEnumerable<EquipmentItem?> items) => inner.PreloadStandIns(items);
+
+        public int PendingStandIns => inner.PendingStandIns;
+
         public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette)
         {
             if (!silhouette)
