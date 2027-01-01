@@ -44,7 +44,15 @@
       "staff": "cast-mend-two-hand",
       "bow": "cast-mend-right"
     },
-    "skill.cleave": {"any": "cleave", "guard": true}
+    "skill.cleave": {"any": "cleave", "guard": true},
+    "skill.whirlwind": {"any": "cleave"},
+    "skill.leap-slam": {"any": "cleave"},
+    "skill.ground-slam": {"any": "cleave"},
+    "skill.dash-strike": {"any": "cleave"},
+    "skill.multishot": {"any": "cleave"},
+    "skill.falling-star": {"any": "cleave"},
+    "skill.frost-nova": {"any": "cleave"},
+    "skill.war-cry": {"any": "cleave"}
   },
   "items": {
     "held.weapon.dagger": "dagger",
