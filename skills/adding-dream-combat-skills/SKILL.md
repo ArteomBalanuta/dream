@@ -34,7 +34,8 @@ count and that test tells you to regenerate the GLB. Never retune one side by ha
    touches several places (see `docs/architecture.md`, Client session lifecycle).
 3. **Animation.** The clip of the new figure is a module in `tools/ui-assets/clips/human/` (see "Adding a clip" in
    `generating-dream-assets`), named for the skill under `skills` in `dream/animations/actions.json`. See it without
-   the game with `python tools/ui-assets/pictures strip clip <clip>`, and on the player with the capture step
+   the game with `python tools/ui-assets/pictures strip clip <clip>` (`pictures clip` while the tool answers that
+   `strip` is not there yet), and on the player with the capture step
    `act:<key>` (for example `act:skill.bolt:200`), which holds that moment once moments are played.
    `tools/ui-assets/gen_char_player.py` `clip_cleave`, which writes the `cleave` clip into
    `dream/animations/players/player-grim.glb`, serves the old figure until that is removed. `SkillSwingSerial` on `PlayerAnimationInputs` / `LocalPlayerFrameInputs` /

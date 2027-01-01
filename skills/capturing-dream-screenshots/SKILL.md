@@ -92,7 +92,8 @@ python tools/ui-assets/pictures item held.weapon.sword
 python tools/ui-assets/pictures clip forward-walk --phase 0.25
 ```
 
-`set`, `strip` and `compare` are in the same contract. Use a capture for what a picture cannot show: shadows,
+`set`, `strip` and `compare` are in the same contract; one the tool answers with "is not there yet" has not been
+built. Use a capture for what a picture cannot show: shadows,
 fog, bloom, the other lights, movement in the world and the frame rate.
 
 For the items that are still part models, `tools/ui-assets/tests/modelsheet.py` draws every model of both

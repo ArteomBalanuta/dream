@@ -308,7 +308,8 @@ Add a module to `tools/ui-assets/clips/human/` with its contacts, and its speed 
 `--only`, look at `python tools/ui-assets/pictures strip clip <clip>` and `strip transition <from> <to>`, and name it in
 `dream/animations/actions.json` if an action is to use it.
 
-The full recipes are in `skills/generating-dream-assets/references/asset-families.md`.
+If the picture tool answers that a command "is not there yet", use `pictures item` and `pictures clip`. The full recipes
+are in `skills/generating-dream-assets/references/asset-families.md`.
 
 ### Part models, until every item has its own
 
