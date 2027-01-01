@@ -115,6 +115,8 @@ public sealed class EnemyRenderer
                     ActorHighlight.EnemyTint(HighlightActorId, actorId, visual.TintOffset),
                     ActorHighlight.RimFor(HighlightActorId, actorId),
                     camera.Position);
+                // The enemy's own tint, never the hover's: the figure light must not jump under the cursor.
+                model.FigureTint = visual.TintOffset;
                 model.RenderPrepared(shader, instance, renderState.ModelMatrix);
                 model.EndRender();
                 _casters.Add(model, instance, renderState.ModelMatrix);
@@ -225,6 +227,7 @@ public sealed class EnemyRenderer
             model.BeginRender(shader, camera.GetViewMatrix(), _render.ProjectionMatrix, enableCulling: false);
             // A corpse is never rimmed, whatever id the hover holds.
             ApplyTint(model, shader, dying.Last.TintOffset, Vector4.Zero, camera.Position);
+            model.FigureTint = dying.Last.TintOffset;
             model.RenderPrepared(shader, dying.Instance, dying.Last.ModelMatrix);
             model.EndRender();
             _casters.Add(model, dying.Instance, dying.Last.ModelMatrix);
@@ -284,6 +287,11 @@ public sealed class EnemyRenderer
     // Back to zero in the base program, the model and the MASK variant. A no-op when nothing was tinted.
     private void ResetTint()
     {
+        if (_tintModel is not null)
+        {
+            _tintModel.FigureTint = Vector3.Zero;
+        }
+
         if (_tintShader is null || _tintModel is null || (_appliedTint.Equals(Vector3.Zero) && _appliedRim.Equals(Vector4.Zero) && !_maskTintDirty))
         {
             return;
