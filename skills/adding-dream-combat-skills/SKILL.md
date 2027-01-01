@@ -32,8 +32,12 @@ count and that test tells you to regenerate the GLB. Never retune one side by ha
    (one hit per target) and re-checks that the caster is still spawned, alive and in Combat mode. Swings are pooled:
    `MeleeSwingAllocationTests` requires zero steady-state allocations. No protocol change was needed (still v22); a protocol bump
    touches several places (see `docs/architecture.md`, Client session lifecycle).
-3. **Animation.** `tools/ui-assets/gen_char_player.py` `clip_cleave` writes the `cleave` clip into
-   `dream/animations/players/player-grim.glb`. `SkillSwingSerial` on `PlayerAnimationInputs` / `LocalPlayerFrameInputs` /
+3. **Animation.** The clip of the new figure is a module in `tools/ui-assets/clips/human/` (see "Adding a clip" in
+   `generating-dream-assets`), named for the skill under `skills` in `dream/animations/actions.json`. See it without
+   the game with `python tools/ui-assets/pictures strip clip <clip>`, and on the player with the capture step
+   `act:<key>` (for example `act:skill.bolt:200`), which holds that moment once moments are played.
+   `tools/ui-assets/gen_char_player.py` `clip_cleave`, which writes the `cleave` clip into
+   `dream/animations/players/player-grim.glb`, serves the old figure until that is removed. `SkillSwingSerial` on `PlayerAnimationInputs` / `LocalPlayerFrameInputs` /
    `RemotePlayerPresentationState` starts it: the local player's accepted `AbilityUsedResult`
    (`PlayScene.Replication.cs`) or a remote `CastEventDelta` (`ClientScenePresenter.cs`) bumps the serial.
    A cut must read as fast: short wind-up, a sweep over a few ticks, a long recovery.
