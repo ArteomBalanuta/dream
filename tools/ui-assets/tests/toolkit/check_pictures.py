@@ -2,6 +2,7 @@
 label and exit codes; and the functions of draw.py that other pictures and checks are built on.
 
 Everything is drawn from made-up files in a temporary folder that stands for dream/, with the body form as the body.
+The tables of the old look and the one old drop that is drawn are copies of the game's own.
 A neighbour that is missing (the pose functions of ClipPlayer, the functions of ActorLook, the stand-ins and old drops
 of the picture tool) is replaced by a small fake; where it exists, the real one is used.
 
@@ -50,6 +51,14 @@ ACTIONS = {"schema": "dream.actions/1", "kinds": {
     "bow": {"carry": "bow", "hold": "hold-bow", "holdFull": "hold-bow-one", "hand": "left", "swings": []},
     "shield": {"carry": "one-hand", "hold": "hold-shield", "swings": []},
     "light": {"carry": "one-hand", "hold": "hold-light", "holdHanging": "hold-lantern", "swings": []}}}
+
+# What the stand-ins and old drops read under dream/: the part models, their materials, tiers, sizes and sets, the
+# drop table with the content whose keys it uses, and the one old drop drawn here, the cuirass's.
+OLD_LOOK = ("Rendering/Actors/ArmourMeshCatalog.cs", "Rendering/Actors/WeaponMeshCatalog.cs",
+            "Rendering/Actors/EquipmentSurface.cs", "Rendering/Actors/EquipmentTintCatalog.cs",
+            "Rendering/Actors/HeldItemScale.cs", "Rendering/Actors/WornArmourRenderer.cs",
+            "Rendering/Equipment/PartEquipment.cs", "Rendering/Drops/GroundDropCatalog.cs",
+            "config/content/items.json", "animations/drops/chest.glb")
 
 # The command under test, run the way its own __main__ runs it, after the fakes are in place. The workers of a pool
 # import this file again, so they get the same fakes.
@@ -378,6 +387,9 @@ def make_game(folder: Path) -> None:
     shipped = TOOLS.parents[1] / "dream/animations/actions.json"
     actions = shipped.read_bytes() if shipped.is_file() else json.dumps(ACTIONS).encode("utf-8")
     (game / "animations/actions.json").write_bytes(actions)
+    for path in OLD_LOOK:
+        (game / path).parent.mkdir(parents=True, exist_ok=True)
+        (game / path).write_bytes((TOOLS.parents[1] / "dream" / path).read_bytes())
     items = {
         SWORD: (item_glb(rig, SWORD, (-.03, 0, -.03), (.03, 1.0, .03), STEEL, trim=255),
                 manifest(SWORD, "MainHand", tier="Uncommon", grip="Hand", kind="one-hand-blade")),
@@ -769,8 +781,9 @@ def sets_and_their_pieces(tmp: Path) -> None:
         return picture, figure_pixels(folder, picture), listed
 
     def slots_in_order(named: list) -> bool:
-        order = ["head", "body", "hands", "legs", "feet"]
-        at = [order.index(name.split(".")[1]) for name in named if name.split(".")[1] in order]
+        contract = kit.contract("item_manifest")
+        order = contract["fields"]["slot"]["values"]
+        at = [order.index(contract["slotOfPrefix"][name.rsplit(".", 1)[0]]) for name in named]
         return at == sorted(at)
 
     picture, whole, listed = shot("s0")
