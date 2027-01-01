@@ -22,6 +22,23 @@ internal static class NoonScene
     public static readonly GeometryMaterialId[] Grounds =
         [GeometryMaterialId.Grass, GeometryMaterialId.Dirt, GeometryMaterialId.Sand, GeometryMaterialId.Stone];
 
+    // The shipped sets of armour (dream/config/content/items.json), each with every piece it has.
+    public static readonly (string Set, PlayerEquipmentVisuals Worn)[] Armour =
+    [
+        ("leather", new PlayerEquipmentVisuals(
+            Head: "worn.head.leather-cap", Body: "worn.body.leather-vest", Hands: "worn.hands.leather-gloves",
+            Legs: "worn.legs.leather-leggings", Feet: "worn.feet.leather-boots")),
+        ("iron", new PlayerEquipmentVisuals(
+            Head: "worn.head.iron-helm", Body: "worn.body.chain-hauberk", Hands: "worn.hands.iron-gauntlets",
+            Legs: "worn.legs.chain-chausses", Feet: "worn.feet.iron-boots")),
+        ("plate", new PlayerEquipmentVisuals(
+            Head: "worn.head.greathelm", Body: "worn.body.plate-cuirass", Hands: "worn.hands.plate-gauntlets",
+            Legs: "worn.legs.plate-greaves", Feet: "worn.feet.plate-sabatons")),
+        ("sorcerer", new PlayerEquipmentVisuals(
+            Head: "worn.head.sorcerer-crown", Body: "worn.body.sorcerer-regalia", Hands: "worn.hands.sorcerer-gauntlets",
+            Legs: "worn.legs.sorcerer-greaves", Feet: "worn.feet.sorcerer-sabatons")),
+    ];
+
     private static readonly Lazy<Data> Shared = new(Take);
 
     public static Data Get() => Shared.Value;
@@ -112,6 +129,7 @@ internal static class NoonScene
             data.Players.Add(new Seen("player", ground,
                 Around(stage, picture, feet + new Vector3(0f, 0.65f, 0f), 0.1f),
                 Beside(stage, picture, map, ground, feet)));
+            Dressed(stage, data, map, ground, feet);
 
             foreach (EnemyTemplate enemy in ContentCatalog.Shipped.Enemies)
             {
@@ -141,6 +159,35 @@ internal static class NoonScene
                 stage.Step(75);
             }
         }
+    }
+
+    // The same player in each set of armour, still holding what it held, so the torch stays lit. Each reading is the
+    // mean of eight pictures three frames apart: the flicker moves a single one by up to .06. The stage steps by a
+    // fixed frame time, so two runs take the same frames.
+    private static void Dressed(Stage stage, Data data, Map map, GeometryMaterialId ground, Vector3 feet)
+    {
+        const int Pictures = 8;
+        PlayerEquipmentVisuals held = stage.Late.Get<PlayerEquipmentVisuals>(stage.Scene, "_localEquipmentVisuals");
+        foreach ((string set, PlayerEquipmentVisuals worn) in Armour)
+        {
+            PlayerEquipmentVisuals dressed = worn with { MainHand = held.MainHand, OffHand = held.OffHand };
+            stage.Late.Set(stage.Scene, "_localEquipmentVisuals", dressed);
+            float body = 0f, beside = 0f;
+            for (int i = 0; i < Pictures; i++)
+            {
+                stage.Step(3);
+                Shot picture = stage.WorldPicture();
+                body += Around(stage, picture, feet + new Vector3(0f, 0.65f, 0f), 0.1f);
+                beside += Beside(stage, picture, map, ground, feet);
+            }
+
+            // An update from the server would undress the player unseen.
+            Assert.Equal(dressed, stage.Late.Get<PlayerEquipmentVisuals>(stage.Scene, "_localEquipmentVisuals"));
+            data.Players.Add(new Seen("player in " + set, ground, body / Pictures, beside / Pictures));
+        }
+
+        stage.Late.Set(stage.Scene, "_localEquipmentVisuals", held);
+        stage.Step(3);
     }
 
     private static void ClearEnemies(Stage stage)

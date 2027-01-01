@@ -11,7 +11,8 @@ namespace Dream.Rendering.Look;
 public static class FigureLight
 {
     // Noon brightness outside these two is told from every shipped ground without help.
-    public const float DarkerThanEveryGround = 0.178f;
+    // The lower one is .184 rounded down, so that 1.2 times it stays below the shipped grass (.22052).
+    public const float DarkerThanEveryGround = 0.1837f;
     public const float BrighterThanEveryGround = 0.38f;
 
     // The light falls mostly from above: a face that does not look up gets this share, and the share of the others

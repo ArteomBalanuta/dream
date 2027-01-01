@@ -97,18 +97,45 @@ public sealed class AnimatedModelFigureLightTests
     }
 
     [Fact]
-    public void TheDrawOfAnInstanceSetsTheLightByTheMeanPaintAndTheFiguresTint()
+    public void TheDrawOfAnInstanceSetsTheLightByThePaintItWasGivenElseTheMeanPaint()
     {
         string draw = Body(Model(), "public void RenderPrepared(\n        Shader shader,\n        AnimatedModelInstance instance,");
 
         Assert.Matches(
             @"if \(GetsFigureLight && !_depthOnly && _renderView != Matrix4\.Identity\)\s*\{\s*" +
-            @"_figureLight = FigureLight\.For\(_meanPaint \* Vector3\.ComponentMax\(Vector3\.One \+ FigureTint, Vector3\.Zero\)\);\s*" +
+            @"_figureLight = FigureLight\.For\(\(FigurePaint \?\? _meanPaint\) \* Vector3\.ComponentMax\(Vector3\.One \+ FigureTint, Vector3\.Zero\)\);\s*" +
             @"shader\.SetVector3\(""uFigureLight"", _figureLight\);\s*\}",
             draw);
         Assert.True(
             draw.IndexOf(Write, StringComparison.Ordinal) < draw.IndexOf("RenderPose(", StringComparison.Ordinal),
             "the light is set after the draw");
+    }
+
+    // All players share one uploaded model, so each renderer sets the paint anew for every player it draws.
+    [Fact]
+    public void BothPlayerRenderersSetTheDressedPaintBeforeTheFirstDraw()
+    {
+        const string Set = "FigurePaint = ";
+        string sources = Path.Combine(RepoRoot(), "dream");
+        string[] setters =
+        [
+            .. Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories)
+                .SelectMany(file => Enumerable.Repeat(Path.GetFileName(file), Regex.Matches(File.ReadAllText(file), Set).Count))
+                .Order(StringComparer.Ordinal),
+        ];
+        Assert.Equal(["LocalPlayerRenderer.cs", "RemotePlayerRenderer.cs"], setters);
+
+        string local = Read("dream", "Rendering", "Actors", "LocalPlayerRenderer.cs");
+        Assert.True(
+            local.IndexOf(Set, StringComparison.Ordinal) < local.IndexOf("if (silhouette)", StringComparison.Ordinal),
+            "the local player's paint is set after the silhouette is drawn");
+
+        string remote = Read("dream", "Rendering", "Actors", "RemotePlayerRenderer.cs");
+        int set = remote.IndexOf(Set, StringComparison.Ordinal);
+        Assert.InRange(
+            set,
+            remote.IndexOf("remotePlayer.Equipment;", StringComparison.Ordinal),
+            remote.IndexOf("model.BeginRender(", StringComparison.Ordinal));
     }
 
     [Fact]

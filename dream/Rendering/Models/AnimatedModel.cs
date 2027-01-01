@@ -79,6 +79,13 @@ public class AnimatedModel : IDisposable
     // Zero when nobody sets it.
     public Vector3 FigureTint { get; set; }
 
+    // The mean paint of the surface, for who works out what a dressed figure shows of it.
+    public Vector3 MeanSurfacePaint => _meanPaint;
+
+    // The paint the light of the instances drawn next is chosen by; null is the mean paint of the surface. The player
+    // renderers set it for each player, as all players share one model.
+    public Vector3? FigurePaint { get; set; }
+
     // Off for models whose draws get no light by day: NpcModelRenderer turns it off for the villagers, whose pale
     // paint it would burn out.
     public bool GetsFigureLight { get; set; } = true;
@@ -488,7 +495,7 @@ public class AnimatedModel : IDisposable
         // means nothing, so they get no light.
         if (GetsFigureLight && !_depthOnly && _renderView != Matrix4.Identity)
         {
-            _figureLight = FigureLight.For(_meanPaint * Vector3.ComponentMax(Vector3.One + FigureTint, Vector3.Zero));
+            _figureLight = FigureLight.For((FigurePaint ?? _meanPaint) * Vector3.ComponentMax(Vector3.One + FigureTint, Vector3.Zero));
             shader.SetVector3("uFigureLight", _figureLight);
         }
 

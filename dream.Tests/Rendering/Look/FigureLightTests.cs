@@ -17,13 +17,9 @@ namespace Dream.Tests.Rendering.Look;
 // the sky with the share of the figure light set to 1, as the acceptance tests of R015 and R016 work it out.
 public sealed class FigureLightTests
 {
-    // Share of a figure's own pixels brighter than .80 at noon, in percent, without the light and with it. Measured in
-    // the picture of a real scene on open grass with the carried light off, so no test here asserts it.
-    //   player 0 and 1.0        wolf 0 and 0.5          dire wolf, prowler, howler 0 and 0
-    //   skeleton 6 and 18       warden 8 and 23         smith 14 and 21        vendor 3 and 31 to 32, by the pose
-    // Decided on 2027-01-01: the vendor's 31 and the wolf's .5 are accepted as the bounds. A fade of the light by the
-    // texel's own paint was tried at three settings, and none kept every pair of figure and ground at 1.21 or more
-    // with the vendor at 24 or less.
+    // Share of a figure's own pixels brighter than .80 at noon with the light, in percent, measured in the picture of a
+    // real scene on open grass (docs/ledger/work-log/2027-01-01-world-look-figures.md), so no test here asserts it:
+    // skeleton 24.5, player 1.3, wolf 1.1. Villagers get no light.
 
     private static readonly Vector3 TowardCamera = IsometricView.FocusToCamera.Normalized();
 
@@ -56,6 +52,36 @@ public sealed class FigureLightTests
             $"a figure at {FigureLight.DarkerThanEveryGround} is not told from the darkest ground {grounds.Min()}");
         Assert.True(FigureLight.BrighterThanEveryGround >= Contrast.Bar * grounds.Max(),
             $"a figure at {FigureLight.BrighterThanEveryGround} is not told from the brightest ground {grounds.Max()}");
+    }
+
+    // A paint this dark is already darker than every ground, so the light would only lift it into them.
+    [Fact]
+    public void AGreyJustDarkerThanEveryGroundGetsNothing()
+    {
+        int seen = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            Vector3 grey = new(i / 999f);
+            if (FigureLight.NoonBrightness(grey) is >= 0.178f and < 0.1837f)
+            {
+                seen++;
+                Assert.Equal(Vector3.Zero, FigureLight.For(grey));
+            }
+        }
+
+        Assert.True(seen > 0, "no grey has a brightness in the range");
+    }
+
+    [Fact]
+    public void NoShippedEnemyIsInTheRangeTheLowerBoundMovedOver()
+    {
+        foreach (EnemyTemplate enemy in ContentCatalog.Shipped.Enemies)
+        {
+            EnemyVisual visual = EnemyVisualCatalog.Resolve(enemy.VisualKey);
+            float brightness = FigureLight.NoonBrightness(Contrast.Paint(visual.ModelPath, visual.TintOffset));
+
+            Assert.False(brightness is >= 0.178f and < 0.1837f, $"{enemy.Key} at {brightness} lost its light");
+        }
     }
 
     [Theory]
