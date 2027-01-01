@@ -2,6 +2,7 @@ using Xunit;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Content;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 
 namespace Dream.Tests.Simulation.Combat;
 
@@ -47,6 +48,39 @@ public sealed class MeleeArcSwingContentTests
         Assert.All(arcs, arc => Assert.True(
             arc.CooldownTicks >= MeleeArcSwing.TotalTicks,
             $"{arc.Key} cools down in {arc.CooldownTicks} ticks, before its {MeleeArcSwing.TotalTicks}-tick swing ends"));
+    }
+
+    // The server times a swing from Cleave's marks; the constants stay for the client's readers.
+    [Fact]
+    public void The_Mirror_Equals_The_Marks_Of_Cleave()
+    {
+        Assert.True(ContentCatalog.Shipped.TryGetSkill("skill.cleave", out SkillDefinition? cleave));
+        Assert.Equal(8, cleave!.Timing.TickOf(SkillMarkKind.StrikeBegin));
+        Assert.Equal(14, cleave.Timing.TickOf(SkillMarkKind.StrikeEnd));
+        Assert.Equal(30, cleave.Timing.EndTick);
+
+        Assert.Equal(8, MeleeArcSwing.WindupTicks);
+        Assert.Equal(14 - 8, MeleeArcSwing.ActiveTicks);
+        Assert.Equal(30 - 14, MeleeArcSwing.RecoveryTicks);
+        Assert.Equal(30, MeleeArcSwing.TotalTicks);
+    }
+
+    [Fact]
+    public void No_Server_Code_Reads_The_Mirror()
+    {
+        DirectoryInfo? root = new(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "dream", "dream.csproj")))
+        {
+            root = root.Parent;
+        }
+
+        Assert.NotNull(root);
+        string[] sources = Directory.GetFiles(
+            Path.Combine(root!.FullName, "dream", "Simulation", "Runtime"), "*.cs", SearchOption.AllDirectories);
+        Assert.NotEmpty(sources);
+        Assert.Empty(sources
+            .Where(file => File.ReadAllText(file).Contains(nameof(MeleeArcSwing), StringComparison.Ordinal))
+            .Select(Path.GetFileName));
     }
 
     [Fact]

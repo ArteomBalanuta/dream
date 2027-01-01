@@ -1,6 +1,7 @@
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using OpenTK.Mathematics;
 
@@ -118,6 +119,12 @@ public sealed class ClientPredictionReconciler
     // sample is assumed to match the server's repeated command, as before W9 fix loop 2).
     private readonly record struct Sample(ulong Sequence, Vector3 Position, PlayerMoveIntent Move, bool HasMove)
     {
+        // The start command of the cast motion this tick belongs to or comes after, and whether the body was
+        // off its take-off place on its way.
+        public ulong? MotionStart { get; init; }
+
+        public bool InAir { get; init; }
+
         public Sample WithPosition(Vector3 position) => this with { Position = position };
     }
 
@@ -134,6 +141,7 @@ public sealed class ClientPredictionReconciler
     // command; comparing it with the acknowledged prediction pulled the player along with every
     // starved snapshot, and the next real ack then counted the same ticks again.
     private ulong? _lastComparedSequence;
+    private ISkillMotion? _motion;
 
     public ClientPredictionReconciler(
         float deadbandDistance = DefaultDeadbandDistance,
@@ -169,11 +177,96 @@ public sealed class ClientPredictionReconciler
         Record(new Sample(commandSequence, simulatedPosition, move, HasMove: true));
     }
 
+    // The motion of the own body, which each sample from here on is marked with.
+    public void ObserveSkillMotion(ISkillMotion motion)
+    {
+        _motion = motion;
+    }
+
+    // Takes back the motion of a cast the server never started: it saw somebody who stood where the take-off was,
+    // since the held commands were idle. Samples in the air get that place, later ones move along with the last
+    // of them. Below the snap distance the way back is blended in, from there on the player is snapped.
+    public ClientReconciliationResult TakeBackMotion(ulong startSequence)
+    {
+        int takeOff = -1;
+        int lastInAir = -1;
+        for (int index = 0; index < _history.Count; index++)
+        {
+            Sample sample = _history[index];
+            if (sample.MotionStart != startSequence)
+            {
+                continue;
+            }
+
+            if (sample.InAir)
+            {
+                lastInAir = index;
+            }
+            else if (lastInAir < 0)
+            {
+                takeOff = index;
+            }
+        }
+
+        if (takeOff < 0 || lastInAir < 0)
+        {
+            return new ClientReconciliationResult(ClientReconciliationKind.None, Vector3.Zero, Vector3.Zero);
+        }
+
+        Vector3 place = _history[takeOff].Position;
+        Vector3 newestBefore = _history[^1].Position;
+        Vector3 difference = place - _history[lastInAir].Position;
+        for (int index = takeOff + 1; index < _history.Count; index++)
+        {
+            _history[index] = _history[index].WithPosition(
+                index <= lastInAir ? place : _history[index].Position + difference);
+        }
+
+        Vector3 newest = _history[^1].Position;
+        Vector3 error = newest - newestBefore;
+        if (error.Length >= _snapDistance)
+        {
+            _pendingOffset = Vector3.Zero;
+            _smoothingRemainingSeconds = 0f;
+            return new ClientReconciliationResult(ClientReconciliationKind.Snap, error, newest);
+        }
+
+        _pendingOffset += error;
+        _smoothingRemainingSeconds = _smoothingSeconds;
+        return new ClientReconciliationResult(ClientReconciliationKind.Smooth, error, newest);
+    }
+
+    private Sample Mark(Sample sample)
+    {
+        if (_motion == null)
+        {
+            return sample;
+        }
+
+        SkillMotionState state = _motion.State;
+        if (state.Step < 0 || sample.Sequence < state.StartSequence)
+        {
+            return sample;
+        }
+
+        // A motion counts one step per command while it lasts, so a step that fell behind means it has ended.
+        ulong age = sample.Sequence - state.StartSequence;
+        bool travels = state.Spec.Kind is SkillMotionKind.Leap or SkillMotionKind.Dash;
+        return sample with
+        {
+            MotionStart = state.StartSequence,
+            InAir = travels
+                && age == (ulong)state.Step
+                && state.Step > state.Spec.MoveStartTick
+                && state.Step <= state.Spec.MoveEndTick
+        };
+    }
+
     private void Record(Sample sample)
     {
         // Record where the player will be once pending smoothing is applied, so samples taken
         // mid-blend compare against the corrected path.
-        sample = sample.WithPosition(sample.Position + _pendingOffset);
+        sample = Mark(sample.WithPosition(sample.Position + _pendingOffset));
         ulong commandSequence = sample.Sequence;
         if (_history.Count > 0 && _history[^1].Sequence == commandSequence)
         {

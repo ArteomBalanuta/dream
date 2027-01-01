@@ -86,14 +86,40 @@ public sealed partial class WorldSessionRuntime
         _orderedQueuedActions.Sort(CompareQueuedActions);
 
         // The results go back to the caller and on to the clients, so they get a fresh array.
-        AuthoritativeActionResult[] results = new AuthoritativeActionResult[_orderedQueuedActions.Count];
-        for (int i = 0; i < results.Length; i++)
+        int answered = 0;
+        foreach ((QueuedPlayerAction action, _) in _orderedQueuedActions)
         {
-            results[i] = ProcessAuthoritativeAction(_orderedQueuedActions[i].Action.Message);
+            answered += _castRequests.WasTaken(action.Message) ? 0 : 1;
+        }
+
+        AuthoritativeActionResult[] results = new AuthoritativeActionResult[answered];
+        int next = 0;
+        foreach ((QueuedPlayerAction action, _) in _orderedQueuedActions)
+        {
+            if (_castRequests.WasTaken(action.Message))
+            {
+                AcceptTakenCastRequest(action.Message);
+            }
+            else
+            {
+                results[next++] = ProcessAuthoritativeAction(action.Message);
+            }
         }
 
         _orderedQueuedActions.Clear();
         return results;
+    }
+
+    // A taken cast request has its answer from the cast step. Here, in its turn among the actions, only its
+    // number is accepted, so that an earlier action of the same tick was not made stale by it. A use that has
+    // overtaken the number meanwhile leaves nothing to accept.
+    private void AcceptTakenCastRequest(PlayerActionMessage message)
+    {
+        _sessions.TryAcceptAction(message.SessionId, message.ActionSequence, out _);
+        if (_sessions.TryGet(message.SessionId, out ConnectedPlayer? player) && player != null)
+        {
+            ReleaseSpawnProtectionHold(player);
+        }
     }
 
     public WorldSessionUpdateResult AdvanceAuthoritativeTick(

@@ -152,6 +152,9 @@ public sealed class NpcModelRenderer
                 visual.IdleClip,
                 deltaTime);
 
+            // No light of their own by day: pale paint turns flat white under it, and villagers stand out without it.
+            model.GetsFigureLight = false;
+
             Vector3 tint = ActorHighlight.NpcTint(HighlightActorId, npc.ActorId);
             Vector4 rim = ActorHighlight.RimFor(HighlightActorId, npc.ActorId);
             bool lifted = !tint.Equals(Vector3.Zero);

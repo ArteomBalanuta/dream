@@ -1,4 +1,5 @@
 using Dream.Rendering.Core;
+using Dream.Rendering.Look;
 using Dream.Simulation.World;
 using Dream.Utilities;
 
@@ -74,9 +75,39 @@ public class AnimatedModel : IDisposable
     // default) is no sway; GroundScatterRenderer sets it per asset and zeroes it after.
     public Vector2 Wind { get; set; }
 
+    // The figure's own tint, added to 1 and multiplied into its mean paint for the light it gets by day.
+    // Zero when nobody sets it.
+    public Vector3 FigureTint { get; set; }
+
+    // The mean paint of the surface, for who works out what a dressed figure shows of it.
+    public Vector3 MeanSurfacePaint => _meanPaint;
+
+    // The paint the light of the instances drawn next is chosen by; null is the mean paint of the surface. The player
+    // renderers set it for each player, as all players share one model.
+    public Vector3? FigurePaint { get; set; }
+
+    // Off for models whose draws get no light by day: NpcModelRenderer turns it off for the villagers, whose pale
+    // paint it would burn out.
+    public bool GetsFigureLight { get; set; } = true;
+
+    // The mean paint of the surface, for the figure light; zero for a model without clips, which is no figure.
+    private readonly Vector3 _meanPaint;
+    // The light (uFigureLight) of the instance drawn last since BeginRender, carried to a MASK program on a switch.
+    private Vector3 _figureLight;
+
     // The view and projection of the current BeginRender, for a switch to an alpha-mask program.
     private Matrix4 _renderView = Matrix4.Identity;
     private Matrix4 _renderProjection = Matrix4.Identity;
+
+    // The surface map of a marked actor asset (enemyFragment.glsl uSurfaceMap), on a unit of its own below the
+    // shadow maps. Render pins the sampler to it for the program's life.
+    public const string SurfaceMapUniform = "uSurfaceMap";
+    public const int SurfaceMapTextureUnit = 4;
+
+    // True when a material has a surface map; only then is the eye of the render worked out.
+    private bool _hasSurfaceMaps;
+    private Vector3 _renderEye;
+
     // True between a depthOnly BeginRender and its EndRender (see BeginRender).
     private bool _depthOnly;
     // The rest pose, drawn when no instance is given; never animated.
@@ -108,6 +139,10 @@ public class AnimatedModel : IDisposable
         {
             UploadMaterials(data);
             UploadMeshes(data);
+            if (data.Skeleton.Clips.Count > 0)
+            {
+                _meanPaint = MeanPaint(data);
+            }
         }
         catch
         {
@@ -119,6 +154,69 @@ public class AnimatedModel : IDisposable
     }
 
     public string SourcePath { get; }
+
+    // The paint of the whole surface in the rest pose, each triangle by its area in the model's space: the colour
+    // factor times four samples of the base colour texture. Needs no graphics context.
+    internal static Vector3 MeanPaint(AnimatedModelData data)
+    {
+        Vector3 sum = Vector3.Zero;
+        float total = 0f;
+        for (int nodeIndex = 0; nodeIndex < data.Pose.RenderableNodeCount; nodeIndex++)
+        {
+            Node node = data.Pose.GetRenderableNode(nodeIndex);
+            Matrix4 world = data.Pose.GetRenderableNodeWorldMatrix(nodeIndex).ToOpenTK();
+            IReadOnlyList<AnimatedModelPrimitiveData> primitives = data.MeshPrimitives[node.Mesh.LogicalIndex];
+            for (int p = 0; p < primitives.Count; p++)
+            {
+                AnimatedModelPrimitiveData primitive = primitives[p];
+                // A primitive without a material is drawn white (DefaultMaterial).
+                AnimatedModelMaterialData? material =
+                    primitive.MaterialIndex >= 0 ? data.Materials[primitive.MaterialIndex] : null;
+                foreach ((int a, int b, int c) in node.Mesh.Primitives[p].GetTriangleIndices())
+                {
+                    AnimatedModelData.Vertex va = primitive.Vertices[a];
+                    AnimatedModelData.Vertex vb = primitive.Vertices[b];
+                    AnimatedModelData.Vertex vc = primitive.Vertices[c];
+                    Vector3 corner = Vector3.TransformPosition(va.Position, world);
+                    float area = Vector3.Cross(
+                        Vector3.TransformPosition(vb.Position, world) - corner,
+                        Vector3.TransformPosition(vc.Position, world) - corner).Length * 0.5f;
+
+                    Vector3 colour = Vector3.Zero;
+                    foreach ((float u, float v) in PaintSamples)
+                    {
+                        Vector2 uv = va.TexCoord0 + ((vb.TexCoord0 - va.TexCoord0) * u) + ((vc.TexCoord0 - va.TexCoord0) * v);
+                        colour += Texel(material?.BaseColorTexture, uv);
+                    }
+
+                    Vector3 factor = material?.BaseColorFactor.Xyz ?? Vector3.One;
+                    sum += colour * factor * (area / PaintSamples.Length);
+                    total += area;
+                }
+            }
+        }
+
+        return total > 0f ? sum / total : Vector3.Zero;
+    }
+
+    // Where a triangle's paint is sampled, as weights of its second and third corner.
+    private static readonly (float U, float V)[] PaintSamples =
+        [(1f / 3f, 1f / 3f), (0.6f, 0.2f), (0.2f, 0.6f), (0.2f, 0.2f)];
+
+    // The texel the shader reads at these coordinates, wrapped; white without a texture. Both the decoded texture
+    // and the vertex coordinates have V flipped, so they go together as they are.
+    private static Vector3 Texel(DecodedTexture? texture, Vector2 uv)
+    {
+        if (texture == null)
+        {
+            return Vector3.One;
+        }
+
+        int x = Math.Clamp((int)((uv.X - MathF.Floor(uv.X)) * texture.Width), 0, texture.Width - 1);
+        int y = Math.Clamp((int)((uv.Y - MathF.Floor(uv.Y)) * texture.Height), 0, texture.Height - 1);
+        int offset = ((y * texture.Width) + x) * 4;
+        return new Vector3(texture.Rgba[offset], texture.Rgba[offset + 1], texture.Rgba[offset + 2]) / 255f;
+    }
 
     // Shared by every instance of this model; read-only.
     public AnimatedModelSkeleton Skeleton => _skeleton;
@@ -168,8 +266,10 @@ public class AnimatedModel : IDisposable
                 EmissiveFactor = source.EmissiveFactor,
                 EmissiveUvScroll = source.EmissiveUvScroll,
                 BaseColorTexture = UploadTexture(source.BaseColorTexture),
-                EmissiveTexture = UploadTexture(source.EmissiveTexture)
+                EmissiveTexture = UploadTexture(source.EmissiveTexture),
+                SurfaceTexture = UploadTexture(source.SurfaceTexture)
             };
+            _hasSurfaceMaps |= materialData.SurfaceTexture != -1;
 
             // Set texture presence flags
             materialData.HasBaseColorTexture = materialData.BaseColorTexture != -1;
@@ -370,9 +470,17 @@ public class AnimatedModel : IDisposable
         shader.SetMatrix4("projection", projection);
         shader.SetBool("useSkinning", false);
         shader.SetBool("useInstancing", false);
+        // No light until an instance is drawn. EndRender leaves it, for the items held and worn by that figure.
+        _figureLight = Vector3.Zero;
+        shader.SetVector3("uFigureLight", _figureLight);
         // Kept for a switch to the program's alpha-mask variant in the middle of this render.
         _renderView = view;
         _renderProjection = projection;
+        if (_hasSurfaceMaps)
+        {
+            // The marked asset's light needs the eye, which no one else writes for these draws.
+            _renderEye = Matrix4.Invert(view).ExtractTranslation();
+        }
     }
 
     // Draws the rest pose.
@@ -398,6 +506,14 @@ public class AnimatedModel : IDisposable
         if (!ReferenceEquals(instance.Skeleton, _skeleton))
         {
             throw new ArgumentException($"The instance belongs to another model than '{SourcePath}'.", nameof(instance));
+        }
+
+        // The identity view is that of the hands in first person: their normals are in eye space, where "above"
+        // means nothing, so they get no light.
+        if (GetsFigureLight && !_depthOnly && _renderView != Matrix4.Identity)
+        {
+            _figureLight = FigureLight.For((FigurePaint ?? _meanPaint) * Vector3.ComponentMax(Vector3.One + FigureTint, Vector3.Zero));
+            shader.SetVector3("uFigureLight", _figureLight);
         }
 
         RenderPose(shader, instance.Pose, instance.JointMatrixStorage, modelMatrix, nodeOverrides);
@@ -624,7 +740,12 @@ public class AnimatedModel : IDisposable
         program.SetEquipmentSurface(Vector4.Zero);
         program.SetEquipmentEye(Vector3.Zero);
         program.SetEquipmentDetail(Vector4.Zero);
+        // Off until a primitive's material turns it on (SetMaterialProperties).
+        program.SetVector4("uActorMaterial", Vector4.Zero);
+        program.SetVector3("uItemTintPrimary", Vector3.Zero);
+        program.SetVector3("uItemTintAccent", Vector3.Zero);
         program.SetVector2("uWind", Wind);
+        program.SetVector3("uFigureLight", _figureLight);
         if (!instanced)
         {
             program.SetModelMatrix(modelMatrix);
@@ -733,6 +854,20 @@ public class AnimatedModel : IDisposable
         // Bind textures
         SetTexture(shader, "material.baseColorTexture", 0, material.BaseColorTexture);
         SetTexture(shader, "material.emissiveTexture", 3, material.EmissiveTexture);
+
+        // A marked actor asset is shaded by its surface map and keeps its own colours; every other material
+        // writes zeros, so the branch of the program stays off.
+        bool marked = material.SurfaceTexture != -1;
+        Vector3 tint = marked ? Vector3.One : Vector3.Zero;
+        shader.SetVector4("uActorMaterial", marked ? new Vector4(1f, 0f, 0f, 0f) : Vector4.Zero);
+        shader.SetVector3("uItemTintPrimary", tint);
+        shader.SetVector3("uItemTintAccent", tint);
+        if (marked)
+        {
+            shader.SetEquipmentEye(_renderEye);
+        }
+
+        SetTexture(shader, "uSurfaceMap", SurfaceMapTextureUnit, material.SurfaceTexture);
     }
 
 
@@ -825,6 +960,7 @@ public class AnimatedModel : IDisposable
         public AlphaMode AlphaMode;
         public int BaseColorTexture = -1;
         public int EmissiveTexture = -1;
+        public int SurfaceTexture = -1;
 
         // Add texture presence flags
         public bool HasBaseColorTexture;

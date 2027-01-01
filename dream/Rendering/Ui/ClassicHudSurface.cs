@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Dream.Rendering.Hud;
+using Dream.Rendering.SkillUi;
 using Dream.Simulation.Combat;
 using Dream.Rendering.Ui.Panels;
 using Dream.Simulation.Inventory;
@@ -208,7 +209,7 @@ public sealed class ClassicHudSurface : IHudActions, IDisposable
         _quickbarCycle = -1;
         _builder ??= new HudViewBuilder(sprites, _view);
         _builder.Refresh(WithAttackReach(WithMana(frame.Status, frame.Quickbar), frame.Inventory), frame.Inventory);
-        if (_builder.InventoryChanged)
+        if (_builder.InventoryChanged && !SkillsWindow.Owns(Input.ActiveDragPayload))
         {
             // The snapshot changed under a drag: the dragged slot may be a different item now.
             Input.CancelDrag();

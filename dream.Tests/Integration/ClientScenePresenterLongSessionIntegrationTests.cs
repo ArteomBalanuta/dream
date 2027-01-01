@@ -72,7 +72,8 @@ public class ClientScenePresenterLongSessionIntegrationTests
                         Airborne = false,
                         HorizontalSpeed = 0f,
                         DeathAgeSeconds = float.PositiveInfinity,
-                        TravelDirection = default
+                        TravelDirection = default,
+                        DrawnMotion = default
                     }).ToArray());
                 // The reused list is refilled, never appended to.
                 Assert.Same(states, presenter.BuildRemotePlayerStates(renderTick));

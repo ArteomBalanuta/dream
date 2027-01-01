@@ -79,6 +79,15 @@ public sealed class ConnectedPlayer
 
     internal int LastSentMaxMana = -1;
 
+    // War Cry: this session deals StrengthenPercent more damage in the ticks [StrengthenStartTick,
+    // StrengthenEndTick); all 0 without one. On the session, not the combatant, because the primary seat's
+    // combatant is used again by the next player.
+    internal ulong StrengthenStartTick { get; set; }
+
+    internal ulong StrengthenEndTick { get; set; }
+
+    internal int StrengthenPercent { get; set; }
+
     // The registry this player is registered in (null once it forgets the player); told when the
     // spawn state changes so it can keep its active and departed sets (PlayerSessionRegistry).
     internal PlayerSessionRegistry? Registry { get; set; }

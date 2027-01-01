@@ -1,6 +1,8 @@
 using Dream.Application;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Equipment;
 using Dream.Rendering.Hud;
+using Dream.Rendering.Outfit;
 using Dream.Rendering.ViewModels;
 using Dream.Rendering.World;
 using OpenTK.Graphics.OpenGL4;
@@ -29,6 +31,7 @@ public partial class Render
         RunDisposeStep(_worldRenderer.Dispose, ref failures);
         RunDisposeStep(_localPlayerRenderer.Dispose, ref failures);
         RunDisposeStep(_remotePlayerRenderer.Dispose, ref failures);
+        RunDisposeStep(_figureRenderer.Dispose, ref failures);
         RunDisposeStep(DisposeShadows, ref failures);
         RunDisposeStep(_shaders.DisposeAll, ref failures);
         RunDisposeStep(DisposeFrameLighting, ref failures);
@@ -66,6 +69,14 @@ public partial class Render
         catch (Exception ex)
         {
             (failures ??= []).Add(ex);
+        }
+    }
+
+    private void LogFigureProblemOnce(string message)
+    {
+        if (_figureProblems.Add(message))
+        {
+            Console.Error.WriteLine(message);
         }
     }
 
@@ -120,6 +131,7 @@ public partial class Render
         _debugRenderer = new DebugRenderer(this);
         _hudRenderer = new HudRenderer(this);
         _viewModelRenderer = new ViewModelRenderer(this);
+        _figureRenderer = new FigureRenderer(EquipmentCatalog.Shipped, ActorMotion, LogFigureProblemOnce);
         // No global blend state: each pass sets what it needs. The world pass turns blending off
         // and depth testing on at its start, and the HUD and ImGui passes enable blending themselves.
         GL.Enable(EnableCap.DepthTest);

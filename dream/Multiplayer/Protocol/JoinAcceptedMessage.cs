@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Persistence;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 
 namespace Dream.Multiplayer.Protocol;
@@ -28,7 +29,11 @@ public sealed record JoinAcceptedMessage(
     WorldDescriptorWire? World = null,
     // Protocol v8: the stored terrain that follows this carrier as server.terrain-chunk frames.
     // Null (generated worlds) is omitted from the JSON, so those joins encode exactly as in v7.
-    TerrainTransferManifest? Terrain = null) : IServerToClientMessage
+    TerrainTransferManifest? Terrain = null,
+    // Protocol v24: the casts still running and the strengthenings still holding at the join, so a
+    // newcomer sees them. Null (none) is omitted from the JSON.
+    IReadOnlyList<CastEventDelta>? RunningCasts = null,
+    IReadOnlyList<StrengthenDelta>? Strengthenings = null) : IServerToClientMessage
 {
     // Server: the terrain the connection writer streams after the carrier. Not on the wire.
     [JsonIgnore]

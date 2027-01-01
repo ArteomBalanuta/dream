@@ -1,6 +1,7 @@
 using OpenTK.Mathematics;
 using Xunit;
 using Dream.Client.Presentation;
+using Dream.Simulation.Runtime;
 
 namespace Dream.Tests.Client.Presentation;
 
@@ -146,6 +147,28 @@ public class RemotePlayerInterpolationBufferTests
         Assert.Equal(4, buffer.Count);
         Assert.Equal(7UL, buffer.OldestTick);
         Assert.Equal(10UL, buffer.NewestTick);
+    }
+
+    [Fact]
+    public void TryReadMotion_IsThatOfTheDrawnBody_AndNothingBelowTwoSamples()
+    {
+        RemotePlayerInterpolationBuffer buffer = new();
+        buffer.AddSample(CreateSample(10, Vector3.Zero));
+
+        Assert.False(buffer.TryReadMotion(10d, out TickMotion none));
+        Assert.Equal(default, none);
+
+        // One unit in the ten ticks up to 20, then three in the ten after it.
+        buffer.AddSample(CreateSample(20, new Vector3(1f, 0f, 0f)));
+        buffer.AddSample(CreateSample(30, new Vector3(4f, 0f, 0f)));
+
+        Assert.True(buffer.TryReadMotion(15d, out TickMotion early));
+        Assert.Equal(0.1f * SimulationClock.AuthoritativeTicksPerSecond, early.Velocity.X, 4);
+        Assert.True(early.StillMovingAtNewest);
+        Assert.False(early.RunDry);
+        Assert.True(buffer.TryReadMotion(40d, out TickMotion late));
+        Assert.Equal(Vector3.Zero, late.Velocity);
+        Assert.True(late.RunDry);
     }
 
     private static RemotePlayerSnapshotSample CreateSample(ulong tick, Vector3 position)

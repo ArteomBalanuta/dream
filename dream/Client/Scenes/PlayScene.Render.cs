@@ -6,6 +6,7 @@ using System.Diagnostics;
 using Dream.Application;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Hud;
 using Dream.Rendering.Mist;
@@ -167,12 +168,19 @@ public partial class PlayScene
         // A live list owned by the presenter; it is only read within this frame.
         IReadOnlyList<RemotePlayerPresentationState> remotePlayerStates = _scenePresenter.BuildRemotePlayerStates(
             RemotePlayerRenderTick);
+        AdvanceActorMotion(in presentation, remotePlayerStates, (float)args.Time);
         // The hover reads this list until the next render rebuilds it in place (between renders it is stable),
         // and fills the info panel for this frame's HUD.
         ComposeHoverPanel(remotePlayerStates);
 
         UpdateAudioFrame(presentation, remotePlayerStates, sky.StarVisibility, (float)args.Time);
         CollectFrameLights(in presentation, remotePlayerStates);
+        // A new frame of the new figure: only what is drawn from here on answers for bounds and animation.
+        if (FigureSwitch.UseNew)
+        {
+            _render.Figures.BeginFrame();
+        }
+
         // The shadow maps: the sun's map and the casting fires' faces. After the lights are collected (the fire slots are
         // picked from the frame's point lights, so the shadows can never disagree with what is lit) and before DrawWorld
         // uploads the frame lighting and samples the maps. Timed as its own GPU section; BeginSection(World) below ends it.
@@ -190,12 +198,15 @@ public partial class PlayScene
             _runtime.Map.Width,
             _runtime.Map.Depth,
             _clientPresentationTimeSeconds,
-            _boundaryMistSettings.Enabled);
+            LookEdgeSmoke,
+            LookEdgeLoudness);
         GpuDebug.Push(WorldGroup);
         WorldRenderStats worldRenderStats = _render.World.DrawWorld(presentation);
         if (!_readiness.Ready)
         {
-            _readiness.ObserveFrame(ModelAssets.PendingCount, worldRenderStats.StaticChunkRebuiltMeshes, args.Time);
+            _readiness.ObserveFrame(
+                ModelAssets.PendingCount + (FigureSwitch.UseNew ? _render.ActorMotion.PendingClips : 0),
+                worldRenderStats.StaticChunkRebuiltMeshes, args.Time);
             LogWorldReadinessTimeout();
         }
         // Scenery after the terrain and before the actors: the braziers' bowls, the village, the graves. The index
@@ -263,7 +274,7 @@ public partial class PlayScene
         // Boundary void pass, every camera mode: smoke on the pixels whose view ray reaches the floor
         // plane outside the map. After the sky, so the smoke covers it; it restores the world state.
         GpuDebug.Push(BoundaryVoidGroup);
-        if (_boundaryMistSettings.Enabled)
+        if (LookEdgeSmoke)
         {
             _boundaryMist?.Draw(presentation.Camera.GetViewMatrix(), _render.ProjectionMatrix);
         }

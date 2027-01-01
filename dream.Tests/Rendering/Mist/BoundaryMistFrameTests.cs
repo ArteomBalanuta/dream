@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Dream.Rendering.Core;
 using Dream.Rendering.Mist;
 using OpenTK.Mathematics;
 using Xunit;
@@ -34,7 +35,7 @@ public class BoundaryMistFrameTests
         Assert.Equal(5f, frame.Params.Y);
         Assert.Equal(BoundaryMistFrame.FloorTopY, frame.Params.Z);
         Assert.Equal(BoundaryMistField.RampStart, frame.Params.W);
-        Assert.Equal(new Vector4(13.2f, 14.8f, 13.2f, 0f), frame.Eye);
+        Assert.Equal(new Vector4(13.2f, 14.8f, 13.2f, 1f), frame.Eye);
     }
 
     [Fact]
@@ -68,7 +69,32 @@ public class BoundaryMistFrameTests
 
         BoundaryMistFrame viewModel = BoundaryMistFrame.ForViewModel(in on, eye);
 
-        Assert.Equal(new Vector4(eye, 0f), viewModel.Eye);
+        Assert.Equal(new Vector4(eye, 1f), viewModel.Eye);
         Assert.Equal(BoundaryMistFrame.ForWorld(in on, eye).Params.Y, viewModel.Params.Y);
+    }
+
+    [Fact]
+    public void The_Loudness_Reaches_Both_Ranges()
+    {
+        BoundaryMistInput input = new(56f, 40f, 1d, Enabled: true, Loudness: 0.4f);
+
+        BoundaryMistFrame world = BoundaryMistFrame.ForWorld(in input, -Vector3.UnitZ);
+        BoundaryMistFrame viewModel = BoundaryMistFrame.ForViewModel(in input, -Vector3.UnitZ);
+
+        Assert.Equal(0.4f, world.Eye.W);
+        Assert.Equal(0.4f, viewModel.Eye.W);
+        Assert.Equal(1f, world.Params.X);
+        Assert.Equal(0f, viewModel.Params.X);
+    }
+
+    [Fact]
+    public void A_Pinned_Clock_Keeps_The_Loudness()
+    {
+        BoundaryMistInput input = new(56f, 40f, 1d, Enabled: true, Loudness: 0.4f);
+
+        BoundaryMistInput pinned = FxClockPin.Apply(input, 12d);
+
+        Assert.Equal(0.4f, pinned.Loudness);
+        Assert.Equal(0.4f, BoundaryMistFrame.ForWorld(in pinned, -Vector3.UnitZ).Eye.W);
     }
 }

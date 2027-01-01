@@ -2,6 +2,7 @@ using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
 using Dream.Simulation.Content;
 using Dream.Simulation.Players;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using OpenTK.Mathematics;
 
@@ -16,10 +17,15 @@ public sealed partial class WorldSessionRuntime
         AuthoritativeSessionActionContext context,
         SkillUseIntent intent)
     {
-        if (!ContentCatalog.Shipped.TryGetSkill(intent.SkillKey ?? string.Empty, out SkillDefinition? skill)
-            || skill == null)
+        if (!TryGetRequestedSkill(intent.SkillKey, out SkillDefinition? skill))
         {
             return CreateRejectedActionResult(message, "Skill rejected: unknown skill.");
+        }
+
+        // Only an action that no tick took beforehand comes here: it starts at once.
+        if (IsCastable(skill.Kind))
+        {
+            return StartCast(message, skill, context.Player, context.Player.LastAcceptedCommandSequence ?? 0);
         }
 
         bool isHeal = skill.Kind == SkillKind.SelfHeal;
@@ -41,6 +47,12 @@ public sealed partial class WorldSessionRuntime
             }
 
             direction = aim;
+        }
+
+        // Mend is for the middle of a fight, also during a lock.
+        if (!isHeal && IsSeatLocked(message.SessionId))
+        {
+            return CreateRejectedActionResult(message, CastChecks.Say(CastRefusal.StillCasting));
         }
 
         ulong tick = CurrentServerTick;
@@ -76,12 +88,22 @@ public sealed partial class WorldSessionRuntime
             SpendSpawnProtection(player);
         }
 
-        // A MeleeArc swings: its hits land in the active window of MeleeArcSwing, not now. The cast is
-        // accepted and reported with no hits yet; AdvancePendingMeleeSwings resolves the swing.
+        // Told to every peer so they can draw it; the caster already draws its own from this result.
+        CastEventDelta started = new(
+            context.Combatant.Actor.Id,
+            skill.Kind,
+            context.CombatRayOrigin,
+            direction,
+            skill.Range,
+            skill.Key,
+            tick);
+
+        // A MeleeArc swings: its hits land in the strike window of its marks, not now. The cast is
+        // accepted and reported with no hits yet; AdvanceCasts strikes.
         AuthoritativeActionResult result;
         if (skill.Kind == SkillKind.MeleeArc)
         {
-            QueueMeleeSwing(message, skill, direction, tick, context.Combatant);
+            AddCast(message, skill, context.Combatant, new Vector3(direction.X, 0f, direction.Z), started);
             result = new AuthoritativeActionResult(
                 message.SessionId.Value,
                 message.ActionSequence,
@@ -100,16 +122,10 @@ public sealed partial class WorldSessionRuntime
                 tick);
         }
 
-        // Told to every peer so they can draw it; the caster already draws its own from this result.
         // Queued strictly on acceptance, after every refusal above has returned.
         if (result.Accepted)
         {
-            QueueCastEvent(new CastEventDelta(
-                context.Combatant.Actor.Id,
-                skill.Kind,
-                context.CombatRayOrigin,
-                direction,
-                skill.Range));
+            QueueCastEvent(started);
         }
 
         return result;

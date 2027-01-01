@@ -1,0 +1,30 @@
+using OpenTK.Mathematics;
+
+namespace Dream.Rendering.Animation;
+
+// What motion asks of the human clips. A foot is 0 left, 1 right.
+internal interface IHumanClips
+{
+    // Clips still loading.
+    int Pending { get; }
+
+    // After the clip's fallbacks; -1 when there is none, or it has not loaded yet.
+    int Find(string name);
+
+    string NameOf(int clip);
+
+    // Seconds.
+    float Length(int clip);
+
+    // World units per second; 0 for a clip that is no gait.
+    float Speed(int clip);
+
+    bool Loops(int clip);
+
+    // Whether the foot stands at this phase of the clip, a foot the clip does not name included.
+    bool InContact(int clip, int foot, float phase);
+
+    // Writes the local turn of every joint of HumanJoints, the identity for a joint without a key, and the
+    // pelvis as an offset from its rest position.
+    void Sample(int clip, float seconds, Span<Quaternion> turns, out Vector3 pelvis);
+}

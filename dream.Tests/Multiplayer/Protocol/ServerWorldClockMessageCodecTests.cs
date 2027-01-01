@@ -11,7 +11,7 @@ public class ServerWorldClockMessageCodecTests
     private static readonly WorldClockAnchor Anchor = new(ServerTick: 1234, WorldTicks: 98765, TicksPerDay: 115200, StartOffsetTicks: 38400);
 
     private const string Golden =
-        """{"protocolVersion":23,"messageKind":"server.world-clock","sequence":1,"payload":{"anchor":{"serverTick":1234,"worldTicks":98765,"ticksPerDay":115200,"startOffsetTicks":38400}}}""";
+        """{"protocolVersion":24,"messageKind":"server.world-clock","sequence":1,"payload":{"anchor":{"serverTick":1234,"worldTicks":98765,"ticksPerDay":115200,"startOffsetTicks":38400}}}""";
 
     [Fact]
     public void Encodes_TheGoldenJson_ByteExactly()
@@ -22,7 +22,7 @@ public class ServerWorldClockMessageCodecTests
             new TransportEnvelope(TransportEnvelope.CurrentProtocolVersion, message.MessageKind, 1),
             message);
 
-        Assert.Equal(23, TransportEnvelope.CurrentProtocolVersion);
+        Assert.Equal(24, TransportEnvelope.CurrentProtocolVersion);
         Assert.Equal(Golden, Encoding.UTF8.GetString(bytes));
     }
 

@@ -1,3 +1,5 @@
+using Dream.Simulation.SkillContracts;
+
 namespace Dream.Simulation.World;
 
 // The merge of ServerSnapshotEnvelope.TryCoalesce, done by appending into reusable lists. Folding n
@@ -15,11 +17,14 @@ public sealed class ServerSnapshotCoalesceBuffer
     private readonly List<WorldMutationDelta> _mutations = [];
     private readonly List<DamageEventDelta> _damageEvents = [];
     private readonly List<CastEventDelta> _castEvents = [];
+    private readonly List<CastEndDelta> _castEnds = [];
+    private readonly List<StrengthenDelta> _strengthenings = [];
     private ServerSnapshotEnvelope _latest;
 
-    // Cast events accumulate like mutations but are cosmetic: past this many the rest are dropped
-    // silently. There is deliberately no overflow flag and no world resync for them.
-    public const int MaxCoalescedCastEvents = 1024;
+    // Cast events, cast ends and strengthenings accumulate like mutations but are cosmetic: past
+    // this many of one kind the rest are dropped silently. There is deliberately no overflow flag
+    // and no world resync for them.
+    public const int MaxCoalescedCastEvents = ServerSnapshotEnvelope.MaxMergedCastEntries;
 
     public bool IsEmpty { get; private set; } = true;
 
@@ -46,7 +51,9 @@ public sealed class ServerSnapshotCoalesceBuffer
         AddSequences(first.LastAcceptedCommandSequences, takeMaximum: false);
         AddRange(_mutations, first.WorldMutations);
         AddRange(_damageEvents, first.DamageEvents);
-        AddCastEvents(first.CastEvents);
+        AddCasts(_castEvents, first.CastEvents);
+        AddCasts(_castEnds, first.CastEnds);
+        AddCasts(_strengthenings, first.Strengthenings);
         _latest = first;
         IsEmpty = false;
     }
@@ -68,7 +75,9 @@ public sealed class ServerSnapshotCoalesceBuffer
         AddSequences(newer.LastAcceptedCommandSequences, takeMaximum: true);
         AddRange(_mutations, newer.WorldMutations);
         AddRange(_damageEvents, newer.DamageEvents);
-        AddCastEvents(newer.CastEvents);
+        AddCasts(_castEvents, newer.CastEvents);
+        AddCasts(_castEnds, newer.CastEnds);
+        AddCasts(_strengthenings, newer.Strengthenings);
         _latest = newer;
     }
 
@@ -80,6 +89,8 @@ public sealed class ServerSnapshotCoalesceBuffer
         _mutations.Clear();
         _damageEvents.Clear();
         _castEvents.Clear();
+        _castEnds.Clear();
+        _strengthenings.Clear();
 
         // The checksum covered the deltas we just dropped, so it no longer describes what
         // this snapshot carries. ServerConnection.WithoutDeltas drops it on the unmerged
@@ -100,7 +111,9 @@ public sealed class ServerSnapshotCoalesceBuffer
             LastAcceptedCommandSequences = _sequences,
             WorldMutations = _mutations,
             DamageEvents = _damageEvents,
-            CastEvents = _castEvents.Count == 0 ? null : _castEvents
+            CastEvents = _castEvents.Count == 0 ? null : _castEvents,
+            CastEnds = _castEnds.Count == 0 ? null : _castEnds,
+            Strengthenings = _strengthenings.Count == 0 ? null : _strengthenings
         };
     }
 
@@ -112,6 +125,8 @@ public sealed class ServerSnapshotCoalesceBuffer
         _mutations.Clear();
         _damageEvents.Clear();
         _castEvents.Clear();
+        _castEnds.Clear();
+        _strengthenings.Clear();
         _latest = default;
         IsEmpty = true;
     }
@@ -151,16 +166,16 @@ public sealed class ServerSnapshotCoalesceBuffer
         _sequences[sessionId] = sequence;
     }
 
-    private void AddCastEvents(IReadOnlyList<CastEventDelta>? source)
+    private static void AddCasts<T>(List<T> target, IReadOnlyList<T>? source)
     {
         if (source == null)
         {
             return;
         }
 
-        for (int i = 0; i < source.Count && _castEvents.Count < MaxCoalescedCastEvents; i++)
+        for (int i = 0; i < source.Count && target.Count < MaxCoalescedCastEvents; i++)
         {
-            _castEvents.Add(source[i]);
+            target.Add(source[i]);
         }
     }
 

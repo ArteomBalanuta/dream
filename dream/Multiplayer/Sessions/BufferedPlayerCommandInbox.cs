@@ -47,6 +47,12 @@ namespace Dream.Multiplayer.Sessions;
 // (they cost no movement, whereas the shed would later fold the walking ticks queued behind them),
 // and the shed's MergeDownToOne folds every pending tick into one.
 //
+// A skill request names the command its cast starts with (KeepStart). The first pending tick at or
+// past that number is neither skipped nor trimmed, and popping it clears the skip debt: what is
+// left dates from before the cast, and spent on the idle commands that follow it would let the
+// server fall behind the client. Folding ticks would do the same, so the shed waits while such a
+// tick is pending and for ShedHoldTicks after its pop.
+//
 // Latency stays bounded in two ways:
 // - Elastic shed: once the pending depth has stayed above ShedDepthThreshold for ShedWindowTicks
 //   ticks without draining on its own, the ring merges down to one frame.
@@ -81,6 +87,10 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
     public const int SkipBoundaryToleranceTicks = 4;
     // The most ticks a slot merged on overflow stands for.
     public const int MaxMergedSlotTicks = MaxTicksPerFrame * Capacity;
+    // Start commands remembered per session, and how long the shed waits after one was popped:
+    // longer than any cast holds its caster.
+    private const int MaxKeptStarts = 4;
+    private const int ShedHoldTicks = 64;
     // A fast-sender entry counts as an honest per-tick client's when its sequence advanced by at
     // most this many ticks per 64 Hz wall-clock tick (plus HonestSenderSlackTicks): a per-render
     // sender at 144 Hz advances 2.25.
@@ -161,13 +171,16 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
     {
         lock (_sync)
         {
-            if (!_rings.TryGetValue(commandFrame.SessionId, out SessionRing? ring))
-            {
-                ring = _pool.Count > 0 ? _pool.Pop() : new SessionRing(this);
-                _rings[commandFrame.SessionId] = ring;
-            }
+            RingOf(commandFrame.SessionId).Enqueue(commandFrame);
+        }
+    }
 
-            ring.Enqueue(commandFrame);
+    // Numbers already popped, and those past the first four still to come, are ignored.
+    public void KeepStart(PlayerSessionId sessionId, ulong sequence)
+    {
+        lock (_sync)
+        {
+            RingOf(sessionId).KeepStart(sequence);
         }
     }
 
@@ -290,6 +303,17 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
         }
     }
 
+    private SessionRing RingOf(PlayerSessionId sessionId)
+    {
+        if (!_rings.TryGetValue(sessionId, out SessionRing? ring))
+        {
+            ring = _pool.Count > 0 ? _pool.Pop() : new SessionRing(this);
+            _rings[sessionId] = ring;
+        }
+
+        return ring;
+    }
+
     // Same movement axes and the same speed tier; facing, presses, look deltas and primary use are
     // not compared. Sprint belongs here and not in HasOneShotInput: it is held state that changes
     // how far every tick of it travels, so starting or stopping a sprint is a movement change.
@@ -354,6 +378,11 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
         private bool _fastSender;
         private int _aboveThresholdTicks;
         private int _windowStartDepth;
+        // Start commands not popped yet, in no order.
+        private readonly ulong[] _keptStarts = new ulong[MaxKeptStarts];
+        private int _keptCount;
+        // The tick (of _ticks) from which the shed may run again.
+        private ulong _shedHeldUntil;
 
         public int Count { get; private set; }
 
@@ -397,6 +426,20 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
             _fastSender = false;
             _aboveThresholdTicks = 0;
             _windowStartDepth = 0;
+            _keptCount = 0;
+            _shedHeldUntil = 0;
+        }
+
+        public void KeepStart(ulong sequence)
+        {
+            if (_keptCount == MaxKeptStarts
+                || (_hasPopped && sequence <= _lastPopped.Sequence)
+                || Array.IndexOf(_keptStarts, sequence, 0, _keptCount) >= 0)
+            {
+                return;
+            }
+
+            _keptStarts[_keptCount++] = sequence;
         }
 
         public void Enqueue(PlayerCommandFrame frame)
@@ -464,15 +507,14 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
                 ClearSkipDebt();
             }
 
-            ref Slot oldest = ref SlotAt(0);
-            ulong sequence = oldest.Frame.Sequence - (ulong)(oldest.Ticks - 1);
-            if (_hasPopped && sequence <= _lastPopped.Sequence)
-            {
-                sequence = _lastPopped.Sequence + 1;
-            }
-
-            frame = oldest.Frame with { Sequence = sequence };
+            ulong sequence = OldestTickSequence();
+            frame = SlotAt(0).Frame with { Sequence = sequence };
             ConsumeOldestTick();
+            if (ForgetKeptStartsUpTo(sequence))
+            {
+                ClearSkipDebt();
+                _shedHeldUntil = _ticks + ShedHoldTicks;
+            }
 
             _lastPopped = frame;
             _hasPopped = true;
@@ -538,9 +580,9 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
                     return;
                 }
 
-                if (!oldest.Started && HasOneShotInput(oldest.Frame))
+                if (IsKeptStart(OldestTickSequence()) || (!oldest.Started && HasOneShotInput(oldest.Frame)))
                 {
-                    // Pop the press at its own tick; the debt waits for the frames after it.
+                    // Pop it at its own tick; a press leaves the debt to the frames after it.
                     return;
                 }
 
@@ -582,6 +624,7 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
             {
                 ref Slot oldest = ref SlotAt(0);
                 if (!HasSameMovement(oldest.Frame.MoveIntent, PlayerMoveIntent.None)
+                    || IsKeptStart(OldestTickSequence())
                     || (!oldest.Started && HasOneShotInput(oldest.Frame)))
                 {
                     return;
@@ -589,6 +632,45 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
 
                 SkipOldestTick();
             }
+        }
+
+        // The sequence the oldest pending tick is popped or skipped with.
+        private ulong OldestTickSequence()
+        {
+            ref Slot oldest = ref SlotAt(0);
+            ulong sequence = oldest.Frame.Sequence - (ulong)(oldest.Ticks - 1);
+            return _hasPopped && sequence <= _lastPopped.Sequence ? _lastPopped.Sequence + 1 : sequence;
+        }
+
+        // Whether a cast is to start with the tick of this sequence, or with one before it that the
+        // client or the inbox folded into it.
+        private bool IsKeptStart(ulong sequence)
+        {
+            for (int i = 0; i < _keptCount; i++)
+            {
+                if (_keptStarts[i] <= sequence)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool ForgetKeptStartsUpTo(ulong sequence)
+        {
+            int left = 0;
+            for (int i = 0; i < _keptCount; i++)
+            {
+                if (_keptStarts[i] > sequence)
+                {
+                    _keptStarts[left++] = _keptStarts[i];
+                }
+            }
+
+            bool forgot = left < _keptCount;
+            _keptCount = left;
+            return forgot;
         }
 
         private void SkipOldestTick()
@@ -739,7 +821,8 @@ public sealed class BufferedPlayerCommandInbox : IPlayerCommandInbox
         // draining fast enough to reach the threshold within another window is left to replay.
         private void ShedIfLatencyStuck()
         {
-            if (PendingTicks <= ShedDepthThreshold)
+            // The newest sequence received tells whether a kept start is among the pending ticks.
+            if (PendingTicks <= ShedDepthThreshold || _ticks < _shedHeldUntil || IsKeptStart(_lastEnqueuedSequence))
             {
                 _aboveThresholdTicks = 0;
                 return;

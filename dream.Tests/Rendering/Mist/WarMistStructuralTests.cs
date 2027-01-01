@@ -248,16 +248,18 @@ public class WarMistStructuralTests
     }
 
     [Fact]
-    public void The_Pass_Is_The_First_Statement_Of_The_Effects_Pass_Before_Its_Guard()
+    public void The_Pass_Is_Drawn_Once_Outside_Every_Branch_And_Before_The_Effects_Guard()
     {
-        string pass = Method(ReadSource("dream/Client/Scenes/PlayScene.cs"), "private void DrawEffectsPass(");
+        string pass = StripComments(Method(ReadSource("dream/Client/Scenes/PlayScene.cs"), "private void DrawEffectsPass("));
 
         int warMistAt = IndexOf(pass, "DrawWarMistPass(in presentation, deltaSeconds);");
         int guardAt = IndexOf(pass, "if (_fxRenderer is not { } renderer");
         Assert.True(warMistAt < guardAt);
-        string beforeCall = pass[(pass.IndexOf('{') + 1)..warMistAt];
-        Assert.Equal(string.Empty, beforeCall.Trim());
         Assert.Single(Regex.Matches(pass, @"DrawWarMistPass\("));
+        // Other drawing may come first, but nothing may skip the veil: no open block and no early way out.
+        string beforeCall = pass[(pass.IndexOf('{') + 1)..warMistAt];
+        Assert.Equal(beforeCall.Count(c => c == '{'), beforeCall.Count(c => c == '}'));
+        Assert.DoesNotMatch(@"\breturn\b", beforeCall);
     }
 
     [Fact]

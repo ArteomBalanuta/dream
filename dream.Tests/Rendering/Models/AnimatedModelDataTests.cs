@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Dream.Rendering.Core;
 using Dream.Rendering.Models;
 using OpenTK.Mathematics;
 using SharpGLTF.Schema2;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using Xunit;
@@ -85,9 +87,9 @@ public class AnimatedModelDataTests : IClassFixture<GltfModelRootFixture>
         }
     }
 
-    // The shaders sample only baseColor and emissive, so a normal, metallic-roughness or occlusion
-    // map in the glTF is never decoded: the decoded material has no field for it, and the decoded
-    // texture count is exactly the baseColor and emissive maps the glTF carries.
+    // The shaders sample baseColor and emissive, and of a marked actor asset the surface map. A normal
+    // map is never decoded, and a file without the marker has no surface map decoded, so its texture count
+    // is exactly the baseColor and emissive maps the glTF carries.
     [Theory]
     [MemberData(nameof(ModelPaths))]
     public async Task Load_DecodesOnlyBaseColorAndEmissiveMaps(string modelPath)
@@ -99,19 +101,117 @@ public class AnimatedModelDataTests : IClassFixture<GltfModelRootFixture>
             .Select(field => field.Name)
             .Order(StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "BaseColorTexture", "EmissiveTexture" }, decodedFields);
+        Assert.Equal(new[] { "BaseColorTexture", "EmissiveTexture", "SurfaceTexture" }, decodedFields);
 
         foreach (Material material in data.Model.LogicalMaterials)
         {
             AnimatedModelMaterialData decoded = data.Materials[material.LogicalIndex];
-            int expected = (HasTexture(material, "BaseColor") ? 1 : 0) + (HasTexture(material, "Emissive") ? 1 : 0);
+            int expected = (HasTexture(material, "BaseColor") ? 1 : 0) + (HasTexture(material, "Emissive") ? 1 : 0)
+                + (decoded.SurfaceTexture != null ? 1 : 0);
+            Assert.True(data.IsActorAsset || decoded.SurfaceTexture == null, "a surface map of an unmarked file was decoded");
             Assert.Equal(expected, GetTextures(decoded).Count());
         }
 
         string source = ReadSource("dream/Rendering/Models/AnimatedModelData.cs");
         Assert.DoesNotContain("DecodeTexture(material, \"Normal\")", source);
-        Assert.DoesNotContain("DecodeTexture(material, \"MetallicRoughness\")", source);
-        Assert.DoesNotContain("DecodeTexture(material, \"Occlusion\")", source);
+    }
+
+    // The surface map is the image in the material's metallicRoughness and occlusion slots, with all four
+    // channels: occlusion, roughness, metal and the trim mask.
+    [Theory]
+    [InlineData(true, "MetallicRoughness")]
+    [InlineData(true, "Occlusion")]
+    [InlineData(false, "MetallicRoughness")]
+    public void Load_DecodesTheSurfaceMapOfAMarkedFileOnly(bool marked, string channel)
+    {
+        string path = Path.Combine(Path.GetTempPath(), "dream-actor-" + Guid.NewGuid().ToString("N") + ".glb");
+        try
+        {
+            WriteOneTriangle(path, marked, channel);
+
+            AnimatedModelData data = AnimatedModelData.Load(path);
+
+            Assert.Equal(marked, data.IsActorAsset);
+            DecodedTexture? surface = Assert.Single(data.Materials).SurfaceTexture;
+            if (marked)
+            {
+                Assert.NotNull(surface);
+                Assert.Equal((2, 2), (surface.Width, surface.Height));
+                Assert.Equal(new byte[] { 200, 150, 100, 50 }, surface.Rgba[..4]);
+            }
+            else
+            {
+                Assert.Null(surface);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    // A binary glTF written by hand: the header, the JSON chunk and one buffer of positions, indices and the image.
+    private static void WriteOneTriangle(string path, bool marked, string channel)
+    {
+        using Image<Rgba32> image = new(2, 2, new Rgba32(200, 150, 100, 50));
+        using MemoryStream png = new();
+        image.SaveAsPng(png, new PngEncoder { ColorType = PngColorType.RgbWithAlpha, TransparentColorMode = PngTransparentColorMode.Preserve });
+
+        using MemoryStream buffer = new();
+        using BinaryWriter data = new(buffer);
+        foreach (float value in new[] { 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f })
+        {
+            data.Write(value);
+        }
+
+        foreach (uint index in new uint[] { 0, 1, 2 })
+        {
+            data.Write(index);
+        }
+
+        data.Write(png.ToArray());
+        Pad(buffer, 0);
+
+        string extras = marked ? """, "extras": {"dreamActor": {"version": 1, "kind": "drop", "rig": 1}}""" : string.Empty;
+        string slot = channel == "Occlusion"
+            ? """ "occlusionTexture": {"index": 0} """
+            : """ "pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 0}} """;
+        using MemoryStream json = new();
+        json.Write(Encoding.UTF8.GetBytes($$"""
+            {"asset": {"version": "2.0"{{extras}}},
+             "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+             "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+             "materials": [{ {{slot}} }],
+             "textures": [{"source": 0}], "images": [{"bufferView": 2, "mimeType": "image/png"}],
+             "accessors": [
+               {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+               {"bufferView": 1, "componentType": 5125, "count": 3, "type": "SCALAR"}],
+             "bufferViews": [
+               {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+               {"buffer": 0, "byteOffset": 36, "byteLength": 12},
+               {"buffer": 0, "byteOffset": 48, "byteLength": {{png.Length}}}],
+             "buffers": [{"byteLength": {{buffer.Length}}}]}
+            """));
+        Pad(json, (byte)' ');
+
+        using BinaryWriter file = new(File.Create(path));
+        file.Write(0x46546C67u); // "glTF"
+        file.Write(2u);
+        file.Write((uint)(12 + 8 + json.Length + 8 + buffer.Length));
+        file.Write((uint)json.Length);
+        file.Write(0x4E4F534Au); // "JSON"
+        file.Write(json.ToArray());
+        file.Write((uint)buffer.Length);
+        file.Write(0x004E4942u); // "BIN"
+        file.Write(buffer.ToArray());
+    }
+
+    private static void Pad(MemoryStream stream, byte filler)
+    {
+        while (stream.Length % 4 != 0)
+        {
+            stream.WriteByte(filler);
+        }
     }
 
     [Theory]
