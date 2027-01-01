@@ -8,6 +8,7 @@ import fnmatch
 import io
 import json
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,60 @@ def case_input_unfit():
         refused(["build", "--only", "hound", "--hound", plain], 3, "text.glb")
         example = built_example(Path(folder) / "example")[0]
         refused(["build", "--only", "hound", "--hound", example], 3, "spine1")
+
+
+def parts_of(path):
+    """A GLB file's table and its binary chunk."""
+    data = path.read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    return json.loads(data[20:20 + length]), data[28 + length:]
+
+
+def write_glb(path, table, binary):
+    text = json.dumps(table).encode()
+    text += b" " * (-len(text) % 4)
+    head = struct.pack("<4sIIII", b"glTF", 2, 28 + len(text) + len(binary), len(text), 0x4E4F534A)
+    path.write_bytes(head + text + struct.pack("<II", len(binary), 0x004E4942) + binary)
+
+
+def dressed(folder, enemy, model, movements):
+    """The example's table with the enemy's joints and these movements, each a copy of the example's one."""
+    table, binary = parts_of(built_example(folder / "example")[0])
+    path = folder / "bare.glb"
+    write_glb(path, table, binary)
+    with tempfile.TemporaryDirectory() as out:
+        _, message = forge("build", "--only", model, f"--{enemy}", path, "--out", out)
+    expect("no joint " in message, f"the forge does not say which joints the {enemy} needs")
+    first = len(table["nodes"])
+    table["nodes"] += [dict(name=name) for name in message.split("no joint ")[1].split(", ")]
+    table["nodes"][0].setdefault("children", []).extend(range(first, len(table["nodes"])))
+    table["animations"] = [dict(table["animations"][0], name=name) for name in movements]
+    return table, binary
+
+
+def case_input_damaged():
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        (folder / "folder.glb").mkdir()
+        refused(["build", "--only", "hound", "--hound", folder / "folder.glb"], 3, "folder.glb")
+        table, binary = parts_of(built_example(folder / "example")[0])
+        table["nodes"][0]["children"].append(len(table["nodes"]))
+        write_glb(folder / "child.glb", table, binary)
+        refused(["build", "--only", "hound", "--hound", folder / "child.glb"], 3, "child.glb")
+        table, binary = dressed(folder, "hound", "hound", ("idle", "walk", "gallop", "attack", "die"))
+        write_glb(folder / "cut.glb", table, binary[:4])
+        refused(["build", "--only", "hound", "--hound", folder / "cut.glb"], 3, "cut.glb")
+
+
+def case_movement_missing():
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        for enemy, movements in (("hound", ("idle", "gallop", "attack", "die")),
+                                 ("skeleton", ("idle", "run", "attack", "hit", "die"))):
+            write_glb(folder / f"{enemy}.glb", *dressed(folder, enemy, enemy, movements))
+            refused(["build", "--only", enemy, f"--{enemy}", folder / f"{enemy}.glb"], 3, f"{enemy}.glb", "walk")
+        write_glb(folder / "wolf.glb", *dressed(folder, "wolf", "greywolf", ("AnimalArmature|Death",)))
+        refused(["build", "--only", "greywolf", "--wolf", folder / "wolf.glb"], 3, "wolf.glb", "AnimalArmature")
 
 
 def case_source_rules():
