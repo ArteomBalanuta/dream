@@ -122,6 +122,20 @@ def _cleared(field, points, distance, wrap, name) -> np.ndarray:
     raise ShapeError(f"{name}: cannot be cleared from the body")
 
 
+def _mirrored(points, start) -> np.ndarray:
+    """A piece round the middle plane with its right half made the mirror image of its left one.
+
+    The cells of a grid are split one way all round, so clearing it moves the two halves differently; the body is the
+    same on both sides, and what keeps clear of it on the left keeps clear on the right.
+    """
+    flip = np.array((-1., 1., 1.))
+    twin = np.linalg.norm(start[0][:, None] * flip - start[0][None], axis=-1).argmin(1)
+    right = start[0][:, 0] < -1e-6
+    points = points.copy()
+    points[:, right] = points[:, twin[right]] * flip
+    return points
+
+
 def _bound_to(parts):
     """The body's weights as the parts a soft piece covers give them.
 
@@ -145,6 +159,8 @@ def _shell(name, material, field, surface, clear, thick, weights, layer, wrap) -
     if np.einsum("rci,rci->", _normals(_closed(start, wrap), wrap), _closed(start - surface, wrap)) < 0:
         surface, start = surface[:, ::-1], start[:, ::-1]
     inner = _cleared(field, start, distance, wrap, name)
+    if name == "under.shirt":      # the one piece that fits both shoulders closely
+        inner = _mirrored(inner, start)
     within = _closed(inner, wrap)
     outer = within + _normals(within, wrap) * thick
     parts = [("", outer, wrap), ("inner", within[:, ::-1], wrap),
