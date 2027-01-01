@@ -25,6 +25,7 @@ _LOWER = ("root", "pelvis", "thigh", "shin", "foot", "toe")
 _TWO_HANDED = ("two-hand", "staff")
 _HOLD_WHILE_MOVING = 0.75
 _LET_GO_OVER = 0.15             # rig units past the arm's reach in which the second hand comes off the shaft
+_OTHER_FOOT = {"left": "right", "right": "left"}
 _CACHE: dict = {}
 # Heel, inner ball, outer ball and tip of the left boot at rest, rig units, as the game's foot stage has them.
 _SOLE = (("foot", 0.155, -0.08), ("toe", 0.12, 0.13), ("toe", 0.215, 0.13), ("toe", 0.17, 0.18))
@@ -94,7 +95,7 @@ def _mirrored(clip: ClipData, name: str) -> ClipData:
     if "direction" in meta:
         meta["direction"] = -meta["direction"]
     if "contacts" in meta:
-        meta["contacts"] = {_other(foot): stances for foot, stances in meta["contacts"].items()}
+        meta["contacts"] = {_OTHER_FOOT.get(foot, foot): stances for foot, stances in meta["contacts"].items()}
     meta["layer"] = {"left-arm": "right-arm", "right-arm": "left-arm"}.get(meta["layer"], meta["layer"])
     flip = np.array([-1.0, 1.0, 1.0])
     return ClipData(name=name, times=clip.times, meta=meta, pelvis=clip.pelvis * flip,
@@ -397,9 +398,16 @@ def _change(blends, first: ClipData, second: ClipData):
     return "gait-to-idle", None
 
 
-def _stance_share(gait: ClipData) -> float:
-    start, end = gait.meta["contacts"]["foot-l"][0]
-    return end - start
+def _landing(gait: ClipData) -> tuple[float, float]:
+    """(phase at which the left foot lands, share of the cycle it then stands), from its first stance.
+
+    A gait's phase counts from this landing: a mirrored gait lands half a stride after the one it is made of.
+    """
+    stances = gait.meta.get("contacts", {}).get("left")
+    if not stances:
+        raise ValueError(f"clip_player: the left foot of the gait {gait.name!r} never stands")
+    start, end = stances[0]
+    return start, end - start
 
 
 def transition_of(clips, table, first: str, second: str, seconds, *, switch_at: float, main_hand: str | None = None,
@@ -416,10 +424,11 @@ def transition_of(clips, table, first: str, second: str, seconds, *, switch_at: 
     if phase == "start":
         offset = blends[name]["startPhase"] * _length(new)
     elif phase in ("match", "mirror"):
-        at_switch = (switch_at / _length(old)) % 1.0
+        (old_landing, share), (new_landing, _) = _landing(old), _landing(new)
+        since_landing = switch_at / _length(old) - old_landing
         if phase == "mirror":
-            at_switch = (_stance_share(old) - at_switch) % 1.0
-        offset = at_switch * _length(new)
+            since_landing = share - since_landing
+        offset = (new_landing + since_landing) % 1.0 * _length(new)
 
     samples = []
     for moment in np.asarray(seconds, dtype=np.float64).reshape(-1):
@@ -428,7 +437,8 @@ def transition_of(clips, table, first: str, second: str, seconds, *, switch_at: 
         weight = weight * weight * (3 - 2 * weight)
         old_time = float(moment)
         if since >= 0 and phase == "match":
-            old_time = (offset + since) / _length(new) % 1.0 * _length(old)      # one stride phase for both
+            since_landing = (offset + since) / _length(new) - new_landing      # one stride phase for both
+            old_time = (old_landing + since_landing) % 1.0 * _length(old)
         elif since >= 0 and _is_gait(old) and not _is_gait(new):
             old_time = switch_at                                                # no way gone, no stride
         body = _held(_in_actor(_sample(old, old_time), old), old, hands.holds, float(moment))

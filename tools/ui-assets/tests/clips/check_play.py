@@ -4,6 +4,7 @@ What another part of the toolkit delivers is faked only while it is missing.
 Usage: python check_play.py [--full] [--only PATTERN]
 """
 import argparse
+import dataclasses
 import fnmatch
 import importlib
 import json
@@ -88,7 +89,7 @@ TWO_HANDS = {"upperarm-r": mul(q("x", -30), q("z", 30)), "forearm-r": q("x", -90
 
 
 def clips():
-    stances = {"foot-l": [[0, .6]], "foot-r": [[.5, 1.1]]}
+    stances = {"left": [[0, .6]], "right": [[.5, 1.1]]}
     made = [
         clip("idle", {"spine1": [q("x", 0), q("x", 10), q("x", 0)]}, seconds=4.0),
         clip("forward-walk", {"thigh-l": [q("x", -30), q("x", 0), q("x", 30), q("x", 0), q("x", -30)],
@@ -394,6 +395,172 @@ def enemies_are_handed_on():
                          ("change", "wolf", "walk", "gallop", 3, {"switch_at": 1.0, "speed": 2.0})], f"{calls}")
     else:
         expect(clip_player.enemy_clips("wolf"), "the wolf has clips")
+
+
+# the feet of shipped and of mirrored gaits -------------------------------------------------------------
+
+PHASES = np.arange(16) / 16
+
+
+def shipped_walk():
+    return kit.read_clip(kit.shipped("animations/clips/human/forward-walk.glb"))
+
+
+def copied(source, name, **meta):
+    return dataclasses.replace(source, name=name, meta={**source.meta, **meta})
+
+
+def walks():
+    """Forward, back and left walks; the loader mirrors the left one into the right one."""
+    made = {name: gaitlib().gait(name, {"direction": direction}, rig())
+            for name, direction in (("forward-walk", 0.), ("back-walk", 180.), ("left-walk", 90.))}
+    made["left-walk"].meta["mirror"] = "right-walk"
+    return made
+
+
+def gaitlib():
+    return importlib.import_module("clips.gaitlib")
+
+
+def feet_of(made):
+    """The stances of each walk. Those of the right walk are written out here, not read from the mirrored clip."""
+    feet = {name: walk.meta["contacts"] for name, walk in made.items()}
+    left = feet["left-walk"]
+    feet["right-walk"] = {"left": left["right"], "right": left["left"]}
+    return feet
+
+
+def stands(stances, phase):
+    return any((phase - start) % 1.0 <= end - start for start, end in stances)
+
+
+def alike(feet, first, phase_first, second, phase_second):
+    """How many of the two feet stand or swing the same in both gaits."""
+    return sum(stands(feet[first][foot], phase_first) == stands(feet[second][foot], phase_second)
+               for foot in ("left", "right"))
+
+
+def sampled(made, first, second, moment, switch_at):
+    """The phase at which `transition_of` reads each of the two gaits at `moment`."""
+    module = play()
+    real, seen = module._sample, {}
+
+    def spy(source, seconds):
+        seen[source.name] = (seconds / float(source.times[-1])) % 1.0
+        return real(source, seconds)
+
+    module._sample = spy
+    try:
+        module.transition_of(made, table(), first, second, np.array([moment]), switch_at=switch_at)
+    finally:
+        module._sample = real
+    return seen[first], seen[second]
+
+
+def feet_through(changes):
+    """Switch at 16 phases. `changes`: (first, second, the phase taken for a switch at phase .25).
+
+    The phase taken is found in the pose, one stride after the switch, when the fade is over.
+    """
+    made = walks()
+    feet = feet_of(made)
+    lengths = {name: float(made.get(name, made["left-walk"]).times[-1]) for name in feet}
+    wrong = []
+    for first, second, quarter in changes:
+        poses = [play().pose_of(made, table(), second, phase * lengths[second]).joints for phase in PHASES]
+        same, taken = 0, []
+        for phase in PHASES:
+            switch_at = (1 + phase) * lengths[first]
+            got = play().transition_of(made, table(), first, second, np.array([switch_at + lengths[second]]),
+                                       switch_at=switch_at)[0].joints
+            off = [np.abs(got - pose).max() for pose in poses]
+            found = int(np.argmin(off))
+            expect(off[found] < 1e-6, f"{first} to {second} at {phase}: no phase of the grid, off by {off[found]:.3g}")
+            taken.append(float(PHASES[found]))
+            same += alike(feet, first, phase, second, PHASES[found])
+        if same != 32 or taken[4] != quarter:
+            wrong.append(f"{first} to {second}: {same} of 32 feet alike, .25 taken to {taken[4]}")
+    expect(not wrong, "; ".join(wrong))
+
+
+@case
+def shipped_walk_reversed():
+    walk = shipped_walk()
+    made = {"forward-walk": walk, "back-walk": copied(walk, "back-walk", direction=180)}
+    stride = float(walk.times[-1])
+    got = play().transition_of(made, table(), "forward-walk", "back-walk", np.array([1.0, 2.25 * stride]),
+                               switch_at=1.25 * stride)
+    expect(len(got) == 2, f"one sample for each moment: {len(got)}")
+    # stance share .625 - old phase .25 = .375
+    near(got[1].joints, play().pose_of(made, table(), "back-walk", .375 * stride).joints, "the phase is mirrored")
+
+
+@case
+def mirrored_contacts():
+    walk = copied(shipped_walk(), "forward-walk", mirror="twin")
+    twin = play()._expanded({"forward-walk": walk})["twin"]
+    expect(twin.meta["contacts"] == {"left": [[.5, 1.125]], "right": [[0, .625]]}, f"{twin.meta['contacts']}")
+    near(twin.rotations["thigh-l"], walk.rotations["thigh-r"] * (1, -1, -1, 1), "the joint tracks are swapped")
+    one = copied(walk, "forward-walk", contacts={"right": [[0, .5]]})
+    expect(play()._expanded({"forward-walk": one})["twin"].meta["contacts"] == {"left": [[0, .5]]},
+           "a foot that is not named stays unnamed")
+    bare = dataclasses.replace(walk, meta={key: value for key, value in walk.meta.items() if key != "contacts"})
+    expect("contacts" not in play()._expanded({"forward-walk": bare})["twin"].meta, "no contacts are made up")
+
+
+@case
+def feet_through_a_reversal():
+    # The strafes here are mirrored walks of gaitlib. The tuned strafes will differ from them in the distance
+    # covered, not in the half cycle by which a mirrored gait lands later.
+    feet_through([("left-walk", "right-walk", .875), ("right-walk", "left-walk", .875),
+                  ("forward-walk", "back-walk", .375), ("back-walk", "forward-walk", .375)])
+
+
+@case
+def feet_through_a_change_of_sector():
+    right = [("forward-walk", "right-walk"), ("right-walk", "forward-walk"),
+             ("back-walk", "right-walk"), ("right-walk", "back-walk")]
+    feet_through([(first, second, .75) for first, second in right]
+                 + [(first, second, .25) for first, second in
+                    (("forward-walk", "left-walk"), ("left-walk", "forward-walk"), ("back-walk", "left-walk"))])
+    made = walks()
+    feet = feet_of(made)
+    half_fade = kit.contract("clip_format")["blends"]["gait"]["seconds"] / 2
+    for first, second in right:
+        length = float(made.get(first, made["left-walk"]).times[-1])
+        for phase in PHASES:
+            switch_at = (1 + phase) * length
+            old, new = sampled(made, first, second, switch_at + half_fade, switch_at)
+            # half way between two stances' ends, so that rounding cannot turn a foot that stands into one that swings
+            expect(alike(feet, first, old + 1e-6, second, new + 1e-6) == 2,
+                   f"{first} to {second} at {phase}, in the fade: phases {old:.3f} and {new:.3f}")
+
+
+@case
+def change_to_its_own_mirror():
+    # The shipped walk is the same on both sides, half a stride apart: in step, no joint turns differently.
+    # During a fade the figure is set on the ground, which moves its height, so only the turns are compared.
+    walk = copied(shipped_walk(), "forward-walk", mirror="twin")
+    made = {"forward-walk": walk}
+    worst = 0.0
+    for switch_at in (PHASES + 1) * float(walk.times[-1]):
+        moments = switch_at + np.array([0, .05, .1, .15, .3])
+        got = play().transition_of(made, table(), "forward-walk", "twin", moments, switch_at=switch_at)
+        for moment, sample in zip(moments, got):
+            alone = play().pose_of(made, table(), "forward-walk", moment).joints
+            worst = max(worst, np.abs(sample.joints[:, :3, :3] - alone[:, :3, :3]).max())
+    expect(worst < 1e-3, f"the legs change by {worst:.3g}")
+
+
+@case
+def gait_without_a_landing():
+    for feet in ({"right": [[0, .6]]}, {"left": [], "right": [[0, .6]]}):
+        made = walks()
+        made["forward-walk"].meta["contacts"] = feet
+        for other in ("back-walk", "left-walk"):
+            for first, second in (("forward-walk", other), (other, "forward-walk")):
+                refused(lambda: play().transition_of(made, table(), first, second, np.array([1.0]), switch_at=.5),
+                        f"{first} to {second} with {feet}")
 
 
 def main() -> int:
