@@ -1,8 +1,6 @@
 """The shipped body of the player: closed, on the rig, on its form, in its regions, and whole when its joints bend.
 
 Every gate has a broken sibling made in memory that must fail it.
-The form is measured on the left half, where body_field is what it is meant to be, and again on both halves as they
-are: its triangles are not mirrored exactly. Integration item I0 removes that second measure's exception.
 Usage: python check_human.py [--full]
 """
 from __future__ import annotations
@@ -25,9 +23,6 @@ GATE = "quick"
 SHIPPED = "animations/players/human.glb"
 TRIANGLES, BYTES, TOGETHER = 18_000, 1_500_000, 8_000_000
 DENSITY = 48                    # texels per unit
-# Until integration item I0 repairs body_field, its right half may be this far off at the parts on the middle plane.
-# I0 removes this exception, and both halves are then measured as they are.
-CENTRE_PARTS, RIGHT_HALF = ("torso", "neck"), .011
 # figure 8 asks 2.6 and 6 of the finished body; here the bound only tells a torn skin from a stretched one.
 TEAR = 12.0
 # where a region may lie: name without its side -> (lowest, highest) of a measure in `measures`
@@ -152,26 +147,19 @@ def allowed(points: np.ndarray) -> np.ndarray:
 
 
 def form_gate(mesh, rig, report: list[str] | None = None) -> list[str]:
-    form = kit.load_body_form()
-    field, centre = kit.body_field(form), kit.body_field(form, CENTRE_PARTS)
+    field = kit.body_field(kit.load_body_form())
     places, faces = welded(mesh.positions, mesh.faces)
     problems = []
     for what, points in (("points", places), ("triangle middles", places[faces].mean(1))):
-        left = np.where(points[:, :1] < 0, points * (-1, 1, 1), points)
-        for half, seen in (("left", left), ("as they are", points)):
-            gap, limit = np.abs(field(seen)), allowed(left)     # the places are of the left side
-            over = np.flatnonzero(gap > limit)
-            if report is not None:
-                report.append(f"form: {what} {half} at most {gap.max():.4f}, {len(over)} over the tolerance")
-            if half == "as they are" and len(over):
-                # a place is a centre part's when such a part makes the surface at its mirror image
-                excused = ((seen[over, 0] < 0) & (gap[over] <= RIGHT_HALF)
-                           & (np.abs(centre(left[over])) <= limit[over]))
-                over = over[~excused]
-            if len(over):
-                worst = over[np.argmax(gap[over] - limit[over])]
-                problems.append(f"form: {len(over)} {what} {half} leave the tolerance, {gap[worst]:.4f} of "
-                                f"{limit[worst]:.4f} at {np.round(points[worst], 3).tolist()}")
+        gap = np.abs(field(points))
+        limit = allowed(np.abs(points) * (1, 0, 0) + points * (0, 1, 1))     # the places are of the left side
+        over = np.flatnonzero(gap > limit)
+        if report is not None:
+            report.append(f"form: {what} at most {gap.max():.4f}, {len(over)} over the tolerance")
+        if len(over):
+            worst = over[np.argmax(gap[over] - limit[over])]
+            problems.append(f"form: {len(over)} {what} leave the tolerance, {gap[worst]:.4f} of "
+                            f"{limit[worst]:.4f} at {np.round(points[worst], 3).tolist()}")
     return problems
 
 

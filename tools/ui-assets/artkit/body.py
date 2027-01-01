@@ -99,13 +99,18 @@ def _part(name: str, rings: tuple[Ring, ...], joints: int) -> _Part:
     weights = np.concatenate(dense + [np.stack((dense[0].mean(0), dense[-1].mean(0)))])
     k = np.arange(SAMPLES)
     n = (k + 1) % SAMPLES
+    # The mirror image of a quad splits it along its other diagonal: that is every quad of a right limb, and of a part
+    # on the middle plane each column of quads on its right.
+    if name.endswith(("-l", "-r")):
+        other = np.full(SAMPLES, name.endswith("-r"))
+    else:
+        across = sum(loop[:, 0] for loop in loops)
+        other = across + across[n] < 0
     faces = []
     for low in range(0, SAMPLES * (len(rings) - 1), SAMPLES):
         high = low + SAMPLES
-        if name.endswith("-r"):      # the mirror image of the left side splits each quad along its other diagonal
-            faces += [np.stack((low + k, high + k, low + n), 1), np.stack((high + k, high + n, low + n), 1)]
-        else:
-            faces += [np.stack((low + k, high + k, high + n), 1), np.stack((low + k, high + n, low + n), 1)]
+        faces += [np.stack((low + k, high + k, np.where(other, low + n, high + n)), 1),
+                  np.stack((np.where(other, high + k, low + k), high + n, low + n), 1)]
     first, last = SAMPLES * len(rings), SAMPLES * len(rings) + 1
     top = SAMPLES * (len(rings) - 1)
     faces += [np.stack((np.full(SAMPLES, first), k, n), 1), np.stack((np.full(SAMPLES, last), top + n, top + k), 1)]
