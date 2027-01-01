@@ -11,7 +11,8 @@
 // uCameraPosition is the FOG origin (the isometric focus), not the eye; the sky takes the real eye as its own uniform.
 // uFogHeight: x height-fog amount 0..0.9 (0 = off: exactly the distance-only fog), y falloff per world unit (1 / scale height),
 //             z reference height offset added to the fog origin's Y, w 0. See dreamFogTransmittance.
-// uLightingParams: x exposure, y actor brightness floor, z actor ambient scale (enemyFragment.glsl), w 0.
+// uLightingParams: x exposure, y actor brightness floor, z actor ambient scale (enemyFragment.glsl),
+// w share of the figure light by hour (uFigureLight in pointLights.glsl).
 layout(std140) uniform FrameLighting {
     vec4 uSunDirection; vec4 uSunColor; vec4 uMoonDirection; vec4 uMoonColor;
     vec4 uAmbientSky; vec4 uAmbientGround; vec4 uFogColor; vec4 uCameraPosition; vec4 uLightingParams;

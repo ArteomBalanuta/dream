@@ -74,10 +74,11 @@ F64 = np.float64
 
 # --------------------------------------------------------------------------- engine constants (C#, VERIFIED)
 
-NOON_SUN_ELEVATION_DEG = 60.0                       # SkyModelKeyframes.NoonSunElevationDegrees
-REFERENCE_NOON_SUN = (-0.28571430, 0.42857143, -0.85714287)   # FrameLighting.ReferenceNoon.SunDirection.xyz
+NOON_SUN_ELEVATION_DEG = 50.0                       # SkyModelKeyframes.NoonSunElevationDegrees
+NOON_SUN_AZIMUTH_DEG = 15.0                         # SkyModelKeyframes.NoonSunAzimuthDegrees, from +X towards +Z
+MOON_AZIMUTH_TURN_DEG = 60.0                        # SkyModelKeyframes.MoonAzimuthTurnDegrees, from +X towards +Z
 DAY_SUN_COLOUR = (1.00, 0.98, 0.94)                 # SkyModelKeyframes.DaySunColor
-DAY_SUN_INTENSITY = 0.82
+DAY_SUN_INTENSITY = 0.93
 DAY_AMBIENT_SKY = (0.20, 0.22, 0.26)
 NIGHT_AMBIENT_SKY = (0.016, 0.024, 0.048)
 NIGHT_AMBIENT_GROUND = (0.006, 0.007, 0.013)
@@ -150,11 +151,9 @@ class Env:
 
 
 def noon_sun_direction() -> np.ndarray:
-    """SkyModelKeyframes.ComputeNoonSunDirection: the legacy azimuth lifted to 60 degrees."""
-    legacy = _v(REFERENCE_NOON_SUN)
-    azimuth = _unit((legacy[0], 0.0, legacy[2]))
-    e = math.radians(NOON_SUN_ELEVATION_DEG)
-    return _unit(azimuth * math.cos(e) + _v((0.0, 1.0, 0.0)) * math.sin(e))
+    """SkyModelKeyframes.ComputeNoonSunDirection."""
+    a, e = math.radians(NOON_SUN_AZIMUTH_DEG), math.radians(NOON_SUN_ELEVATION_DEG)
+    return _unit((math.cos(e) * math.cos(a), math.sin(e), math.cos(e) * math.sin(a)))
 
 
 def sun_direction_at(hour: float) -> np.ndarray:
@@ -166,7 +165,7 @@ def sun_direction_at(hour: float) -> np.ndarray:
 
 
 def night_moon_intensity() -> float:
-    """SkyModelKeyframes.ComputeNightMoonIntensity. DERIVED; the self-test checks it against the spec's 0.0660."""
+    """SkyModelKeyframes.ComputeNightMoonIntensity. DERIVED; the self-test checks it against 0.0749."""
     noon = noon_sun_direction()
     up_facing = _v(DAY_AMBIENT_SKY) + _v(DAY_SUN_COLOUR) * (noon[1] * DAY_SUN_INTENSITY)
     target = DEFAULT_NIGHT_BRIGHTNESS * float(_v(LUMA) @ up_facing)
@@ -180,7 +179,9 @@ def night_env(hour: float = 22.0) -> Env:
     if not (hour >= 20.0 or hour <= 4.0):
         raise ValueError(f"hour {hour} is not inside the Night keyframe band (20:00-04:00)")
     sun = sun_direction_at(hour)
-    moon = -sun
+    turn = math.radians(MOON_AZIMUTH_TURN_DEG)  # SkyModel.MoonDirectionFor
+    c, s = math.cos(turn), math.sin(turn)
+    moon = -np.array([sun[0] * c - sun[2] * s, sun[1], sun[0] * s + sun[2] * c])
     moon_i = night_moon_intensity() * _smoothstep(LIGHT_FADE_BELOW, LIGHT_FADE_ABOVE, float(moon[1]))
     dirs = (Directional(tuple(moon), tuple(_v(MOON_TINT) * moon_i)),)
     return Env(NIGHT_AMBIENT_SKY, NIGHT_AMBIENT_GROUND, NIGHT_ACTOR_AMBIENT_SCALE,
@@ -574,11 +575,11 @@ def check_contract_against_shaders(shader_dir=None, doc: str | None = None) -> i
 def _selftest() -> None:
     env = night_env(22.0)
     moon = env.directionals[0]
-    assert abs(night_moon_intensity() - 0.0660) < 5e-4, night_moon_intensity()
+    assert abs(night_moon_intensity() - 0.0749) < 5e-4, night_moon_intensity()
     assert abs(env.floor - 0.0245) < 1e-9, env.floor
     assert env.ambient_scale == 1.5 and env.exposure == 1.0
     print(f"night 22:00  moon dir {tuple(round(float(x), 4) for x in moon.direction)} "
-          f"intensity {night_moon_intensity():.4f} (spec 0.0660)  floor {env.floor:.4f} (spec 0.0245)")
+          f"intensity {night_moon_intensity():.4f} (expected 0.0749)  floor {env.floor:.4f} (spec 0.0245)")
 
     # ambient endpoints: a straight-up normal gets the sky, a straight-down one the ground
     n = np.array([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]])

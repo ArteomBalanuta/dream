@@ -13,6 +13,8 @@ public partial class PlayScene
 
     partial void CollectLampLights(LightCollector lights, in WorldSessionPresentationState presentation)
     {
-        _lampLights.Collect(presentation.VisibleWorld, presentation.Camera.Position, lights, FireClockSeconds);
+        _producedLights.Clear();
+        _lampLights.Collect(presentation.VisibleWorld, presentation.Camera.Position, _producedLights, FireClockSeconds);
+        AddByDay(lights, _producedLights.Lights, _dayLook.FireShare);
     }
 }
