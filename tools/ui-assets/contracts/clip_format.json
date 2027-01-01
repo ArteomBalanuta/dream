@@ -101,9 +101,16 @@
     "foot": {"flex": [-70, 70], "side": [-30, 30], "twist": [-35, 35]},
     "toe": {"flex": [-65, 65], "side": [0, 0], "twist": [0, 0]}
   },
+  "jointRangeExceptions": [
+    {
+      "names": "^die-[a-z0-9-]+$",
+      "jointRange": {"pelvis": {"flex": [-90, 90], "side": [-15, 15]}},
+      "value": "in clips whose whole name matches names, these limits replace those of jointRange and every other limit holds; the pelvis carries the whole body, so its turn bends no skin, and poses made from the ends of jointRange leave it out"
+    }
+  ],
   "jointRangeSums": [{"joints": ["spine1", "spine2"], "twist": 72, "bend": 60}],
   "blends": {
-    "gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": true, "startPhase": 0, "value": "the shared phase is counted from each gait's landing, see gait-reversal; new phase = (new landing + old phase - old landing) modulo 1"},
+    "gait": {"seconds": 0.25, "easing": "smoothstep", "matchPhase": true, "startPhase": 0, "value": "the shared phase is counted from each gait's landing, see gait-reversal; new phase = (new landing + old phase - old landing) modulo 1"},
     "idle-to-gait": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0.67},
     "idle-to-gait-right": {
       "seconds": 0.2,
@@ -113,7 +120,7 @@
       "value": "travel to the right, -45 to -135 degrees from facing"
     },
     "gait-reversal": {
-      "seconds": 0.2,
+      "seconds": 0.25,
       "easing": "smoothstep",
       "matchPhase": false,
       "startPhase": 0,
@@ -122,16 +129,16 @@
       "value": "travel turns by more than overDegrees; new phase = (new landing + stance share of the running gait - (old phase - old landing)) modulo 1; a gait's landing is the start of the left foot's first stance"
     },
     "landing-run": {
-      "seconds": 0.12,
+      "seconds": 0.16,
       "easing": "smoothstep",
       "matchPhase": false,
       "startPhase": 0.02,
       "value": "landing while moving, together with the additive clip jump-land-run; startPhase is counted from the gait's landing"
     },
     "gait-to-idle": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
-    "takeoff": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "takeoff": {"seconds": 0.18, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "fall": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
-    "landing": {"seconds": 0.08, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "landing": {"seconds": 0.12, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "landing-out": {"seconds": 0.2, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "action-in": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "action-out": {"seconds": 0.14, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
@@ -143,7 +150,7 @@
     "enemy-bite-out": {"seconds": 0.14, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "enemy-hit": {"seconds": 0.08, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "enemy-death": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
-    "death-in": {"seconds": 0.1, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
+    "death-in": {"seconds": 0.18, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "death-out": {"seconds": 0, "easing": "smoothstep", "matchPhase": false, "startPhase": 0},
     "inertial": {"seconds": 0.25, "easing": "inertial", "matchPhase": false, "startPhase": 0}
   },
