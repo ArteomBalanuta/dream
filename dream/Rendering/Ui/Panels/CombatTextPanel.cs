@@ -1,22 +1,31 @@
 using Dream.Rendering.Hud;
 using Dream.Simulation.Combat;
+using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Ui.Panels;
 
-// Floating damage numbers drawn from the digit atlas (dmg.0 to dmg.9, two-channel mask: R fill, G rim).
-// Reads HudView.CombatText, whose states carry ScreenAnchor already projected by the renderer.
-// Motion per number: it starts large, shrinks to a floor within 0.15 s, rises on an ease-out curve and
-// fades over the last quarter of 1.4 s. The newest number is drawn last (on top), and within one target
-// an older number is held at least 0.8 of its own height above the next newer one, so settled rows
-// stay readable. Allocates nothing: the draw order and positions live on the stack.
+// Floating combat text drawn from the damage atlas (digits, plus and the letters of Miss; two-channel
+// mask: R fill, G rim). Reads HudView.CombatText, whose states carry ScreenAnchor and FigurePixels
+// already projected by the renderer. Motion per number: it pops and settles within 0.15 s, rises one
+// figure height on an ease-out curve and fades over the second half of 1.4 s. Hits spread sideways
+// into lanes. The newest number is drawn last (on top), and within one target an older number is held
+// far enough above the next newer one that little of it is covered. Allocates nothing: the draw order
+// and positions live on the stack.
 public static class CombatTextPanel
 {
     // More numbers than this in one frame are not drawn (the system pools 150, 12 per target).
     public const int MaxDrawn = 256;
 
-    // The digit sprites are 48 x 64 texels with a monospaced advance of 44 texels.
+    // The digit sprites (and plus) are 48 x 64 texels with a monospaced advance of 44 texels. The
+    // letters are 44 texels high, cut at the same scale, and advance by their own width.
     private const float AdvanceOverHeight = 44f / 64f;
+    private const float WidthOverHeight = 48f / 64f;
+    private const float LetterOverHeight = 44f / 64f;
+
+    // An older number's baseline stands at least this far above the next newer one's: the first in its
+    // own height, or the newer number's height less the second.
     private const float PitchOverHeight = 0.8f;
+    private const float CoverOverHeight = 0.2f;
 
     private static readonly UiColor RegularFill = new(0xFD, 0xB4, 0x42, 255);
     private static readonly UiColor RegularRim = new(0x4A, 0x18, 0x00, 255);
@@ -53,17 +62,20 @@ public static class CombatTextPanel
 
         // Newest to oldest: where each number's baseline sits after the pitch guard.
         Span<float> baseline = stackalloc float[MaxDrawn];
+        Span<float> heights = stackalloc float[MaxDrawn];
         for (int k = count - 1; k >= 0; k--)
         {
             FloatingCombatTextRenderState state = states[order[k]];
-            float size = pixelScale * state.SizeFactor;
-            float fill = FloatingCombatTextMotion.ClassicFillPixels(state.AgeSeconds, state.Kind) * size;
-            float y = state.ScreenAnchor.Y - (FloatingCombatTextMotion.ClassicRisePixels(state.AgeSeconds) * size);
+            float fill = FloatingCombatTextMotion.ClassicFillPixels(state.AgeSeconds, state.Kind) * pixelScale * state.SizeFactor;
+            float figure = state.FigurePixels > 0f
+                ? state.FigurePixels
+                : FloatingCombatTextMotion.ClassicReferenceFigurePixels * pixelScale;
+            float y = state.ScreenAnchor.Y - FloatingCombatTextMotion.ClassicRisePixels(state.AgeSeconds, figure);
             for (int j = k + 1; j < count; j++)
             {
                 if (states[order[j]].TargetId == state.TargetId)
                 {
-                    float limit = baseline[j] - (PitchOverHeight * fill);
+                    float limit = baseline[j] - Math.Max(PitchOverHeight * fill, heights[j] - (CoverOverHeight * fill));
                     if (y > limit)
                     {
                         y = limit;
@@ -74,6 +86,7 @@ public static class CombatTextPanel
             }
 
             baseline[k] = y;
+            heights[k] = fill;
         }
 
         // Oldest to newest: the newest is drawn last, on top.
@@ -86,60 +99,100 @@ public static class CombatTextPanel
                 continue;
             }
 
-            float size = pixelScale * state.SizeFactor;
-            float height = FloatingCombatTextMotion.ClassicFillPixels(state.AgeSeconds, state.Kind) * size;
-            DrawNumber(c, s, state, height, baseline[k], pixelScale, (byte)MathF.Round(alpha * 255f));
+            DrawNumber(c, s, state, heights[k], baseline[k], pixelScale, (byte)MathF.Round(alpha * 255f));
         }
     }
 
     private static void DrawNumber(IUiCanvas c, UiSpriteTable s, in FloatingCombatTextRenderState state, float height, float baseline, float pixelScale, byte alpha)
     {
         string text = state.Text;
-        int digits = 0;
+        float width = 0f;
+        float overhang = 0f;
         for (int i = 0; i < text.Length; i++)
         {
-            if (text[i] is >= '0' and <= '9')
+            if (TryGetGlyph(s, text[i], height, out _, out float glyphWidth, out _, out float advance))
             {
-                digits++;
+                width += advance;
+                overhang = glyphWidth - advance;
             }
         }
 
-        if (digits == 0 || height < 1f)
+        if (width <= 0f || height < 1f)
         {
             return;
         }
 
-        GetColors(state.Kind, out UiColor fill, out UiColor rim);
+        GetColors(state, out UiColor fill, out UiColor rim);
         fill = fill.WithAlpha(alpha);
         rim = rim.WithAlpha(alpha);
 
-        float advance = height * AdvanceOverHeight;
-        float width = height * 0.75f;
-        float jitter = ((int)(((ulong)state.SpawnOrder * 2654435761UL >> 16) % 7UL) - 3) * FloatingCombatTextMotion.ClassicJitterPixels * pixelScale / 3f;
-        float x = state.ScreenAnchor.X + jitter - (((digits - 1) * advance) + width) * 0.5f;
-        float top = baseline - height;
+        float x = state.ScreenAnchor.X + (Lane(state.SpawnOrder) * FloatingCombatTextMotion.ClassicLanePixels * pixelScale)
+            - ((width + overhang) * 0.5f);
 
         for (int i = 0; i < text.Length; i++)
         {
-            char ch = text[i];
-            if (ch is < '0' or > '9')
+            if (TryGetGlyph(s, text[i], height, out UiSprite sprite, out float glyphWidth, out float glyphHeight, out float advance))
             {
-                continue;
+                c.MaskGlyph(sprite, new UiRect(x, baseline - glyphHeight, glyphWidth, glyphHeight), fill, rim);
+                x += advance;
             }
-
-            if (s.TryGet(UiSpriteNames.Digit(ch - '0'), out UiSprite sprite))
-            {
-                c.MaskGlyph(sprite, new UiRect(x, top, width, height), fill, rim);
-            }
-
-            x += advance;
         }
     }
 
-    private static void GetColors(FloatingCombatTextKind kind, out UiColor fill, out UiColor rim)
+    // The sprite of a character and its size beside digits of the given height. False: nothing to draw.
+    private static bool TryGetGlyph(UiSpriteTable s, char ch, float height, out UiSprite sprite, out float width, out float glyphHeight, out float advance)
     {
-        switch (kind)
+        string? name = ch switch
         {
+            >= '0' and <= '9' => UiSpriteNames.Digit(ch - '0'),
+            '+' => UiSpriteNames.DamagePlus,
+            'M' => UiSpriteNames.DamageMissM,
+            'i' => UiSpriteNames.DamageMissI,
+            's' => UiSpriteNames.DamageMissS,
+            _ => null
+        };
+
+        sprite = default;
+        width = glyphHeight = advance = 0f;
+        if (name is null || !s.TryGet(name, out sprite))
+        {
+            return false;
+        }
+
+        if (ch is 'M' or 'i' or 's')
+        {
+            glyphHeight = height * LetterOverHeight;
+            width = glyphHeight * sprite.W / sprite.H;
+            advance = width;
+        }
+        else
+        {
+            glyphHeight = height;
+            width = height * WidthOverHeight;
+            advance = height * AdvanceOverHeight;
+        }
+
+        return true;
+    }
+
+    // Sideways place of a number in lane widths, so that hits in a row spread around the anchor.
+    private static float Lane(long spawnOrder) => ((((spawnOrder - 1) % 5) + 5) % 5) switch
+    {
+        1 => -1f,
+        2 => 1f,
+        3 => -0.5f,
+        4 => 0.5f,
+        _ => 0f
+    };
+
+    private static void GetColors(in FloatingCombatTextRenderState state, out UiColor fill, out UiColor rim)
+    {
+        switch (state.Kind)
+        {
+            case FloatingCombatTextKind.Regular:
+                fill = RegularFill;
+                rim = RegularRim;
+                break;
             case FloatingCombatTextKind.Critical:
                 fill = CriticalFill;
                 rim = CriticalRim;
@@ -149,9 +202,12 @@ public static class CombatTextPanel
                 rim = IncomingRim;
                 break;
             default:
-                fill = RegularFill;
-                rim = RegularRim;
+                Vector4 color = state.Style.Color;
+                fill = new UiColor(ToByte(color.X), ToByte(color.Y), ToByte(color.Z), 255);
+                rim = new UiColor((byte)(fill.R / 4), (byte)(fill.G / 4), (byte)(fill.B / 4), 255);
                 break;
         }
     }
+
+    private static byte ToByte(float channel) => (byte)MathF.Round(Math.Clamp(channel, 0f, 1f) * 255f);
 }

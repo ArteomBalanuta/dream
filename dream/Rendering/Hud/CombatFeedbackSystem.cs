@@ -1,3 +1,4 @@
+using OpenTK.Mathematics;
 using Dream.Simulation.Combat;
 using Dream.Simulation.Runtime;
 
@@ -37,6 +38,18 @@ public sealed class CombatFeedbackSystem : IDisposable
     {
         _floatingText.CollectRenderStates(destination, tuning);
     }
+
+    // actorId is the client registry's id of the actor the number stands over.
+    public void ShowHeal(int actorId, Vector3 worldAnchor, int amount)
+    {
+        if (amount > 0)
+        {
+            _floatingText.Spawn(actorId, worldAnchor, $"+{amount}", FloatingCombatTextKind.Heal);
+        }
+    }
+
+    public void ShowMiss(int actorId, Vector3 worldAnchor) =>
+        _floatingText.Spawn(actorId, worldAnchor, "Miss", FloatingCombatTextKind.Miss);
 
     public void Dispose()
     {

@@ -17,36 +17,33 @@ public static class FloatingCombatTextMotion
     // motion speed (ClassicReferenceMotionSpeed) and stretches with slower motion.
     public const float ClassicLifetime = 1.4f;
     public const float ClassicPopSeconds = 0.15f;
-    public const float ClassicFadeStartFraction = 0.75f;
+    public const float ClassicFadeStartFraction = 0.5f;
     public const float ClassicReferenceMotionSpeed = 0.6f;
     public const float ClassicRiseExponent = 2.2f;
-    public const float ClassicRiseBodies = 3.4f;
+    public const float ClassicReferenceFigurePixels = 98f;       // at 1080 lines, default camera
     public const float ClassicReferenceHeight = 1080f;
     public const float ClassicReferenceSizeMultiplier = 2.35f;
-    public const float ClassicSpawnFillPixels = 68f;
+    public const float ClassicSpawnFillPixels = 36f;
     public const float ClassicFloorFillPixels = 24f;
-    // One body (B) is the fill height plus rim: the fill is 0.8 of it.
-    public const float ClassicBodyPixels = ClassicSpawnFillPixels / 0.8f;
-    public const float ClassicRegularSpawnScale = 0.85f;
-    public const float ClassicJitterPixels = 3f;
-
-    public static float ClassicSpawnScale(FloatingCombatTextKind kind) =>
-        kind == FloatingCombatTextKind.Critical ? 1.0f : ClassicRegularSpawnScale;
+    public const float ClassicCriticalScale = 1.5f;
+    public const float ClassicLanePixels = 10f;
 
     // Fill height in pixels of a number of the given age: starts at its spawn size and shrinks to the
-    // floor within ClassicPopSeconds (quadratic ease-out), at 1080p tall and size factor 1.
+    // floor within ClassicPopSeconds (quadratic ease-out), at 1080p tall and size factor 1. A critical
+    // is ClassicCriticalScale times as tall at every age.
     public static float ClassicFillPixels(float ageSeconds, FloatingCombatTextKind kind)
     {
-        float spawn = ClassicSpawnFillPixels * ClassicSpawnScale(kind);
         float remaining = 1f - Math.Clamp(ageSeconds / ClassicPopSeconds, 0f, 1f);
-        return ClassicFloorFillPixels + ((spawn - ClassicFloorFillPixels) * remaining * remaining);
+        float fill = ClassicFloorFillPixels + ((ClassicSpawnFillPixels - ClassicFloorFillPixels) * remaining * remaining);
+        return kind == FloatingCombatTextKind.Critical ? fill * ClassicCriticalScale : fill;
     }
 
-    // Rise in pixels at 1080p tall and size factor 1: ease-out over the whole lifetime.
-    public static float ClassicRisePixels(float ageSeconds)
+    // Rise in screen pixels: one figure height over the whole lifetime, slowing all the way. The size
+    // setting and the window height do not enter; figurePixels already carries the window.
+    public static float ClassicRisePixels(float ageSeconds, float figurePixels = ClassicReferenceFigurePixels)
     {
         float t = Math.Clamp(ageSeconds / ClassicLifetime, 0f, 1f);
-        return ClassicRiseBodies * ClassicBodyPixels * (1f - MathF.Pow(1f - t, ClassicRiseExponent));
+        return figurePixels * (1f - MathF.Pow(1f - t, ClassicRiseExponent));
     }
 
     public static float ClassicAlpha(float ageSeconds)

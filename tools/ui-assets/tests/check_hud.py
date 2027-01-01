@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
@@ -20,6 +21,7 @@ import uiart as U  # noqa: E402
 ROOT = TOOLS.parents[1] / "dream" / "ui" / "hud"
 HUD = ROOT / "hud.json"
 CUR = ROOT / "cursors.json"
+ITEMS = ROOT.parent / "items" / "items.json"
 GEN = TOOLS / "gen_hud.py"
 TIP_PX = 1.5  # hotspot to the drawn point, art px
 NHP = ("normal", "hover", "pressed")
@@ -37,7 +39,7 @@ SIZES_U = {
     "hud.ministat.off": (16, 11), "hud.ministat.on": (16, 11),
     "exp.frame": (207, 10), "exp.trough": (199, 6), "exp.fill": (8, 5), "exp.tick": (1, 6), "exp.cup": (12, 12),
     "qwe.notch": (18, 14), "qwe.letter.q": (7, 10), "qwe.letter.w": (7, 10), "qwe.letter.e": (7, 10),
-    "skill.bracket": (32, 36), "skill.icon.default": (17, 26),
+    "skill.bracket": (32, 36), "skill.icon.default": (17, 26), "skill.bolt": (32, 32), "skill.mend": (32, 32),
     "skill.tile.normal": (19, 28), "skill.tile.hover": (19, 28), "skill.tile.disabled": (19, 28),
     "iconbtn.plinth": (101, 30), "icon.banner": (22, 22), "icon.lens": (22, 22), "icon.satchel": (22, 22),
     "chat.rock": (64, 64), "chat.post.left": (5, 44), "chat.post.right": (5, 44), "chat.rail": (64, 4),
@@ -483,9 +485,101 @@ def kind_self_test():
     return errs
 
 
+# The quickbar skill icons, measured at the tile sizes of a 1440x1024 and a 1280x720 window, on the tile ground.
+TILE_GROUND = (0x0C, 0x08, 0x07)
+TILE_PX = (40, 30)
+ICON_COVER = (0.07, 0.30)
+ICON_LUMA = (0.16, 0.36)   # around Cleave's 0.25
+ICON_P95 = 0.60
+ICON_IOU = 0.45
+ICON_DIFF = 8.0            # mean absolute colour difference over the whole tile, 0..255
+# per icon, (channel, minus channel, at least) of the mean colour: the hues of the cast effects
+ICON_HUES = {"skill.bolt": ((2, 1, 12), (0, 1, 5), (2, 0, 3)), "skill.mend": ((1, 0, 6), (1, 2, 12))}
+
+
+def on_tile(img, px):
+    """(RGB 0..255 over the tile ground, mask of the solid art) of a sprite box-filtered to a tile of px."""
+    a = img.astype(np.float32) / 255
+    a[..., :3] *= a[..., 3:]
+    d = np.dstack([np.asarray(Image.fromarray(a[..., i], "F").resize((px, px), Image.BOX)) for i in range(4)])
+    rgb = d[..., :3] * 255 + np.array(TILE_GROUND, np.float32) * (1 - d[..., 3:])
+    return rgb, d[..., 3] > 128 / 255
+
+
+def skill_icon_errors(icons):
+    """icons: sprite name -> RGBA. Each new icon sits in Cleave's range of brightness with its own hue, and
+    every pair of the icons has a clearly different silhouette and picture."""
+    errs = []
+    for px in TILE_PX:
+        tiles = {name: on_tile(img, px) for name, img in icons.items()}
+        for name, hues in ICON_HUES.items():
+            rgb, m = tiles[name]
+            at = f"{name} at {px} px"
+            if not ICON_COVER[0] <= m.mean() <= ICON_COVER[1]:
+                errs.append(f"{at}: covers {m.mean():.2f} of the tile, want {ICON_COVER[0]}..{ICON_COVER[1]}")
+            if not m.any():
+                continue
+            lum = luma(rgb)[m]
+            if not ICON_LUMA[0] <= lum.mean() <= ICON_LUMA[1]:
+                errs.append(f"{at}: mean luma {lum.mean():.2f}, want {ICON_LUMA[0]}..{ICON_LUMA[1]}")
+            if np.percentile(lum, 95) > ICON_P95:
+                errs.append(f"{at}: 95th percentile of luma {np.percentile(lum, 95):.2f}, want <= {ICON_P95}")
+            mean = rgb[m].mean(axis=0)
+            if any(mean[a] - mean[b] < need for a, b, need in hues):
+                errs.append(f"{at}: hue of mean colour {tuple(int(v) for v in mean)} is not its own")
+        names = list(tiles)
+        for x, y in ((x, y) for i, x in enumerate(names) for y in names[i + 1 :]):
+            (rx, mx), (ry, my) = tiles[x], tiles[y]
+            shared = (mx & my).sum() / max((mx | my).sum(), 1)
+            if shared > ICON_IOU:
+                errs.append(f"{x} and {y} at {px} px: silhouette IoU {shared:.2f}, want <= {ICON_IOU}")
+            diff = np.abs(rx - ry).mean()
+            if diff < ICON_DIFF:
+                errs.append(f"{x} and {y} at {px} px: picture differs by only {diff:.1f}, want >= {ICON_DIFF}")
+    return errs
+
+
+def check_skill_icons(errs, S):
+    icons = {name: S(name) for name in ICON_HUES}
+    icons["skill.cleave"] = U.sprite_pixels(ITEMS, "skill.cleave")
+    errs += skill_icon_errors(icons)
+
+
+def skill_icon_self_test():
+    """Each skill icon limit must be able to fail on a synthetic sprite."""
+    def art(rect, rgb):
+        img = np.zeros((128, 128, 4), np.uint8)
+        x, y, w, h = rect
+        img[y : y + h, x : x + w] = (*rgb, 255)
+        return img
+
+    violet, green, grey = (80, 60, 100), (60, 75, 40), (65, 65, 65)
+    good = {"skill.bolt": art((8, 8, 112, 20), violet), "skill.mend": art((8, 40, 112, 40), green), "skill.cleave": art((8, 92, 112, 24), grey)}
+    errs = []
+    if skill_icon_errors(good):
+        errs.append(f"self_test: three distinct skill icons were rejected: {skill_icon_errors(good)}")
+    bright = art((8, 8, 112, 20), violet)
+    bright[8:12, 8:120, :3] = 240
+    cases = (
+        ("covers", {"skill.bolt": art((8, 8, 32, 16), violet)}),
+        ("covers", {"skill.mend": art((0, 32, 128, 56), green)}),
+        ("mean luma", {"skill.bolt": art((8, 8, 112, 20), (30, 20, 40))}),
+        ("mean luma", {"skill.mend": art((8, 40, 112, 40), (120, 150, 80))}),
+        ("95th percentile", {"skill.bolt": bright}),
+        ("skill.bolt at 40 px: hue", {"skill.bolt": art((8, 8, 112, 20), grey)}),
+        ("skill.mend at 40 px: hue", {"skill.mend": art((8, 40, 112, 40), grey)}),
+        ("silhouette IoU", {"skill.mend": good["skill.bolt"]}),
+        ("differs by only", {"skill.bolt": art((8, 8, 112, 16), (48, 40, 56)), "skill.mend": art((8, 60, 112, 16), (40, 50, 30))}),
+    )
+    for word, change in cases:
+        if not any(word in e for e in skill_icon_errors({**good, **change})):
+            errs.append(f"self_test: a skill icon passed the '{word}' limit")
+    return errs
+
+
 def self_test():
     """Each attack gate must be able to fail on a synthetic sprite."""
-    errs = kind_self_test()
+    errs = kind_self_test() + skill_icon_self_test()
     blank = np.zeros((128, 128, 4), np.uint8)
     pointer = blank.copy()
     pointer[10:90, 10:60, 3] = 255
@@ -542,6 +636,7 @@ def main():
         for name in KIND_LIMITS:
             errs += kind_errors(name, C("cursor.pointer"), C(name), cur["sprites"][name]["pivot"])
         check_states(errs, S, C)
+        check_skill_icons(errs, S)
     if "--fast" not in sys.argv:
         import gen_hud
 

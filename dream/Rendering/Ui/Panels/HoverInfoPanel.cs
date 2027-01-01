@@ -63,9 +63,9 @@ public static class HoverInfoPanel
         _ => new UiColor(0x8A, 0x22, 0x20, 255)
     };
 
-    // True when Build has anything to draw for this state and info; the world label of the hovered actor yields
-    // to the panel when this holds. Build can still skip a frame on a nearly full batch or a non-finite pointer,
-    // which cannot be known when the labels are projected; then that actor shows neither for that frame.
+    // True when this state and info call for a panel. A hovered actor keeps its plate beside it. A ground item
+    // can still get none: Build leaves out one whose label is drawn, which is only known once the labels are
+    // placed, and one that has vanished. Build also skips a nearly full batch and a non-finite pointer.
     public static bool WillDraw(in HoverPanelState state, HoverInfo? info) =>
         state.Visible && float.IsFinite(state.Alpha) && state.Alpha > 0f && info is not null && !info.Target.IsNone;
 
@@ -74,6 +74,13 @@ public static class HoverInfoPanel
         HoverPanelState state = v.HoverPanel;
         HoverInfo? info = v.HoverInfo;
         if (!WillDraw(in state, info) || c.QuadHeadroom < ReserveQuads)
+        {
+            return;
+        }
+
+        // An item's label already says what the panel would. A vanished item gets none either: picking up a
+        // labelled one would otherwise flash the panel up while its last content is held.
+        if (info.Target.Kind == HoverKind.GroundItem && (info.Defeated || v.IsItemLabelled(info.Target.Id)))
         {
             return;
         }

@@ -2,6 +2,7 @@ using OpenTK.Mathematics;
 using Xunit;
 using Dream.Client.Presentation;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Ui;
 using Dream.Simulation.Enemies;
 
 namespace Dream.Tests.Rendering.Actors;
@@ -61,21 +62,68 @@ public class ActorWorldLabelBuilderTests
         Assert.Equal("Lv 1  87/100", label.HealthLabel);
     }
 
-    // The actor the hover info panel shows loses its floating label (the panel says the same thing);
-    // only that one, and only when asked.
+    // The hover info panel says more, but the plate stays where the eye is.
     [Fact]
-    public void AppendEnemyLabels_SkipsOnlyTheHoveredEnemy()
+    public void HoveredEnemy_KeepsItsPlate()
     {
         EnemyActor wolf = CreateEnemy("Wolf", new Vector3(2f, 0f, 3f), actorId: 2000, maxHealth: 100);
         EnemyActor bear = CreateEnemy("Bear", new Vector3(6f, 0f, 3f), actorId: 2001, maxHealth: 100);
-        List<WorldActorLabelState> labels = [];
 
-        ActorWorldLabelBuilder.AppendEnemyLabels([wolf, bear], labels, healthLabels: null, skipActorId: 2000);
-        Assert.Equal("Bear", Assert.Single(labels).DisplayName);
+        IReadOnlyList<WorldActorLabelState> labels = ActorWorldLabelBuilder.CreateEnemyLabels([wolf, bear]);
 
-        labels.Clear();
-        ActorWorldLabelBuilder.AppendEnemyLabels([wolf, bear], labels, healthLabels: null);
         Assert.Equal(2, labels.Count);
+        ActorPlate hovered = ActorPlateRule.Resolve(labels[0], new PlateFocus(2000, null, 0));
+        Assert.Equal(new ActorPlate(ShowName: true, ShowBar: true), hovered);
+    }
+
+    [Fact]
+    public void AppendRemotePlayerLabels_CarryWhatThePlateNeeds()
+    {
+        RemotePlayerPresentationState player = new(
+            7, "remote-1", "Remote One", new InterpolatedActorPose(Vector3.Zero, -Vector3.UnitZ), 87, 120, true, Level: 12);
+
+        WorldActorLabelState label = Assert.Single(ActorWorldLabelBuilder.CreateRemotePlayerLabels([player]));
+
+        Assert.Equal(7, label.ActorId);
+        Assert.Equal(12, label.Level);
+        Assert.Equal(87, label.CurrentHealth);
+        Assert.Equal(120, label.MaxHealth);
+        Assert.Equal(HoverDisposition.Friendly, label.Relation);
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, ClientScenePresenter.MaxDisplayLevel)]
+    [InlineData(int.MinValue, 1)]
+    public void AppendRemotePlayerLabels_ClampTheLevel(int level, int expected)
+    {
+        RemotePlayerPresentationState player = new(
+            7, "remote-1", "Remote One", new InterpolatedActorPose(Vector3.Zero, -Vector3.UnitZ), 1, 2, true, Level: level);
+
+        Assert.Equal(expected, Assert.Single(ActorWorldLabelBuilder.CreateRemotePlayerLabels([player])).Level);
+    }
+
+    [Fact]
+    public void AppendEnemyLabels_CarryWhatThePlateNeeds()
+    {
+        EnemyActor enemy = CreateEnemy("Wolf", new Vector3(2f, 0f, 3f), actorId: 2000, maxHealth: 100);
+        enemy.Combatant.ApplyDamage(13);
+
+        WorldActorLabelState label = Assert.Single(ActorWorldLabelBuilder.CreateEnemyLabels([enemy]));
+
+        Assert.Equal(2000, label.ActorId);
+        Assert.Equal(1, label.Level);
+        Assert.Equal(87, label.CurrentHealth);
+        Assert.Equal(100, label.MaxHealth);
+        Assert.Equal(HoverDisposition.Hostile, label.Relation);
+    }
+
+    [Fact]
+    public void AppendEnemyLabels_LeaveOutADeadEnemy()
+    {
+        EnemyActor enemy = CreateEnemy("Wolf", Vector3.Zero, actorId: 2000, maxHealth: 100);
+        enemy.Combatant.ApplyDamage(1000);
+
+        Assert.Empty(ActorWorldLabelBuilder.CreateEnemyLabels([enemy]));
     }
 
     private static EnemyActor CreateEnemy(string displayName, Vector3 position, int actorId, int maxHealth)
