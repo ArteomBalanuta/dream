@@ -69,6 +69,11 @@ internal sealed class HumanClipLibrary : IHumanClips
         ["toe"] = new(-65, 65, 0, 0, 0, 0),
     };
 
+    /// <summary>
+    /// Ranges that hold instead of those of <see cref="JointRanges"/> in clips whose whole name matches.
+    /// </summary>
+    internal static IReadOnlyList<(string Names, string Joint, JointRange Range)> JointRangeExceptions { get; } = [];
+
     // The kinds of clip the fields belong to. A file does not say which one it is: it has to fit one of them.
     private static readonly string[] ClipTypes = ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"];
 
@@ -153,6 +158,18 @@ internal sealed class HumanClipLibrary : IHumanClips
     public float Speed(int clip) => At(clip).Speed;
 
     public bool Loops(int clip) => At(clip).Loops;
+
+    /// <summary>Degrees from the facing, positive to the left; 0 for a clip that is no gait.</summary>
+    public float Direction(int clip) => 0f;
+
+    /// <summary>The phase at which the left foot of a gait lands; the right one lands half a cycle later.</summary>
+    public float Landing(int clip) => 0f;
+
+    /// <summary>The share of a gait's cycle each foot stands.</summary>
+    public float StanceShare(int clip) => .625f;
+
+    /// <summary>legs: led. The planted foot stays in the world and the velocity leads the next landing.</summary>
+    public bool LegsLed(int clip) => false;
 
     /// <summary>
     /// Whether a foot (0 left, 1 right) stands at a phase of the clip. A foot the clip does not name is planted all the
