@@ -173,7 +173,7 @@ def wave(axis, peak, keys=5):
 
 
 GAIT = {"version": 1, "kind": "loop", "layer": "body", "speed": 1.72, "direction": 0.0,
-        "contacts": {"foot-l": [[0.0, 0.55]], "foot-r": [[0.5, 1.05]]}}
+        "contacts": {"left": [[0.0, 0.55]], "right": [[0.5, 1.05]]}}
 SKILL = {"version": 1, "kind": "once", "layer": "body", "marks": [0.25, 0.5], "legs": "clip"}
 IDLE = {"version": 1, "kind": "loop", "layer": "body"}
 
@@ -273,7 +273,7 @@ def case_roundtrip_root_turn_without_track():
 
 
 def case_every_clip_type():
-    feet = {"foot-l": [[0.0, 1.0]], "foot-r": []}
+    feet = {"left": [[0.0, 1.0]], "right": []}
     base = {"version": 1, "layer": "body"}
     metas = {
         "gait": GAIT, "hold": {**base, "kind": "hold", "chest": "rig", "grip": "main"},
@@ -365,7 +365,7 @@ def case_refuse_key_and_time_limits():
 def case_refuse_bytes():
     # the joints of the rig cannot fill 96000 bytes in 160 keys; a long list of stances can
     def stances(count):
-        return plain(meta={**IDLE, "contacts": {"foot-l": [[0.0, 0.5]] * count}})
+        return plain(meta={**IDLE, "contacts": {"left": [[0.0, 0.5]] * count}})
 
     writes(stances(1000))
     no_write(stances(10000), "more than 96000 bytes")
@@ -523,7 +523,7 @@ def case_refuse_range_sum():
 
 
 def case_refuse_meta():
-    feet = {"foot-l": [[0.0, 0.5]]}
+    feet = {"left": [[0.0, 0.5]]}
     once = {"version": 1, "kind": "once", "layer": "body"}
     bad = {
         "no version": {"kind": "loop", "layer": "body"},
@@ -551,9 +551,9 @@ def case_refuse_meta():
         "marks that descend": {**SKILL, "marks": [0.5, 0.25]},
         "marks that are no list": {**SKILL, "marks": 0.5},
         "contacts that are no object": {**once, "contacts": [[0, 1]]},
-        "a contact of one number": {**once, "contacts": {"foot-l": [[0.5]]}},
-        "a contact that ends first": {**once, "contacts": {"foot-l": [[0.5, 0.25]]}},
-        "a contact that starts after the clip": {**once, "contacts": {"foot-l": [[1.5, 1.75]]}},
+        "a contact of one number": {**once, "contacts": {"left": [[0.5]]}},
+        "a contact that ends first": {**once, "contacts": {"left": [[0.5, 0.25]]}},
+        "a contact that starts after the clip": {**once, "contacts": {"left": [[1.5, 1.75]]}},
         "a fallback that is no name": {**IDLE, "fallback": "Idle 2"},
         "a mirror that is no text": {**IDLE, "mirror": 3},
     }
