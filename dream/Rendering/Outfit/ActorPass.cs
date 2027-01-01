@@ -53,7 +53,7 @@ internal sealed class ActorPass : IDisposable
         program.SetMatrix4("projection", projection);
         program.SetEquipmentSurface(Vector4.Zero);
         program.SetEquipmentDetail(Vector4.Zero);
-        program.SetEquipmentEye(Vector3.Zero);
+        program.SetEquipmentEye(eye);
         program.SetEmissiveFactor(Vector3.Zero);
         program.SetHasEmissiveTexture(false);
         program.SetEmissiveUvScroll(Vector2.Zero);
