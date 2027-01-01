@@ -30,7 +30,8 @@ public sealed class ShippedLimitTests(ITestOutputHelper output)
     private const float Frame = 1f / 60f;
 
     // How far above and below the ground a planted sole may be, world units.
-    private const float Above = .010f, Below = -.005f;
+    private const float Above = .010f;
+    internal const float Below = -.005f;
 
     [Theory]
     [InlineData(.35f)]

@@ -80,6 +80,41 @@ public sealed class ShippedChangeTests(ITestOutputHelper output)
         Assert.True(wrong.Count == 0, $"from {first}: {string.Join("; ", wrong)}");
     }
 
+    // A late snapshot of a remote player changes the speed in one frame: a lock pulled too far lets go over some frames,
+    // and what the legs cannot keep out of the ground the hips do.
+    [Theory]
+    [MemberData(nameof(Firsts))]
+    public void ASpeedThatJumpsInOneFrameNeitherJerksNorSinks(string first)
+    {
+        (_, float speed, float way) = Movements.Single(m => m.Name == first);
+        float[] before = new float[HumanJoints.Count];
+        float cycle = MotionMeasures.Steady(ShippedClips.Library, before, speed, way);
+        List<string> wrong = [];
+        float worst = 0f, lowest = 0f;
+        foreach ((string name, float nextSpeed, float nextWay) in Movements)
+        {
+            float[] own = [.. before];
+            MotionMeasures.Steady(ShippedClips.Library, own, nextSpeed, nextWay);
+            float deepest = 0f;
+            (float over, string where, _) = Change(speed, way, cycle, own, AtOnce, pose => deepest = MathF.Min(
+                deepest, MotionRig.Sole(pose, true).Concat(MotionRig.Sole(pose, false)).Min(point => point.Y)));
+            (worst, lowest) = (MathF.Max(worst, over), MathF.Min(lowest, deepest));
+            if (over > MotionMeasures.Jerk || deepest < ShippedLimitTests.Below)
+            {
+                wrong.Add($"to {name}: {over:0.0} degrees beyond the clips, {where}; a sole at {deepest:0.0000}");
+            }
+
+            void AtOnce(MotionCourse course)
+            {
+                course.Go(nextSpeed, nextWay);
+                course.Facts = course.Facts with { Velocity = new Vector3(course.Wanted.X, 0f, course.Wanted.Y) };
+            }
+        }
+
+        output.WriteLine($"{first}: {worst:0.0} degrees, the lowest sole at {lowest:0.0000}");
+        Assert.True(wrong.Count == 0, $"from {first}: {string.Join("; ", wrong)}");
+    }
+
     // The idle's variations come after 8 to 20 seconds of standing.
     [Fact]
     public void TheIdleAndItsVariationsChangeWithoutAJump()
@@ -159,7 +194,8 @@ public sealed class ShippedChangeTests(ITestOutputHelper output)
     }
 
     private static (float Over, string Where, float Slipped) Change(
-        float speed, float way, float cycle, float[] own, Action<MotionCourse> change)
+        float speed, float way, float cycle, float[] own, Action<MotionCourse> change,
+        Action<ActorPose>? look = null)
     {
         float worst = 0f, slipped = 0f;
         string where = string.Empty;
@@ -175,6 +211,7 @@ public sealed class ShippedChangeTests(ITestOutputHelper output)
             {
                 ActorPose pose = course.Step();
                 slide.Add(pose);
+                look?.Invoke(pose);
                 Quaternion[] now = MotionRig.Turns(pose);
                 (float over, int joint) = MotionMeasures.Over(own, before, now);
                 if (over > worst)

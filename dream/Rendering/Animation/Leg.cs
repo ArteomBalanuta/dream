@@ -118,18 +118,20 @@ internal sealed class Leg
 
     public LegTurns Turns(Quaternion[] turns) => new(turns[_thigh], turns[_shin], turns[_foot], turns[_toe]);
 
-    // Holds each joint to so far from where it was shown, on top of what the clip moved it in this frame. Whether one
-    // of them had to be held.
-    public bool Hold(Quaternion[] turns, in LegTurns shown, in LegTurns clipBefore, in LegTurns clip, float free) =>
-        Held(turns, _thigh, shown.Thigh, clipBefore.Thigh, clip.Thigh, free)
-        | Held(turns, _shin, shown.Shin, clipBefore.Shin, clip.Shin, free)
-        | Held(turns, _foot, shown.Foot, clipBefore.Foot, clip.Foot, free)
-        | Held(turns, _toe, shown.Toe, clipBefore.Toe, clip.Toe, free);
+    // Radians between two poses of the leg, in the order thigh, shin, foot, toes.
+    public static Vector4 Between(in LegTurns from, in LegTurns to) =>
+        new(Angle(from.Thigh, to.Thigh), Angle(from.Shin, to.Shin), Angle(from.Foot, to.Foot), Angle(from.Toe, to.Toe));
 
-    private static bool Held(
-        Quaternion[] turns, int joint, Quaternion shown, Quaternion clipBefore, Quaternion clip, float free)
+    // Holds each joint to so far from where it was shown. Whether one of them had to be held.
+    public bool Hold(Quaternion[] turns, in LegTurns shown, Vector4 most) =>
+        Held(turns, _thigh, shown.Thigh, most.X)
+        | Held(turns, _shin, shown.Shin, most.Y)
+        | Held(turns, _foot, shown.Foot, most.Z)
+        | Held(turns, _toe, shown.Toe, most.W);
+
+    private static bool Held(Quaternion[] turns, int joint, Quaternion shown, float most)
     {
-        float most = free + Angle(clipBefore, clip), asked = Angle(shown, turns[joint]);
+        float asked = Angle(shown, turns[joint]);
         if (asked <= most)
         {
             return false;

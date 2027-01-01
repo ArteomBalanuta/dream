@@ -42,7 +42,7 @@ internal static class FootSolver
     private const float SlowEnough = .5f;
 
     // Clearance of a foot sent to another place.
-    private const float Clearance = .045f * Metre, ClearanceStep = .012f * Metre / Frame;
+    private const float Clearance = .045f * Metre, ClearanceStep = .012f * Metre / Frame, TravelClearance = .01f * Metre;
 
     // Out of reach.
     private const float LongestDrop = .055f * Metre, DropDown = .014f * Metre / Frame, DropUp = .30f * Metre;
@@ -63,10 +63,19 @@ internal static class FootSolver
     // one frame is held to this, and a foot in the air comes the rest of its way in the next.
     private const float FastestBend = 660f * MathF.PI / 180f;
 
-    // For this long after a change of movement no joint of a leg turns faster than this beyond what its clip does. A
+    // For this long after a change of movement no joint of a leg turns faster than this beyond its own stride. A
     // turn on the spot is no change: there the planted foot holds.
     private const float GiveWaySeconds = .7f;
     private const float FastestJoint = 9.5f * MathF.PI / 180f / Frame;
+
+    // The ground goes first: to stay out of it a joint may use up nearly all of the 12 degrees.
+    private const float MostJoint = 11.2f * MathF.PI / 180f / Frame;
+
+    // A jump of the speed by this, world units a second, is a change too: a late snapshot, no acceleration of a body.
+    private const float SpeedJump = .7f;
+
+    // The strides of the movement before count for this long after a change.
+    private const float FormerSeconds = .5f;
 
     // At take-off the body leaves at once; hips and feet stay behind for a moment, so the legs push.
     private const float PushOffSpeed = -4.9f * Metre, PushOffSeconds = .10f, FeetOffSeconds = .12f;
@@ -140,10 +149,7 @@ internal static class FootSolver
         }
 
         CarryTheHips(state, targets, seconds);
-        for (int foot = 0; foot < 2; foot++)
-        {
-            WriteLeg(state, in targets[foot], foot, seconds);
-        }
+        WriteLegs(state, targets, seconds);
     }
 
     // Targets ----------------------------------------------------------------------------------------
@@ -620,12 +626,15 @@ internal static class FootSolver
             // A foot that was sent elsewhere clears the ground on its way: higher the faster it travels, up from the
             // push and down to the landing.
             float toContact = state.Now.Move != BodyMove.Gait ? own.Place.Seconds - own.SettleAge
-                : target.Stands ? 0f
+                : target.Stands ? own.Place.Seconds - own.SettleAge
                 : target.ToContact;
             float pace = seconds > 0f ? Flat(ankle - own.Ankle).Length / seconds : 0f;
             own.Pace += (pace - own.Pace) * Rotations.Follow(seconds, .024f);
             float clear = MathF.Min(
                 MathF.Min(Clearance, .016f * own.Pace), Metre * MathF.Min(.9f * own.SettleAge, SetDown(toContact)));
+
+            // One that still travels is not there yet, however near the contact is: it does not skim the ground.
+            clear = MathF.Max(clear, MathF.Min(TravelClearance, .004f * own.Pace));
             own.Clearance = Math.Clamp(clear, own.Clearance - (ClearanceStep * seconds), own.Clearance + (ClearanceStep * seconds));
             ankle.Y += MathF.Max(0f, own.Clearance - leg.Lowest(ankle, turn, toe));
         }
@@ -785,7 +794,55 @@ internal static class FootSolver
 
     // Legs -------------------------------------------------------------------------------------------
 
-    private static void WriteLeg(HumanMotionState state, in Target target, int foot, float seconds)
+    // What a leg is asked for in this frame, in rig space.
+    private struct Aimed
+    {
+        public Vector3 Ankle;
+        public Quaternion Turn;
+        public float Toe;
+        public Vector3 Axis;
+        public float Reach;
+
+        // The bend of the knee is held between these.
+        public float LeastBend;
+        public float MostBend;
+
+        // How far each joint may turn from where it was shown: gladly, and to stay out of the ground.
+        public bool Limited;
+        public Vector4 Gladly;
+        public Vector4 Most;
+    }
+
+    // Both legs as far as their joints may turn, and never into the ground.
+    private static void WriteLegs(HumanMotionState state, Span<Target> targets, float seconds)
+    {
+        Span<Aimed> legs = stackalloc Aimed[2];
+        for (int foot = 0; foot < 2; foot++)
+        {
+            legs[foot] = AimLeg(state, in targets[foot], foot, seconds);
+        }
+
+        // What neither leg can keep out of the ground, the hips do: they come down no faster than a knee bends.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float sunk = MathF.Max(WriteLeg(state, in legs[0], 0), WriteLeg(state, in legs[1], 1));
+            if (state.Airborne || sunk < 1e-4f)
+            {
+                break;
+            }
+
+            state.Pelvis.Y += sunk;
+            state.PelvisDrop -= sunk;
+            state.PelvisHeight = state.Pelvis.Y;
+        }
+
+        for (int foot = 0; foot < 2; foot++)
+        {
+            KeepLeg(state, in legs[foot], foot);
+        }
+    }
+
+    private static Aimed AimLeg(HumanMotionState state, in Target target, int foot, float seconds)
     {
         ref FootState own = ref state.Feet[foot];
         Leg leg = Leg.Both[foot];
@@ -810,51 +867,126 @@ internal static class FootSolver
         own.KneeAge += seconds;
         own.KneeAxis = Rotations.Rotate(
             Rotations.FromVector(own.KneeSpin.At(own.KneeAge)) * Rotations.AboutY(own.KneeTurn), target.Knee);
-        LegTurns clipped = leg.Turns(state.Turns);
-        float clip = leg.Bend(state.Turns), least = 0f, most = MathF.PI;
+        Aimed aimed = new()
+        {
+            Ankle = ankle, Turn = turn, Toe = own.Toe, Axis = Rotations.Rotate(home, own.KneeAxis), Reach = target.Reach,
+            MostBend = MathF.PI,
+        };
+        float clip = leg.Bend(state.Turns);
         if (own.Bent && !own.Planted && !state.Airborne)
         {
             float free = (FastestBend * seconds) + MathF.Abs(clip - own.ClipBend);
-            (least, most) = (MathF.Max(own.Bend - free, 0f), own.Bend + free);
+            (aimed.LeastBend, aimed.MostBend) = (MathF.Max(own.Bend - free, 0f), own.Bend + free);
         }
 
-        Vector3 axis = Rotations.Rotate(home, own.KneeAxis);
-        own.Bend = leg.Write(state.Turns, state.Pelvis, ankle, turn, own.Toe, axis, target.Reach, least, most);
+        FollowFormer(state, ref own, seconds);
 
-        // The ground goes first: a knee held back never puts the sole under it.
-        if (most < MathF.PI && Sunk(state, leg, own.Toe))
+        // A new speed changes the gait without beginning a new movement, and a leg held back has still to catch up.
+        bool changes = state.Changed || MathF.Abs(state.Speed - state.LegSpeed) > .1f;
+        own.ChangeAge = changes ? 0f : own.ChangeAge + seconds;
+        if (own.Bent && !state.Fresh && (own.ChangeAge < GiveWaySeconds || own.Held))
         {
-            own.Bend = leg.Write(state.Turns, state.Pelvis, ankle, turn, own.Toe, axis, target.Reach);
+            Vector4 stride = Stride(state, leg, state.Now, state.Speed, seconds);
+            if (own.FormerAge < FormerSeconds)
+            {
+                stride = Vector4.ComponentMax(stride, Stride(state, leg, own.Former, own.FormerSpeed, seconds));
+            }
+
+            aimed.Limited = true;
+            aimed.Gladly = stride + new Vector4(FastestJoint * seconds);
+            aimed.Most = stride + new Vector4(MostJoint * seconds);
         }
 
-        // A new speed changes the gait without beginning a new movement.
-        bool changing = state.Now.Age < GiveWaySeconds || MathF.Abs(state.Speed - state.LegSpeed) > .1f;
-        if (own.Bent && !state.Fresh && changing
-            && leg.Hold(state.Turns, own.Shown, own.Clip, clipped, FastestJoint * seconds))
-        {
-            GiveWay(state, ref own, leg, axis, target.Reach);
-        }
-
-        (own.Shown, own.Clip) = (leg.Turns(state.Turns), clipped);
         (own.ClipBend, own.Bent) = (clip, true);
+        return aimed;
     }
 
-    // A leg that could not follow as fast as its foot asked leaves the foot where it got to: a lock pulled too far
-    // lets go over some frames.
-    private static void GiveWay(HumanMotionState state, ref FootState own, Leg leg, Vector3 axis, float reach)
+    // At a change the movement before goes on by itself, unseen: its legs turned as fast as they did, and may still.
+    private static void FollowFormer(HumanMotionState state, ref FootState own, float seconds)
     {
-        leg.Read(state.Turns, state.Pelvis, out _, out Vector3 ankle, out Quaternion turn, out float toe, out _);
-        // The ground goes first: a leg held back never puts the sole under it.
-        float lowest = leg.Lowest(ankle, turn, toe);
-        if (lowest < 0f && !state.Airborne && state.Now.Move != BodyMove.Air)
+        if (!state.Fresh && (state.Changed || MathF.Abs(state.Speed - own.LastSpeed) > SpeedJump))
         {
-            ankle.Y -= lowest;
-            leg.Write(state.Turns, state.Pelvis, ankle, turn, toe, axis, reach);
+            (own.Former, own.FormerSpeed, own.FormerAge) = (own.Last, own.LastSpeed, 0f);
         }
 
+        own.FormerAge += seconds;
+        if (own.Former.Move == BodyMove.Gait)
+        {
+            PoseSource gait = own.Former;
+            (gait.Clip, gait.Faster, gait.Share) = state.Moves.Pair(gait.Sector, own.FormerSpeed);
+            own.Former.Phase = (own.Former.Phase + (own.FormerSpeed * seconds / state.Stride(in gait))) % 1f;
+        }
+
+        (own.Last, own.LastSpeed) = (state.Now, state.Speed);
+    }
+
+    // How far the joints turn in this frame of a steady gait at this speed. While another speed or gait fades in, the
+    // poses change faster than any stride, and that is not for the legs to follow.
+    private static Vector4 Stride(HumanMotionState state, Leg leg, PoseSource gait, float speed, float seconds)
+    {
+        if (gait.Move != BodyMove.Gait)
+        {
+            return Vector4.Zero;
+        }
+
+        (gait.Clip, gait.Faster, gait.Share) = state.Moves.Pair(gait.Sector, speed);
+        float step = speed * seconds / state.Stride(in gait);
+        gait.Phase = (gait.Phase + (step / 2f)) % 1f;
+        PoseBlender.Sample(state, in gait, state.Scratch, out _);
+        LegTurns after = leg.Turns(state.Scratch);
+        gait.Phase = (gait.Phase - (2f * step) + 1f) % 1f;
+        PoseBlender.Sample(state, in gait, state.Scratch, out _);
+        return Leg.Between(leg.Turns(state.Scratch), after) / 2f;
+    }
+
+    // Writes the joints of a leg; gives back how deep the sole is still in the ground.
+    private static float WriteLeg(HumanMotionState state, in Aimed aimed, int foot)
+    {
+        ref FootState own = ref state.Feet[foot];
+        Leg leg = Leg.Both[foot];
+        leg.Write(
+            state.Turns, state.Pelvis, aimed.Ankle, aimed.Turn, aimed.Toe, aimed.Axis, aimed.Reach, aimed.LeastBend, aimed.MostBend);
+
+        // The ground goes first: a knee held back never puts the sole under it.
+        if (aimed.MostBend < MathF.PI && Sunk(state, leg) > 0f)
+        {
+            leg.Write(state.Turns, state.Pelvis, aimed.Ankle, aimed.Turn, aimed.Toe, aimed.Axis, aimed.Reach);
+        }
+
+        own.Held = aimed.Limited && leg.Hold(state.Turns, own.Shown, aimed.Gladly);
+        if (!own.Held)
+        {
+            return Sunk(state, leg);
+        }
+
+        float above = own.Planted ? 0f : MathF.Min(own.Clearance, TravelClearance);
+        for (int i = 0; i < 4 && !state.Airborne && Sunk(state, leg) + above > 1e-4f; i++)
+        {
+            leg.Read(state.Turns, state.Pelvis, out _, out Vector3 ankle, out Quaternion turn, out float toe, out _);
+            ankle.Y += above - leg.Lowest(ankle, turn, toe);
+            leg.Write(state.Turns, state.Pelvis, ankle, turn, toe, aimed.Axis, aimed.Reach);
+            leg.Hold(state.Turns, own.Shown, aimed.Most);
+        }
+
+        return Sunk(state, leg);
+    }
+
+    // What was written is where the next frame goes on from. A leg that could not follow as fast as its foot asked
+    // leaves the foot where it got to: a lock pulled too far lets go over some frames.
+    private static void KeepLeg(HumanMotionState state, in Aimed aimed, int foot)
+    {
+        ref FootState own = ref state.Feet[foot];
+        Leg leg = Leg.Both[foot];
+        own.Shown = leg.Turns(state.Turns);
+        own.Bend = leg.Bend(state.Turns);
+        if (!own.Held)
+        {
+            return;
+        }
+
+        leg.Read(state.Turns, state.Pelvis, out _, out Vector3 ankle, out Quaternion turn, out float toe, out _);
         Quaternion facing = Rotations.AboutY(state.Yaw);
         (own.Ankle, own.Turn, own.Toe) = (Rotations.Rotate(facing, ankle), facing * turn, toe);
-        own.Bend = leg.Bend(state.Turns);
         if (own.Planted)
         {
             own.Lock = own.Ankle + Rotations.Rotate(own.Turn, own.OnHeel ? leg.Heel : leg.Ball);
@@ -862,10 +994,11 @@ internal static class FootSolver
         }
     }
 
-    private static bool Sunk(HumanMotionState state, Leg leg, float toe)
+    // How deep the sole is in the ground; less than 0 above it.
+    private static float Sunk(HumanMotionState state, Leg leg)
     {
-        leg.Read(state.Turns, state.Pelvis, out _, out Vector3 ankle, out Quaternion foot, out _, out _);
-        return leg.Lowest(ankle, foot, toe) < 0f;
+        leg.Read(state.Turns, state.Pelvis, out _, out Vector3 ankle, out Quaternion foot, out float toe, out _);
+        return -leg.Lowest(ankle, foot, toe);
     }
 
     // The heel comes up over the standing toes until the leg reaches, a little in each frame.

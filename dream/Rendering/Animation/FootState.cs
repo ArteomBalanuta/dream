@@ -69,7 +69,17 @@ internal struct FootState
     public float ClipBend;
     public bool Bent;
 
-    // The leg's joints as shown last and as the clip had them.
+    // The leg's joints as shown last, and whether they could not follow.
     public LegTurns Shown;
-    public LegTurns Clip;
+    public bool Held;
+
+    // Since the last change of movement or speed.
+    public float ChangeAge;
+
+    // The movement and the speed of the last frame, and those before the last change with the time since.
+    public PoseSource Last;
+    public float LastSpeed;
+    public PoseSource Former;
+    public float FormerSpeed;
+    public float FormerAge;
 }

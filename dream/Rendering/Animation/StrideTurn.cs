@@ -9,8 +9,9 @@ internal static class StrideTurn
 {
     public const float Most = 50f * MathF.PI / 180f;
 
-    // 9 degrees in a frame of 60 Hz.
-    private const float FastestPerSecond = 540f * MathF.PI / 180f;
+    // 5 degrees in a frame of 60 Hz. The blend and the lean turn the pelvis too: with 9 a jump of speed and way together
+    // turned it by 15 more than any gait does.
+    private const float FastestPerSecond = 300f * MathF.PI / 180f;
 
     // The travel belongs to another sector; the turn goes home.
     private const float Foreign = 100f * MathF.PI / 180f;
