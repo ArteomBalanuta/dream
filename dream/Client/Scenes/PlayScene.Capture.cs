@@ -12,6 +12,7 @@ using Dream.Rendering.Hud;
 using Dream.Rendering.Models;
 using Dream.Rendering.Ui;
 using Dream.Rendering.Ui.Panels;
+using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
@@ -1220,6 +1221,11 @@ public partial class PlayScene
         preview.ShowGear(in gear, light);
         return $"[hud-capture] wear {PlayerEquipmentVisuals.Format(in gear)} light {light}";
     }
+
+    internal static string ApplyActStep(GearPreview preview, string step, ContentCatalog content, bool newFigure) =>
+        throw new NotImplementedException();
+
+    internal static string ApplyCrowdStep(string step, Action<int> show) => throw new NotImplementedException();
 
     // The corners of the new figure as drawn last, as world points; false, and nothing added, when it was not.
     internal static bool TryFigurePoints(IActorDrawFacts facts, List<Vector3> points)

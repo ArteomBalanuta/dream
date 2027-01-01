@@ -1,5 +1,6 @@
 using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
+using Dream.Simulation.Content;
 using Dream.Simulation.Inventory;
 
 namespace Dream.Client.Scenes;
@@ -75,4 +76,21 @@ internal static class HudCaptureWearStep
         light = lightOf(id);
         return true;
     }
+}
+
+internal static class HudCaptureActStep
+{
+    public static bool IsStep(string step) => throw new NotImplementedException();
+
+    public static bool TryRead(string step, ContentCatalog content, out bool off, out PreviewMoment moment, out string why) =>
+        throw new NotImplementedException();
+}
+
+internal static class HudCaptureCrowdStep
+{
+    public const int MaxPlayers = 8;
+
+    public static bool IsStep(string step) => throw new NotImplementedException();
+
+    public static bool TryRead(string step, out int players, out string why) => throw new NotImplementedException();
 }

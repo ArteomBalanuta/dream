@@ -61,7 +61,9 @@ internal enum HudCaptureVerb : byte
     CamFollow,
     CamReset,
     // wear:<id>|off shows one item on the local player, on screen only; HudCaptureWearStep reads the text.
-    Wear
+    Wear,
+    Act,
+    Crowd
 }
 
 // Keys a capture script can hold, by name (keys:w+space:30).
