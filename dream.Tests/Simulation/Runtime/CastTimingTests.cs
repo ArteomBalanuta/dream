@@ -37,37 +37,129 @@ public sealed class CastTimingTests
         Assert.Equal([(50, StrikeRig.Id(wolf))], rig.Hits);
     }
 
-    [Fact]
-    public void A_Changed_Mark_Moves_The_Hit()
+    // Along and aside of three places: covered at the first striking age, and reached only on the last one or
+    // after it. first is the age at which the area first covers the first place.
+    [Theory]
+    [InlineData("skill.whirlwind", 10, 30, 2f, 0f, -2f, 0f)]
+    [InlineData("skill.leap-slam", 50, 50, 3f, 1f, 3f, -1f)]
+    [InlineData("skill.ground-slam", 20, 44, 1f, 0f, 7.8f, 0f)]
+    [InlineData("skill.dash-strike", 5, 21, 0.7f, 0.7f, 5.8f, 0f)]
+    [InlineData("skill.multishot", 15, 22, 1.2f, 0f, 13.5f, 0f)]
+    [InlineData("skill.falling-star", 56, 56, 3f, 1f, 3f, -1f)]
+    [InlineData("skill.frost-nova", 18, 22, 2f, 0f, -4.8f, 0f)]
+    public void Each_Skill_Strikes_Only_In_Its_Window(
+        string key, int first, int last, float along, float aside, float lateAlong, float lateAside)
     {
         using StrikeRig rig = new(A, B);
-        EnemyActor wolf = rig.Enemy(4.5f);
-        Assert.True(ContentCatalog.Shipped.TryGetSkill(CastRig.Leap, out SkillDefinition? shipped));
-        SkillDefinition quick = shipped! with
+        EnemyActor early = rig.Enemy(along, aside);
+        // The two that are still to be moved in wait far aside.
+        EnemyActor onTheLast = rig.Enemy(0f, 20f);
+        EnemyActor after = rig.Enemy(0f, -20f);
+
+        rig.Cast(key);
+        rig.Until(first - 1);
+        Assert.Empty(rig.Hits);
+        // A skill with one striking age has the second enemy there for it.
+        bool once = first == last;
+        if (once)
+        {
+            rig.Move(onTheLast, lateAlong, lateAside);
+        }
+
+        rig.Until(first);
+        Assert.Equal(
+            once ? [(first, StrikeRig.Id(early)), (first, StrikeRig.Id(onTheLast))] : [(first, StrikeRig.Id(early))],
+            rig.Hits.OrderBy(hit => hit.Actor));
+        if (!once)
+        {
+            rig.Until(last - 1);
+            rig.Move(onTheLast, lateAlong, lateAside);
+        }
+
+        rig.Until(last);
+        rig.Move(after, lateAlong, lateAside);
+        rig.Until(80);
+
+        Assert.Equal([last], rig.Hits.Where(hit => hit.Actor == StrikeRig.Id(onTheLast)).Select(hit => hit.Age));
+        Assert.DoesNotContain(rig.Hits, hit => hit.Actor == StrikeRig.Id(after));
+        Assert.All(rig.Hits, hit => Assert.InRange(hit.Age, first, last));
+    }
+
+    [Fact]
+    public void Whirlwind_Does_Not_Strike_Between_Its_Turns()
+    {
+        using StrikeRig rig = new(A, B);
+        EnemyActor wolf = rig.Enemy(0f, 20f);
+        rig.Cast("skill.whirlwind");
+        rig.Until(10);
+        rig.Move(wolf, 2f);
+        rig.Until(29);
+        Assert.Empty(rig.Hits);
+        rig.Move(wolf, 0f, 20f);
+        rig.Until(30);
+        rig.Move(wolf, 2f);
+        rig.Until(80);
+
+        Assert.Empty(rig.Hits);
+    }
+
+    // The definition of a skill with other marks, handed to the start.
+    private static SkillDefinition Marked(string key, int lockTicks, params (SkillMarkKind Kind, int Tick)[] marks)
+    {
+        Assert.True(ContentCatalog.Shipped.TryGetSkill(key, out SkillDefinition? shipped));
+        return shipped! with
         {
             Timing = SkillTiming.Create(
-                SkillKind.LeapStrike,
-                [
-                    new SkillMark(SkillMarkKind.Depart, 10),
-                    new SkillMark(SkillMarkKind.HoldBegin, 16),
-                    new SkillMark(SkillMarkKind.HoldEnd, 30),
-                    new SkillMark(SkillMarkKind.Arrive, 40),
-                    new SkillMark(SkillMarkKind.End, 60)
-                ],
-                lockTicks: 40,
-                range: 7f)
+                shipped.Kind, [.. marks.Select(mark => new SkillMark(mark.Kind, mark.Tick))], lockTicks, shipped.Range)
         };
-        PlayerActionMessage request = rig.Rig.Request(A, 1, CastRig.Leap);
+    }
+
+    public static TheoryData<string> Moved => new()
+    {
+        "skill.whirlwind", "skill.leap-slam", "skill.ground-slam", "skill.dash-strike",
+        "skill.multishot", "skill.falling-star", "skill.frost-nova"
+    };
+
+    [Theory]
+    [MemberData(nameof(Moved))]
+    public void A_Changed_Mark_Moves_The_Hit(string key)
+    {
+        (SkillDefinition changed, float along, float aside, int[] ages) = key switch
+        {
+            "skill.whirlwind" => (Marked(key, 40,
+                (SkillMarkKind.Strike, 12), (SkillMarkKind.Strike, 26), (SkillMarkKind.End, 50)),
+                2f, 0f, new[] { 12, 26 }),
+            "skill.leap-slam" => (Marked(key, 40,
+                (SkillMarkKind.Depart, 10), (SkillMarkKind.HoldBegin, 16), (SkillMarkKind.HoldEnd, 30),
+                (SkillMarkKind.Arrive, 40), (SkillMarkKind.End, 60)), 4.5f, 0f, new[] { 40 }),
+            "skill.ground-slam" => (Marked(key, 12,
+                (SkillMarkKind.Strike, 12), (SkillMarkKind.WaveEnd, 30), (SkillMarkKind.End, 40)),
+                1f, 0f, new[] { 12 }),
+            "skill.dash-strike" => (Marked(key, 31,
+                (SkillMarkKind.Depart, 15), (SkillMarkKind.HoldBegin, 19), (SkillMarkKind.HoldEnd, 21),
+                (SkillMarkKind.Arrive, 31), (SkillMarkKind.End, 50)), 0.7f, 0.7f, new[] { 15 }),
+            "skill.multishot" => (Marked(key, 6,
+                (SkillMarkKind.Release, 6), (SkillMarkKind.End, 30)), 1.2f, 0f, new[] { 7 }),
+            "skill.falling-star" => (Marked(key, 10,
+                (SkillMarkKind.Release, 10), (SkillMarkKind.Impact, 20), (SkillMarkKind.End, 30)),
+                3f, 1f, new[] { 20 }),
+            _ => (Marked(key, 6,
+                (SkillMarkKind.Strike, 6), (SkillMarkKind.RingFull, 10), (SkillMarkKind.End, 30)),
+                0.5f, 0f, new[] { 7 })
+        };
+        using StrikeRig rig = new(A, B);
+        EnemyActor wolf = rig.Enemy(along, aside);
+        PlayerActionMessage request = rig.Rig.Request(A, 1, key);
 
         // Between two ticks: the next one is step 0 of the motion, and age 1 of the cast.
         AuthoritativeActionResult result = rig.Rig.Runtime.StartCast(
-            request, quick, rig.Rig.Seat(A), rig.Rig.Seat(A).LastAcceptedCommandSequence ?? 0);
+            request, changed, rig.Rig.Seat(A), rig.Rig.Seat(A).LastAcceptedCommandSequence ?? 0);
         Assert.True(result.Accepted, result.Rejection?.Reason);
-        rig.Until(39);
+        rig.Until(ages[0] - 1);
         Assert.Empty(rig.Hits);
-        rig.Until(60);
+        rig.Until(80);
 
-        Assert.Equal([(40, StrikeRig.Id(wolf))], rig.Hits);
+        Assert.Equal(ages.Select(age => (age, StrikeRig.Id(wolf))), rig.Hits);
     }
 
     // The attack button held from the tick of the start triggers nothing up to the lock's last age, and at once on
