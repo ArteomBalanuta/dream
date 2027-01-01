@@ -42,8 +42,10 @@ count and that test tells you to regenerate the GLB. Never retune one side by ha
    the tip path. Positions are in world metres: authored model metres times
    `FxSimulation.WorldMetresPerAuthoredMetre` (about 0.63). Painted cells are measured against the C# geometry by
    `FxArcGeometryTests` and `FxBladeTrailCellTests`.
-5. **Icon.** A sprite named after `iconKey` in `tools/ui-assets/gen_items.py` (`icon_skill_cleave`); the quickbar
-   resolves it (`QuickbarCleaveIconTests`).
+5. **Icon.** A sprite named after `iconKey`, on any UI sheet: `tools/ui-assets/gen_items.py` (`icon_skill_cleave`) or
+   `tools/ui-assets/gen_hud.py` (`skill_bolt`, `skill_mend`). It also needs a row in the asset plan
+   (`docs/superpowers/specs/2026-11-01-classic-mmo-ui/07-asset-plan.md`). The quickbar resolves it by name
+   (`QuickbarCleaveIconTests`, `QuickbarBoltMendIconTests`).
 
 ## Verify
 

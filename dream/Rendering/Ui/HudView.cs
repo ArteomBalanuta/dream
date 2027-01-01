@@ -24,15 +24,20 @@ public enum HudLabelClickKind : byte
 
 public readonly record struct HudLabelClick(HudLabelClickKind Kind, long Id);
 
-// Click, Tier and Dim only matter to the ground-item and NPC labels: a clickable label is built from its
-// Click, drawn in the colour of its Tier, and Dim greys it (an item another player holds a claim on).
+// A label without a Click is an actor's plate: its name, Level and health bar in the colour of its Relation.
+// A clickable one (ground item, NPC) is built from its Click: an item is drawn in the colour of its Tier, and
+// Dim greys it (an item another player holds a claim on). Hint is the key hint or "Claimed".
 public readonly record struct HudWorldLabel(
     Vector2 Screen,
     string Name,
-    string Health,
+    string Hint,
     HudLabelClick Click = default,
     ItemTier Tier = ItemTier.Common,
-    bool Dim = false);
+    bool Dim = false,
+    HoverDisposition Relation = HoverDisposition.Neutral,
+    int Level = 0,               // 0: no level is written
+    float? BarFill = null,       // 0..1; null: no bar
+    float BarTrail = 0f);        // 0..1; drawn when above BarFill
 
 // Everything the classic HUD reads for one frame. One instance is reused: HudViewBuilder refills it
 // (rebuilding rows only when status or the inventory snapshot changes). Panels only read it; the
@@ -62,6 +67,15 @@ public sealed class HudView
     // The clickable world label (ground item, NPC) the pointer rests on, written by WorldLabelsPanel during the
     // build and read by the scene next update: a label stands for its entity in the world hover.
     public HudLabelClick HoveredLabel { get; set; }
+
+    // The ground items whose label WorldLabelsPanel drew in this build: the hover panel leaves those out.
+    public void ClearLabelledItems() => _labelledItems.Clear();
+
+    public void MarkItemLabelled(long itemInstanceId) => _labelledItems.Add(itemInstanceId);
+
+    public bool IsItemLabelled(long itemInstanceId) => _labelledItems.Contains(itemInstanceId);
+
+    private readonly HashSet<long> _labelledItems = new();
 
     // True while a camera rotation drag is held (set by the scene each frame).
     public bool CameraDragging { get; set; }

@@ -2,6 +2,7 @@ using OpenTK.Mathematics;
 using Xunit;
 using Dream.Rendering.Hud;
 using Dream.Simulation.Combat;
+using Dream.Simulation.Runtime;
 
 namespace Dream.Tests.Rendering.Hud;
 
@@ -63,6 +64,28 @@ public class FloatingCombatTextMotionTests
 
 public class FloatingCombatTextSystemTests
 {
+    // The ImGui fallback draws the state's text with its scale, style colour and alpha.
+    [Fact]
+    public void HealsAndMisses_CarryTextSizeColourAndAlpha()
+    {
+        FloatingCombatTextSystem system = new();
+        CombatFeedbackSystem feedback = new(new SceneEventHub(), system);
+        feedback.ShowHeal(1, Vector3.Zero, 10);
+        feedback.ShowMiss(2, Vector3.Zero);
+        system.Update(0.2f);
+
+        List<FloatingCombatTextRenderState> states = new();
+        system.CollectRenderStates(states);
+
+        Assert.Equal(["+10", "Miss"], states.Select(state => state.Text).Order());
+        Assert.All(states, state =>
+        {
+            Assert.True(state.Scale >= 1f);
+            Assert.True(state.Style.Color.W > 0f);
+            Assert.True(state.Alpha > 0f);
+        });
+    }
+
     [Fact]
     public void Spawn_Respects_Maximum_Active_Count_Per_Target()
     {

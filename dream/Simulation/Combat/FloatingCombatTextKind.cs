@@ -4,5 +4,9 @@ public enum FloatingCombatTextKind
 {
     Regular,
     Critical,
-    Incoming
+    Incoming,
+
+    // Client-only: the player's own heals and misses. Never sent over the wire.
+    Heal,
+    Miss
 }

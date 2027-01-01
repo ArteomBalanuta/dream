@@ -162,6 +162,55 @@ public class HoverInfoPanelTests
         Assert.False(HoverInfoPanel.WillDraw(new HoverPanelState(true, 1f, HoverKind.Enemy), cleared));
     }
 
+    // ---- ground items and their world labels ----
+
+    private static HoverInfo ItemInfo(long id = 7, bool defeated = false)
+    {
+        HoverInfo info = EnemyInfo();
+        info.Target = new HoverTargetId(HoverKind.GroundItem, id);
+        info.Disposition = HoverDisposition.Item;
+        info.Title = "Torch";
+        info.Defeated = defeated;
+        return info;
+    }
+
+    // The labels are built first in the frame, as ClassicHud does, with the item's label at anchor.
+    private static StatusBarRecordingCanvas RunAfterLabels(HudView v, Vector2 anchor, StatusBarFakeInput? input = null)
+    {
+        UiLayout l = UiLayout.Create(1920, 1080, 0f);
+        v.Labels = [new HudWorldLabel(anchor, "Torch", "", new HudLabelClick(HudLabelClickKind.PickUpGround, 7))];
+        input ??= Input();
+        WorldLabelsPanel.Build(new StatusBarRecordingCanvas(StatusBarTestData.Table), input, v, in l, new StatusBarFakeActions());
+        return Run(v, input);
+    }
+
+    [Fact]
+    public void AHoveredItemWithADrawnLabel_HasNoPanel_AndItsLabelStillReportsTheHover()
+    {
+        HudView v = ViewFor(ItemInfo(), HoverKind.GroundItem);
+        StatusBarFakeInput input = Input();
+        input.HoveredId = HudWidgetId.Of(WorldLabelsPanel.IdLabel + (int)HudLabelClickKind.PickUpGround, 7L);
+
+        Assert.Empty(RunAfterLabels(v, Pointer, input).Calls);
+        Assert.Equal(new HudLabelClick(HudLabelClickKind.PickUpGround, 7), v.HoveredLabel);
+    }
+
+    [Fact]
+    public void AnItemWithoutADrawnLabel_HasItsPanel()
+    {
+        Assert.NotEmpty(RunAfterLabels(ViewFor(ItemInfo(id: 8), HoverKind.GroundItem), Pointer).Calls);
+        Assert.NotEmpty(RunAfterLabels(ViewFor(ItemInfo(), HoverKind.GroundItem), new Vector2(-5000f, 300f)).Calls);
+    }
+
+    [Fact]
+    public void AVanishedItem_HasNoPanel_WhileAVanishedEnemyKeepsIts()
+    {
+        Assert.Empty(Run(ViewFor(ItemInfo(defeated: true), HoverKind.GroundItem)).Calls);
+        HoverInfo enemy = EnemyInfo();
+        enemy.Defeated = true;
+        Assert.NotEmpty(Run(ViewFor(enemy)).Calls);
+    }
+
     private sealed class LowRoomCanvas(UiSpriteTable table, int headroom = -1) : IUiCanvas
     {
         private readonly StatusBarRecordingCanvas _inner = new(table, recording: false);
