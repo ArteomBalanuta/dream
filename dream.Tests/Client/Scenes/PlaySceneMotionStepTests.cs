@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Dream.Application;
 using Dream.Assets;
 using Dream.Client.Audio;
 using Dream.Client.Presentation;
@@ -29,6 +30,7 @@ public sealed class PlaySceneMotionStepTests(PlaySceneMotionStepTests.SharedScen
 
     private const float Frame = 1f / 60f;
     private const float WalkSpeed = 1.72f;
+    private const float SprintSpeed = 4f;
     private const int Frames = 240;
 
     private static readonly ActorKey LocalKey = new(ActorKind.LocalPlayer, 0);
@@ -177,6 +179,36 @@ public sealed class PlaySceneMotionStepTests(PlaySceneMotionStepTests.SharedScen
         Assert.All(own.Heard, sound => Assert.Equal((.8f, (Vector3?)null), (sound.Volume, sound.Position)));
         Assert.Equal(3, others.Heard.Count);
         Assert.All(others.Heard, sound => Assert.Equal((.7f, true), (sound.Volume, sound.Position.HasValue)));
+    }
+
+    // The view asked for decides nothing about the feet: there is one view, and a sprint drawn fast loses no step.
+    [Fact]
+    public void AskedForFirstPerson_ASprintAt144FramesSoundsAsManyStepsAsInTheIsometricView()
+    {
+        GameSettings settings = (GameSettings)typeof(PlayScene)
+            .GetField("_settings", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Scene)!;
+        int first = Sprint(settings, CameraViewMode.FirstPerson, 1f / 144f);
+        int isometric = Sprint(settings, CameraViewMode.Isometric, 1f / 144f);
+        int slow = Sprint(settings, CameraViewMode.Isometric, Frame);
+
+        Assert.True(isometric >= 8, $"Only {isometric} steps in four seconds of sprinting.");
+        Assert.InRange(first, isometric - 1, isometric + 1);
+        Assert.InRange(isometric, slow - 1, slow + 1);
+    }
+
+    private int Sprint(GameSettings settings, CameraViewMode view, float seconds)
+    {
+        settings.SetCameraViewMode(view);
+        ActorMotionSystem motion = UseShippedClips();
+        Recorder audio = new();
+        for (int i = 0; i * seconds < 4f; i++)
+        {
+            motion.Advance(
+                [Walker(LocalKey, SprintSpeed, 0) with { Position = new Vector3(0f, 1f, SprintSpeed * i * seconds) }], seconds);
+            Scene.PlayLocalSteps(true, audio, Vector3.Zero, grounded: true, dead: false, seconds);
+        }
+
+        return audio.Heard.Count;
     }
 
     private float[] Volumes(float speed)
