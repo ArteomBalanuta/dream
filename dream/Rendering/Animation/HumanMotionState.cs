@@ -22,6 +22,8 @@ internal sealed class HumanMotionState
 
     public ActorPose Pose { get; }
 
+    public ClothState Cloth { get; } = new();
+
     // The stages work on these: a local turn for every joint and the pelvis as an offset from its rest.
     public Quaternion[] Turns { get; } = new Quaternion[HumanJoints.Count];
 
@@ -252,6 +254,7 @@ internal sealed class HumanMotionState
         HitFlash = 0f;
         HitClip = LastHitClip = -1;
         HitFrom = Vector3.Zero;
+        Cloth.Reset();
         Array.Clear(Overlays);
         Array.Clear(Feet);
         SinceContact[0] = SinceContact[1] = float.PositiveInfinity;

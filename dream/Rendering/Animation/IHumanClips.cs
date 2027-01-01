@@ -20,16 +20,16 @@ internal interface IHumanClips
     float Speed(int clip);
 
     // Degrees from the facing, positive to the left; 0 for a clip that is no gait.
-    float Direction(int clip) => 0f;
+    float Direction(int clip);
 
     // The phase at which the left foot of a gait lands; the right one lands half a cycle later.
-    float Landing(int clip) => 0f;
+    float Landing(int clip);
 
     // The share of a gait's cycle each foot stands.
-    float StanceShare(int clip) => .625f;
+    float StanceShare(int clip);
 
     // legs: led. The planted foot stays in the world and the velocity leads the next landing.
-    bool LegsLed(int clip) => false;
+    bool LegsLed(int clip);
 
     bool Loops(int clip);
 

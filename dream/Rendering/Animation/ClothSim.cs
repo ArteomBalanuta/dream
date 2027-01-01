@@ -394,7 +394,7 @@ internal static class ClothSim
 
             Vector3 rest = Vector3.Transform(ClothLayout.Rest[next] - ClothLayout.Rest[point], above);
             Vector3 aim = Vector3.Transform(way, Quaternion.Conjugate(facing));
-            Quaternion turn = (FromTo(rest.Normalized(), aim) * above).Normalized();
+            Quaternion turn = (Rotations.FromTo(rest.Normalized(), aim) * above).Normalized();
             turns[joint] = cloth.Written[point] = (Quaternion.Conjugate(above) * turn).Normalized();
             above = turn;
         }
@@ -476,19 +476,5 @@ internal static class ClothSim
         }
 
         return deepest;
-    }
-
-    // The smallest turn that takes one direction to the other.
-    private static Quaternion FromTo(Vector3 from, Vector3 to)
-    {
-        float along = Vector3.Dot(from, to);
-        if (along < -.9999f)
-        {
-            Vector3 across = Vector3.Cross(from, MathF.Abs(from.X) < .9f ? Vector3.UnitX : Vector3.UnitZ);
-            return Quaternion.FromAxisAngle(across.Normalized(), MathF.PI);
-        }
-
-        Vector3 axis = Vector3.Cross(from, to);
-        return new Quaternion(axis.X, axis.Y, axis.Z, 1f + along).Normalized();
     }
 }

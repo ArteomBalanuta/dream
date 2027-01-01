@@ -469,14 +469,14 @@ internal sealed class HumanClipLibrary : IHumanClips
         {
             bool forearm = HumanJoints.Names[joint] is HumanJoints.ForearmL or HumanJoints.ForearmR;
             Quaternion first = dense[joint];
-            (float firstFlex, _, float firstTwist) = SwingTwist(first);
+            (float firstFlex, _, float firstTwist) = Rotations.SwingTwist(first);
             Quaternion undone = Quaternion.Invert(first);
             for (int i = joint; i < dense.Length; i += HumanJoints.Count)
             {
                 if (forearm)
                 {
-                    (float flex, _, float twist) = SwingTwist(dense[i]);
-                    dense[i] = Hinge(flex - firstFlex, twist - firstTwist);
+                    (float flex, _, float twist) = Rotations.SwingTwist(dense[i]);
+                    dense[i] = Rotations.FromSwingTwist(flex - firstFlex, 0f, twist - firstTwist);
                 }
                 else
                 {
@@ -491,11 +491,6 @@ internal sealed class HumanClipLibrary : IHumanClips
             pelvis[key] -= rest;
         }
     }
-
-    // A flex about X after a twist about Y, in degrees.
-    private static Quaternion Hinge(float flex, float twist) =>
-        Quaternion.FromAxisAngle(Vector3.UnitX, MathHelper.DegreesToRadians(flex))
-        * Quaternion.FromAxisAngle(Vector3.UnitY, MathHelper.DegreesToRadians(twist));
 
     // The joint of every node, after checking that the nodes are the rig's own joints, at rest. A joint that no track
     // moves does no harm.
@@ -749,7 +744,7 @@ internal sealed class HumanClipLibrary : IHumanClips
             Vector3 spine = default;
             foreach ((int joint, JointRange range, float sign, bool isSpine) in ranged)
             {
-                (float flex, float side, float twist) = SwingTwist(dense[(key * HumanJoints.Count) + joint]);
+                (float flex, float side, float twist) = Rotations.SwingTwist(dense[(key * HumanJoints.Count) + joint]);
                 if (!Within(flex, range.FlexMin, range.FlexMax) || !Within(sign * side, range.SideMin, range.SideMax)
                     || !Within(sign * twist, range.TwistMin, range.TwistMax))
                 {
@@ -767,19 +762,6 @@ internal sealed class HumanClipLibrary : IHumanClips
         }
 
         static bool Within(float degrees, float low, float high) => degrees >= low - DegreeSlack && degrees <= high + DegreeSlack;
-    }
-
-    // Degrees of a turn as a swing about X and Z after a twist about Y.
-    private static (float Flex, float Side, float Twist) SwingTwist(Quaternion turn)
-    {
-        float scale = (turn.W < 0f ? -1f : 1f) / turn.Length;
-        float x = turn.X * scale, y = turn.Y * scale, z = turn.Z * scale, w = turn.W * scale;
-        float length = MathF.Sqrt((y * y) + (w * w));
-        (float ty, float tw) = length > 1e-9f ? (y / length, w / length) : (0f, 1f);
-        float sx = (x * tw) + (z * ty), sz = (z * tw) - (x * ty), sw = (w * tw) + (y * ty);
-        float across = MathF.Sqrt((sx * sx) + (sz * sz));
-        float per = across > 1e-12f ? MathHelper.RadiansToDegrees(2f * MathF.Atan2(across, sw)) / across : 0f;
-        return (sx * per, sz * per, MathHelper.RadiansToDegrees(2f * MathF.Atan2(ty, tw)));
     }
 
     private static float Dot(Quaternion a, Quaternion b) => Vector3.Dot(a.Xyz, b.Xyz) + (a.W * b.W);

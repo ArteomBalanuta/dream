@@ -46,6 +46,8 @@ internal sealed class FakeHumanClips : IHumanClips
 
     public float StanceShare(int clip) => clip == Walk ? .5f : 1f;
 
+    public bool LegsLed(int clip) => false;
+
     public bool Loops(int clip) => true;
 
     public bool InContact(int clip, int foot, float phase) => clip != Walk || (phase + (foot * .5f)) % 1f < .5f;
