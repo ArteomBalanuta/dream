@@ -180,6 +180,38 @@ public sealed class HudCapturePointerPlanTests : IDisposable
         Assert.Equal(new HudCaptureStepSpec(HudCaptureVerb.Wear, 0, 0), spec);
     }
 
+    [Theory]
+    [InlineData("act:walk")]
+    [InlineData("act:skill.bolt:200")]
+    [InlineData("act:off")]
+    [InlineData("act:no.such:x:y")]
+    [InlineData("act:")]
+    public void Grammar_ParsesEveryActText(string token)
+    {
+        Assert.True(HudCaptureStepSpec.TryParse(token, out HudCaptureStepSpec spec));
+        Assert.Equal(new HudCaptureStepSpec(HudCaptureVerb.Act, 0, 0), spec);
+    }
+
+    [Theory]
+    [InlineData("crowd:8")]
+    [InlineData("crowd:0")]
+    [InlineData("crowd:99")]
+    [InlineData("crowd:3:4")]
+    [InlineData("crowd:")]
+    public void Grammar_ParsesEveryCrowdText(string token)
+    {
+        Assert.True(HudCaptureStepSpec.TryParse(token, out HudCaptureStepSpec spec));
+        Assert.Equal(new HudCaptureStepSpec(HudCaptureVerb.Crowd, 0, 0), spec);
+    }
+
+    [Fact]
+    public void Script_KeepsActAndCrowdSteps_AndDropsTheBareWords()
+    {
+        HudCaptureScript script = HudCaptureScript.Parse("shots", "play,Act:Walk,act,Crowd:8,crowd,snap")!;
+
+        Assert.Equal(["play", "act:walk", "crowd:8", "snap"], script.Steps);
+    }
+
     [Fact]
     public void Script_KeepsAWearStep_AndDropsTheBareWord()
     {
