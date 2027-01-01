@@ -23,6 +23,7 @@ public sealed class ClientActionSequenceTracker
     {
         ArgumentNullException.ThrowIfNull(result);
         AdvancePast(result.ActionSequence);
+        ResultObserved?.Invoke(result);
     }
 
     private void AdvancePast(ulong sequence)
