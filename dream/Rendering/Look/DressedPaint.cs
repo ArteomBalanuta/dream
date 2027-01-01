@@ -32,6 +32,9 @@ public static class DressedPaint
         return shares >= 1f ? sum / shares : sum + (bodyPaint * (1f - shares));
     }
 
+    // The paint of the part of a body piece that lies on the chest.
+    internal static Vector3 ChestPaintOf(string visualId) => throw new NotImplementedException();
+
     // A piece nothing is drawn for counts as an empty slot.
     private static void Add(string? visualId, float share, ref Vector3 sum, ref float shares)
     {

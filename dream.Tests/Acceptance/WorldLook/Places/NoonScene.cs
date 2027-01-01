@@ -39,9 +39,15 @@ internal static class NoonScene
             Legs: "worn.legs.sorcerer-greaves", Feet: "worn.feet.sorcerer-sabatons")),
     ];
 
+    // Outfits of pieces from different sets, with pieces missing or with a cloak.
+    public static readonly (string Set, PlayerEquipmentVisuals Worn)[] Mixed = MakeMixed();
+
     private static readonly Lazy<Data> Shared = new(Take);
+    private static readonly Lazy<Data> SharedMixed = new(TakeMixed);
 
     public static Data Get() => Shared.Value;
+
+    public static Data GetMixed() => SharedMixed.Value;
 
     // Brightness of a figure's body and of the ground beside it, in one picture.
     internal sealed record Seen(string Who, GeometryMaterialId Ground, float Body, float Beside);
@@ -101,6 +107,72 @@ internal static class NoonScene
         return data;
     }
 
+    // The mixed outfits have a stage of their own, so that the readings above keep their frames.
+    private static Data TakeMixed()
+    {
+        Data data = new();
+        try
+        {
+            Stage.Run("R015", stage =>
+            {
+                stage.ShowHour(12f);
+                stage.Step(30);
+                object props = stage.Late.Get(stage.Render, "Props")!;
+                PropIndex index = stage.Late.Get<PropIndex>(props, "Index");
+                Map map = Map.Read(stage.Late, index.Ground);
+                data.FigureError = Try(() => MixedFigures(stage, data, map, index));
+            }, Width, Height);
+        }
+        catch (Exception ex)
+        {
+            data.StageError = ex.Message;
+        }
+
+        return data;
+    }
+
+    private static void MixedFigures(Stage stage, Data data, Map map, PropIndex index)
+    {
+        foreach (GeometryMaterialId ground in Grounds)
+        {
+            (int x, int z) = OpenSpot(stage, map, index, ground);
+            MoveTo(stage, x + 0.5f, z + 0.5f);
+            Vector3 feet = new(stage.Player.X, map.At(x, z)!.Value.TopY + 1f, stage.Player.Z);
+            foreach ((string Set, PlayerEquipmentVisuals Worn) outfit in Mixed)
+            {
+                // Enemies walk up to a player who stands for long.
+                ClearEnemies(stage);
+
+                // Fifteen frames apart, so that the eight pictures span two seconds: that holds a sway of the cloak and a
+                // gust of the torch (FireFlicker.GustWindowSeconds), while over 0.4 s one pair could fall on either side of
+                // the bar.
+                Dressed(stage, data, map, ground, feet, [outfit], 15);
+            }
+        }
+    }
+
+    private static (string, PlayerEquipmentVisuals)[] MakeMixed()
+    {
+        PlayerEquipmentVisuals leather = Worn("leather"), iron = Worn("iron"), plate = Worn("plate"), sorcerer = Worn("sorcerer");
+        const string travelCloak = "worn.back.travel-cloak";
+        return
+        [
+            ("the leather vest alone", new PlayerEquipmentVisuals(Body: leather.Body)),
+            ("the leather vest and cap", new PlayerEquipmentVisuals(Head: leather.Head, Body: leather.Body)),
+            ("leather without the cap", leather with { Head = null }),
+            ("leather with the iron helm", leather with { Head = iron.Head }),
+            ("leather with iron gauntlets", leather with { Hands = iron.Hands }),
+            ("leather with the travel cloak", leather with { Back = travelCloak }),
+            ("the hauberk alone", new PlayerEquipmentVisuals(Body: iron.Body)),
+            ("the regalia alone", new PlayerEquipmentVisuals(Body: sorcerer.Body)),
+            ("the cuirass alone", new PlayerEquipmentVisuals(Body: plate.Body)),
+            ("plate with the travel cloak", plate with { Back = travelCloak }),
+            ("plate with the grave mantle", plate with { Back = "worn.back.grave-mantle" }),
+        ];
+
+        static PlayerEquipmentVisuals Worn(string set) => Armour.Single(a => a.Set == set).Worn;
+    }
+
     private static string? Try(Action act)
     {
         try
@@ -129,7 +201,7 @@ internal static class NoonScene
             data.Players.Add(new Seen("player", ground,
                 Around(stage, picture, feet + new Vector3(0f, 0.65f, 0f), 0.1f),
                 Beside(stage, picture, map, ground, feet)));
-            Dressed(stage, data, map, ground, feet);
+            Dressed(stage, data, map, ground, feet, Armour, 3);
 
             foreach (EnemyTemplate enemy in ContentCatalog.Shipped.Enemies)
             {
@@ -161,21 +233,22 @@ internal static class NoonScene
         }
     }
 
-    // The same player in each set of armour, still holding what it held, so the torch stays lit. Each reading is the
-    // mean of eight pictures three frames apart: the flicker moves a single one by up to .06. The stage steps by a
+    // The same player in each of the outfits, still holding what it held, so the torch stays lit. Each reading is the
+    // mean of eight pictures this many frames apart: the flicker moves a single one by up to .06. The stage steps by a
     // fixed frame time, so two runs take the same frames.
-    private static void Dressed(Stage stage, Data data, Map map, GeometryMaterialId ground, Vector3 feet)
+    private static void Dressed(Stage stage, Data data, Map map, GeometryMaterialId ground, Vector3 feet,
+        (string Set, PlayerEquipmentVisuals Worn)[] outfits, int framesApart)
     {
         const int Pictures = 8;
         PlayerEquipmentVisuals held = stage.Late.Get<PlayerEquipmentVisuals>(stage.Scene, "_localEquipmentVisuals");
-        foreach ((string set, PlayerEquipmentVisuals worn) in Armour)
+        foreach ((string set, PlayerEquipmentVisuals worn) in outfits)
         {
             PlayerEquipmentVisuals dressed = worn with { MainHand = held.MainHand, OffHand = held.OffHand };
             stage.Late.Set(stage.Scene, "_localEquipmentVisuals", dressed);
             float body = 0f, beside = 0f;
             for (int i = 0; i < Pictures; i++)
             {
-                stage.Step(3);
+                stage.Step(framesApart);
                 Shot picture = stage.WorldPicture();
                 body += Around(stage, picture, feet + new Vector3(0f, 0.65f, 0f), 0.1f);
                 beside += Beside(stage, picture, map, ground, feet);

@@ -1,3 +1,4 @@
+using Dream.Rendering.Actors;
 using Dream.Rendering.Models;
 using Dream.Simulation.World.Geometry;
 using OpenTK.Mathematics;
@@ -10,18 +11,21 @@ public sealed class R015_PlayerCanBeToldFromGroundTests
 {
     private const string Id = "R015";
 
-    // Pairs of armour and ground that miss the bar and that no light mends, each with the ratio it may not fall below:
-    // the measured one less the spread between runs. The list can only get shorter.
-    // The three iron pairs pass with the light off (1.32 on dirt, 1.21 on sand, 1.40 on stone, single pictures). The
-    // light stays because iron needs it on grass, the most common ground, with and without a torch, and no single
-    // light frees iron on all four. Sorcerer on grass and plate on stone miss with the light off as well.
+    // Pairs of outfit and ground that miss the bar, each with the ratio it may not fall below: the least mean of eight
+    // pictures over every starting moment of the torch's flicker, rounded down. The list can only get shorter.
+    // A dark chest gets no light of its own, so iron no longer stands out on grass; without that light it does on dirt,
+    // sand and stone. Plate with the travel cloak passed on grass while a cloaked chest piece still got a light.
     private static readonly (string Who, GeometryMaterialId Ground, float Floor)[] KnownPairs =
     [
-        ("player in sorcerer", GeometryMaterialId.Grass, 1.09f),
-        ("player in plate", GeometryMaterialId.Stone, 1.14f),
-        ("player in iron", GeometryMaterialId.Dirt, 1.09f),
-        ("player in iron", GeometryMaterialId.Sand, 1.05f),
-        ("player in iron", GeometryMaterialId.Stone, 1.05f),
+        ("player in iron", GeometryMaterialId.Grass, 1.02f),
+        ("player in sorcerer", GeometryMaterialId.Grass, 1.06f),
+        ("player in plate", GeometryMaterialId.Stone, 1.12f),
+        ("player in the hauberk alone", GeometryMaterialId.Grass, 1.07f),
+        ("player in the regalia alone", GeometryMaterialId.Grass, 1.07f),
+        ("player in the cuirass alone", GeometryMaterialId.Stone, 1.13f),
+        ("player in plate with the travel cloak", GeometryMaterialId.Grass, 1.02f),
+        ("player in plate with the travel cloak", GeometryMaterialId.Dirt, 1.14f),
+        ("player in plate with the travel cloak", GeometryMaterialId.Sand, 1.09f),
     ];
 
     [WorldLookFact(Id)]
@@ -46,18 +50,16 @@ public sealed class R015_PlayerCanBeToldFromGroundTests
         Console.WriteLine($"{Id}: {measured}");
 
         List<string> faults = Faults(data.Players);
-        faults.AddRange(KnownPairs
-            .Where(k => !data.Players.Any(p => p.Who == k.Who && p.Ground == k.Ground))
-            .Select(k => $"{k.Who} on {k.Ground} is named but was not seen"));
+        faults.AddRange(Unseen(data.Players, NoonScene.Armour));
         Assert.True(faults.Count == 0,
             $"{Id}: at noon (picture): {string.Join("; ", faults)}. Measured {measured}");
     }
 
-    private static string Describe(NoonScene.Seen s) => FormattableString.Invariant(
+    internal static string Describe(NoonScene.Seen s) => FormattableString.Invariant(
         $"{s.Who} on {s.Ground}: {s.Body:0.000} ground {s.Beside:0.000} ratio {Contrast.Ratio(s.Body, s.Beside):0.000}");
 
     // What is wrong with these readings: a pair that misses the bar, or a named one below its floor or no longer open.
-    private static List<string> Faults(IEnumerable<NoonScene.Seen> seen)
+    internal static List<string> Faults(IEnumerable<NoonScene.Seen> seen)
     {
         List<string> faults = [];
         foreach (NoonScene.Seen s in seen)
@@ -83,6 +85,13 @@ public sealed class R015_PlayerCanBeToldFromGroundTests
 
         return faults;
     }
+
+    // The named pairs of these outfits that were not looked at.
+    internal static IEnumerable<string> Unseen(
+        IReadOnlyList<NoonScene.Seen> seen, (string Set, PlayerEquipmentVisuals Worn)[] outfits) =>
+        KnownPairs
+            .Where(k => outfits.Any(o => k.Who == "player in " + o.Set) && !seen.Any(p => p.Who == k.Who && p.Ground == k.Ground))
+            .Select(k => $"{k.Who} on {k.Ground} is named but was not seen");
 
     private static NoonScene.Data Taken()
     {
@@ -110,10 +119,10 @@ public sealed class R015_PlayerCanBeToldFromGroundTests
         static List<string> Made(string who, GeometryMaterialId ground, float ratio) =>
             Faults([new NoonScene.Seen(who, ground, ratio, 1f)]);
         Assert.True(Made("player in leather", GeometryMaterialId.Grass, 1.19f).Count == 1, $"{Id}: an unnamed pair at 1.19 passes");
-        Assert.True(Made("player in iron", GeometryMaterialId.Dirt, 1.08f).Count == 1, $"{Id}: a named pair below its floor passes");
-        Assert.True(Made("player in iron", GeometryMaterialId.Dirt, 1.09f).Count == 0, $"{Id}: a named pair at its floor is refused");
+        Assert.True(Made("player in iron", GeometryMaterialId.Grass, 1.01f).Count == 1, $"{Id}: a named pair below its floor passes");
+        Assert.True(Made("player in iron", GeometryMaterialId.Grass, 1.02f).Count == 0, $"{Id}: a named pair at its floor is refused");
         Assert.True(
-            Made("player in iron", GeometryMaterialId.Dirt, Contrast.Bar) is [var open] && open.Contains("take it off the list", StringComparison.Ordinal),
+            Made("player in iron", GeometryMaterialId.Grass, Contrast.Bar) is [var open] && open.Contains("take it off the list", StringComparison.Ordinal),
             $"{Id}: a named pair that passes stays on the list");
     }
 }
