@@ -121,6 +121,13 @@ def _track(found, node, path):
     raise ArtError(f"no {path} track of {node} in {DEATH}")
 
 
+def check_death(source):
+    """Refuses a wolf file whose death lacks a track that a wolf's own death changes."""
+    _, found = tracks(source, DEATH)
+    _track(found, "AnimalArmature", "translation")
+    _track(found, "Neck1", "rotation")
+
+
 def _lowest(actor, times):
     return np.array([actor.posed(actor.pose(DEATH, t))[:, 1].min() for t in times])
 

@@ -31,6 +31,7 @@ Kept, because ArtKit's of the like name does something else and using it would c
 | `curve` (`_form.py`) | interpolates another way |
 | `Flesh.cone` (`_form.py`) | can be flattened |
 | `tube`, `sheet` (`_form.py`) | ArtKit's return charts of its own atlas |
+| `rigid` (`_form.py`) | gives the shares of many points; ArtKit's takes only a joint's name |
 | `assemble` (`_atlas.py`), in place of `unwrap` | ArtKit's works on its own charts and meshes |
 | the random numbers of the models | other seeds and another order of use |
 | GLB reading and writing (`_rig.py`, `_atlas.py`) | ArtKit's are for the human rig, and its enemy reader wants one skin, which the wolf clip file lacks |

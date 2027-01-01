@@ -18,7 +18,8 @@ from enemies._rig import Glb, Joints
 INPUTS = ("hound", "skeleton", "wolf")
 WOLVES = {name: kind for kind, name in wolf.NAMES.items()}
 MODELS = ("hound", "hound-looks", "skeleton", "skeleton-looks", *wolf.NAMES.values())
-NEEDED_CLIPS = dict(hound=("die", "gallop"), skeleton=("die",), wolf=(clips.DEATH,))
+# the movements the game plays; the wolves' models hold none, only their deaths are made from the file's
+NEEDED_CLIPS = dict(hound=("idle", "walk", "gallop", "attack", "die"), skeleton=skeleton.SIX, wolf=(clips.DEATH,))
 OWN_DEATHS = dict(grey=("clips/greywolf-death.glb", clips.greywolf_death),
                   dire=("clips/direwolf-death.glb", clips.direwolf_death),
                   ash=("clips/prowler-death.glb", clips.prowler_death))
@@ -69,16 +70,19 @@ def make(model, data):
 
 
 def _checked(name, path):
-    """The bytes of a clip file that has the joints and clips its enemy asks for."""
-    data = read_file(path)
-    if data is None:
-        raise ArtError(f"no file {path}")
+    """The bytes of a clip file that has the joints and clips its enemy asks for, every clip of it readable."""
     try:
+        data = read_file(path)
+        if data is None:
+            raise ArtError("no such file")
         glb = Glb(data)
         _rig(name, glb)
-        for clip in NEEDED_CLIPS[name]:
+        held = [animation["name"] for animation in glb.doc.get("animations", ())]
+        for clip in (*NEEDED_CLIPS[name], *held):      # the model takes over every clip the file holds
             clips.tracks(glb, clip)
-    except ArtError as error:
+        if name == "wolf":
+            clips.check_death(glb)
+    except (ArtError, OSError, ValueError, KeyError, IndexError, TypeError) as error:
         raise ArtError(f"--{name} {path}: {error}") from error
     return data
 
