@@ -6,6 +6,8 @@ using Dream.Rendering.SkillContracts;
 using Dream.Server;
 using Dream.Simulation.Content;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
+using Dream.Tests.Rendering.SkillEffects.Support;
 using Dream.Simulation.World;
 using Dream.Tests.Integration;
 using Dream.Tests.Rendering.SkillContracts;
@@ -17,12 +19,19 @@ using System.Reflection;
 namespace Dream.Tests.Rendering.SkillClips;
 
 // Ticks are literals at 64 a second. Dash Strike hits from tick 5 to 21, Leap Slam at tick 50. The clips strike
-// 11 ticks (cut) and 12 ticks (blow) after their start.
+// 11 ticks (cut), 12 ticks (blow) and 3 ticks (shot) after their start.
 public class CastStandInsTests
 {
     private const int Caster = 7;
     private const string Dash = "skill.dash-strike";
     private const string Leap = "skill.leap-slam";
+    private const string Whirl = "skill.whirlwind";
+    private const string Slam = "skill.ground-slam";
+    private const string Volley = "skill.multishot";
+    private const string Star = "skill.falling-star";
+    private const string Nova = "skill.frost-nova";
+    private const string Cry = "skill.war-cry";
+    private static readonly double[] Rates = [30d, 60d, 64d, 144d];
 
     private sealed class Figure : IOldFigureSwings
     {
@@ -88,9 +97,98 @@ public class CastStandInsTests
     public void A_Swing_Learnt_Too_Late_Is_Left_Out(float firstSeenTick, int swings) =>
         Assert.Equal(swings, Run(Leap, bow: false, startAtTick: firstSeenTick).Swings.Count);
 
+    [Theory]
+    [InlineData(Slam, false, OldFigureSwing.Cut, 9)]
+    [InlineData(Slam, true, OldFigureSwing.Cut, 9)]
+    [InlineData(Dash, false, OldFigureSwing.Cut, 2)]
+    [InlineData(Dash, true, OldFigureSwing.Cut, 2)]
+    [InlineData(Leap, false, OldFigureSwing.Blow, 38)]
+    [InlineData(Leap, true, OldFigureSwing.Cut, 39)]
+    [InlineData(Volley, false, OldFigureSwing.Cut, 3)]
+    [InlineData(Volley, true, OldFigureSwing.Shot, 11)]
+    [InlineData(Star, false, OldFigureSwing.Blow, 20)]
+    [InlineData(Star, true, OldFigureSwing.Cut, 21)]
+    [InlineData(Nova, false, OldFigureSwing.Cut, 3)]
+    [InlineData(Nova, true, OldFigureSwing.Cut, 3)]
+    [InlineData(Cry, false, OldFigureSwing.Cut, 3)]
+    [InlineData(Cry, true, OldFigureSwing.Cut, 3)]
+    public void Every_Skill_Swings_Where_Its_Strike_Fits(string key, bool bow, OldFigureSwing swing, int tick)
+    {
+        foreach (double rate in Rates)
+        {
+            var started = Assert.Single(Run(key, bow, rate).Swings);
+
+            Assert.Equal((Caster, swing), (started.Caster, started.Swing));
+            Assert.InRange(started.Tick, tick - 0.01f, tick + (float)(64d / rate) + 0.01f);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Whirlwind_Swings_Twice(bool bow)
+    {
+        foreach (double rate in Rates)
+        {
+            var swings = Run(Whirl, bow, rate).Swings;
+
+            Assert.Equal([OldFigureSwing.Cut, OldFigureSwing.Cut], swings.Select(s => s.Swing));
+            Assert.InRange(swings[0].Tick, 0f, 0.01f);
+            Assert.InRange(swings[1].Tick, 18.99f, 19f + (float)(64d / rate) + 0.01f);
+        }
+    }
+
     [Fact]
-    public void A_Skill_Without_A_Row_Never_Swings() =>
-        Assert.Empty(Run("skill.ground-slam", bow: false).Swings);
+    public void Whirlwind_Cut_Short_Swings_Once()
+    {
+        var ended = Assert.Single(Run(Whirl, bow: false, endAtTick: 15).Swings);
+        var late = Assert.Single(Run(Whirl, bow: false, startAtTick: 15f).Swings);
+
+        Assert.InRange(ended.Tick, 0f, 0.01f);
+        Assert.InRange(late.Tick, 18.99f, 20.01f);
+    }
+
+    [Fact]
+    public void All_Eight_Swing_Without_Allocating()
+    {
+        string[] keys = [Whirl, Leap, Slam, Dash, Volley, Star, Nova, Cry];
+        HandCasts casts = new();
+        for (int i = 0; i < RunningCast.MaxCasts; i++)
+        {
+            casts.Add(keys[i % keys.Length], actor: i + 1);
+        }
+
+        CastStandIns standIns = new();
+        CountingFigure figure = new();
+        standIns.Advance(casts, figure);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int tick = 1; tick <= 50; tick++)
+        {
+            casts.Advance(1f / 64f);
+            standIns.Advance(casts, figure);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // Each of the eight once, Whirlwind twice.
+        Assert.Equal(RunningCast.MaxCasts / keys.Length * 9, figure.Count);
+    }
+
+    [Fact]
+    public void A_Skill_Without_A_Row_Never_Swings()
+    {
+        HandCasts casts = new();
+        casts.Add("skill.unknown", Caster, marks: [10f / 64f, 20f / 64f]);
+        CastStandIns standIns = new();
+        CountingFigure figure = new();
+        for (int tick = 0; tick <= 30; tick++)
+        {
+            standIns.Advance(casts, figure);
+            casts.Advance(1f / 64f);
+        }
+
+        Assert.Equal(0, figure.Count);
+    }
 
     [Fact]
     public void A_Full_List_Of_Casts_Swings_Once_Each_Without_Allocating()
