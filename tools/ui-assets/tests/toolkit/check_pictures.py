@@ -1,10 +1,11 @@
 """The picture tool keeps picture_tool.md for `item`, `set`, `clip` and `drop`: options, entries, names, sizes, camera,
-label and exit codes; and the functions of draw.py that other pictures and checks are built on.
+label and exit codes; that the command line reaches every other command; and the functions of draw.py that other
+pictures and checks are built on.
 
 Everything is drawn from made-up files in a temporary folder that stands for dream/, with the body form as the body.
 The tables of the old look and the one old drop that is drawn are copies of the game's own.
-A neighbour that is missing (the pose functions of ClipPlayer, the functions of ActorLook, the stand-ins and old drops
-of the picture tool) is replaced by a small fake; where it exists, the real one is used.
+A neighbour that is missing (the pose functions of ClipPlayer, the functions of ActorLook) is replaced by a small fake;
+where it exists, the real one is used.
 
 Usage: python check_pictures.py [--full] [--only PATTERN]
 """
@@ -43,7 +44,7 @@ LOOKS = ("neutral", "day", "night", "torch")
 STEEL, GOLD, CLOTH = (78, 82, 90), (92, 62, 20), (40, 100, 40)
 HELM, IRON_HELM, BOOTS = "worn.head.greathelm", "worn.head.iron-helm", "worn.feet.plate-sabatons"
 RING = "worn.ring.iron-band"  # the game knows it and has no part model of it
-STANDIN, DROPPED, OLD_DROP = (100, 30, 100), (100, 90, 40), (30, 90, 100)
+DROPPED = (100, 90, 40)
 
 # The action table of a tree that ships none: the kinds the made-up items are held by.
 ACTIONS = {"schema": "dream.actions/1", "kinds": {
@@ -127,46 +128,6 @@ fake(enginelook, "ground", lambda light, albedo=(.20, .19, .15): tuple(c * light
 fake(enginelook, "shade", shade)
 
 
-def absent(name, **members):
-    """A module of the tool that is not there yet."""
-    if importlib.util.find_spec(name) is None:
-        module = types.ModuleType(name)
-        vars(module).update(members)
-        sys.modules[name] = module
-
-
-def sets(read):
-    return {"plate": {"Head": "worn.head.greathelm", "Body": "worn.body.plate-cuirass",
-                      "Feet": "worn.feet.plate-sabatons"},
-            "iron": {"Head": "worn.head.iron-helm"}}
-
-
-def stand_in(read, name):
-    from pictures import assets
-    from pictures.errors import Missing
-
-    prefix = name.rsplit(".", 1)[0]
-    if prefix in ("worn.ring", "worn.neck", "consumable.potion"):
-        raise Missing(f"{name}: there is no stand-in, it has no part model")
-    log("standin", {"name": name})
-    slot = kit.contract("item_manifest")["slotOfPrefix"][prefix]
-    held = slot in ("MainHand", "OffHand")
-    data = read(f"dream/animations/standin-{'held' if held else 'worn'}.glb")
-    facts = {"id": name, "slot": slot, "tier": "Epic", "hides": []}
-    if held:
-        facts["held"] = {"grip": "Hand", "kind": "one-hand-blade", "secondHand": None}
-    return assets.Item(name, facts, kit.read_asset(data))
-
-
-def old_drop(read, name):
-    from pictures import assets
-
-    log("standin", {"name": name})
-    asset = kit.read_asset(read("dream/animations/standin-drop.glb"))
-    mesh = asset.mesh
-    return [assets.Part(mesh.positions, mesh.normals, mesh.uvs, mesh.faces, asset.textures, None)], 1.0, "made-up"
-
-
 def refuse(event, args):
     """The tool starts nothing but its own workers and loads no graphics library."""
     graphics = ("OpenGL", "glfw", "moderngl", "pyglet", "pygame", "tkinter")
@@ -235,10 +196,6 @@ def shade_logged(surface, view, light, **how):
 
 
 enginelook.shade = shade_logged
-
-absent("pictures.partmodels", sets=sets)
-absent("pictures.standins", item=stand_in)
-absent("pictures.oldmodels", drop=old_drop)
 
 if __name__ == "__main__":
     sys.addaudithook(refuse)
@@ -410,10 +367,6 @@ def make_game(folder: Path) -> None:
     (clips / "forward-walk.glb").write_bytes(clip_glb(rig, "forward-walk", loop, [0, 35, 0, -20, 0], seconds=.8))
     swing = {"version": 1, "kind": "once", "layer": "upper", "strike": .25}
     (clips / "attack-made-up.glb").write_bytes(clip_glb(rig, "attack-made-up", swing, [0, 60, 20, 0, 0]))
-    for name, joint in (("standin-held", None), ("standin-worn", "head")):
-        low, high = ((-.04, 0, -.04), (.04, .7, .04)) if joint is None else ((-.25, 2.2, -.2), (.25, 2.75, .25))
-        (game / f"animations/{name}.glb").write_bytes(item_glb(rig, name, low, high, STANDIN, joint=joint))
-    (game / "animations/standin-drop.glb").write_bytes(drop_glb(rig, "standin-drop", OLD_DROP))
     (equipment / f"{SWORD}.drop.glb").write_bytes(drop_glb(rig, SWORD, DROPPED))
     (folder / "driver.py").write_text(DRIVER, encoding="utf-8")
     (folder / "clips_play_seam.py").write_text(SEAM, encoding="utf-8")
@@ -484,9 +437,7 @@ def one(tmp: Path, *arguments: str, out: str, **how):
 
 
 def wrong_use(tmp: Path) -> None:
-    """Exit 2, each with a reason; commands of later work say so."""
-    later = [["strip", "clip", "idle"], ["strip", "transition", "idle", "forward-walk"], ["compare", "player"],
-             ["enemy", "wolf", "--clip", "idle"], ["strip", "enemy", "wolf", "idle"], ["villager", "smith"]]
+    """Exit 2, each with a reason."""
     bad = [[], ["itme", SWORD], ["item"], ["clip"], ["clip", "idle"], ["clip", "idle", "--at", "0", "--strike"],
            ["clip", "idle", "--at", "0", "--phase", ".5"], ["clip", "idle", "--phase", "1.5"],
            ["clip", "idle", "--at", "-1"], ["clip", "idle", "--at", "nan"], ["item", SWORD, "--at", "1"],
@@ -497,7 +448,10 @@ def wrong_use(tmp: Path) -> None:
            ["item", SWORD, "--wear", CUIRASS], ["set", "plate", "--wear", CUIRASS], ["drop", SWORD, "--wear", CUIRASS],
            ["clip", "idle", "--at", "0", "--with", CUIRASS], ["drop", SWORD, "--with=" + CUIRASS],
            ["drop", SWORD, "--clip", "idle"], ["drop", SWORD, "--at", "0"], ["drop", SWORD, "--alone"],
-           ["set", "plate", "--alone"], ["set", "plate", "--at", "0"]]
+           ["set", "plate", "--alone"], ["set", "plate", "--at", "0"], ["strip"], ["strip", "clips", "idle"],
+           ["strip", "clip"], ["strip", "clip", "idle", "--frames", "0"], ["enemy", "wolf"], ["compare"],
+           ["villager", "nobody"], ["enemy", "wolf", "--clip", "walk", "--with", CUIRASS],
+           ["strip", "enemy", "wolf", "walk", "gallop", "--hit", "walk"]]
 
     def real(arguments):
         done = child([sys.executable, str(TOOLS / "pictures"), *arguments], 1, cwd=tmp,
@@ -505,14 +459,29 @@ def wrong_use(tmp: Path) -> None:
         return arguments, done.returncode, done.stdout + done.stderr
 
     with ThreadPoolExecutor(PROCESSES) as threads:
-        for arguments, code, output in threads.map(real, later + bad):
+        for arguments, code, output in threads.map(real, bad):
             expect(code == 2 and output.strip() != "", f"{arguments}: exit {code}, not 2 with a reason: {output[-200:]}")
             expect("Traceback" not in output, f"{arguments}: a traceback")
-            if arguments in later:
-                expect("not there yet" in output, f"{arguments}: does not say it is not there yet: {output[-200:]}")
             if arguments[:1] == ["itme"]:
                 expect("item" in output.replace("itme", ""), f"no nearest command: {output[-200:]}")
     expect(not any(tmp.glob("artifacts")), "wrong use made files")
+
+
+def other_commands(tmp: Path) -> None:
+    """A strip goes through the command line like any picture; what an enemy, a villager or compare lacks is exit 3."""
+    for workers in (1, 2):
+        listed, folder = made(tmp, "strip", "clip", "forward-walk", "--frames", "3", "--wear", HELM,
+                              "--allow-missing", "--size", "both", out=f"strip{workers}", workers=workers)
+        names = sorted(picture["file"] for picture in listed["pictures"])
+        expect(names == [f"forward-walk.neutral.45.{size}.png" for size in ("enlarged", "real")], f"files: {names}")
+        expect(all(picture["standIns"] == [HELM] for picture in listed["pictures"]), "the stand-in is not named")
+        expect(all((folder / name).is_file() for name in names), "a listed file is not there")
+    first, second = (pixels(tmp / f"strip{workers}" / "forward-walk.neutral.45.real.png") for workers in (1, 2))
+    expect(np.array_equal(first, second), "a strip differs with the number of workers")
+    for arguments in (["enemy", "wolf", "--clip", "walk"], ["villager", "smith"]):
+        code, output, folder = run(tmp, *arguments)
+        expect(code == 3 and "Traceback" not in output and not folder.exists(),
+               f"{arguments}: exit {code}: {output[-300:]}")
 
 
 def unknown_names(tmp: Path) -> None:
@@ -765,14 +734,12 @@ def bad_entries(tmp: Path) -> None:
 
 
 def sets_and_their_pieces(tmp: Path) -> None:
-    """The real tables name more pieces than the fake ones, so only what both say is expected. A fake stand-in leaves a
-    record, and what only the fake shows is expected when there is one."""
+    """The sets are those of the game's tables, which name more pieces than the made-up game ships."""
     code, output, folder = run(tmp, "set", "plate")
     expect(code == 3 and HELM in output and BOOTS in output and not folder.exists(),
            f"set plate without two of its models: exit {code}: {output[-300:]}")
     code, output, folder = run(tmp, "set", "plat", "--allow-missing")
     expect(code == 2 and "plate" in output, f"an unknown set: exit {code}: {output[-300:]}")
-    records(tmp, "standin")
 
     def shot(out: str, *more: str):
         picture, _, folder = one(tmp, "set", "plate", "--allow-missing", *more, "--size", "enlarged", out=out,
@@ -793,13 +760,9 @@ def sets_and_their_pieces(tmp: Path) -> None:
            f"stand-ins of the picture: {named}")
     notes = " ".join(listed["notes"])
     expect(f"stand-in: {HELM}" in notes and f"stand-in: {BOOTS}" in notes, f"notes: {notes}")
-    faked = [record["name"] for record in records(tmp, "standin")]
-    if faked:
-        expect(sorted(faked) == [BOOTS, HELM], f"not the two missing pieces stand in: {faked}")
-        expect(any(path.endswith("standin-worn.glb") for path in listed["inputs"]), "what a stand-in reads is no input")
+    expect(any(path.endswith("ArmourMeshCatalog.cs") for path in listed["inputs"]), "what a stand-in reads is no input")
     picture, replaced, listed = shot("s1", "--with", f"{IRON_HELM}+{SHIELD}")
     named = picture.get("standIns", [])
-    expect(HELM not in [record["name"] for record in records(tmp, "standin")], "the replaced helm is still read")
     expect({IRON_HELM, BOOTS} <= set(named) and HELM not in named, f"--with a helm: {named}")
     gold = tuple(round(c) for c in GOLD)
     expect(count(replaced, gold) > count(whole, gold) + 100, "--with a shield shows none")
@@ -811,19 +774,16 @@ def stand_ins(tmp: Path) -> None:
                                  out=f"i-{name}", unlit=True)
         inside = figure_pixels(folder, picture)
         expect(picture.get("standIns") == [name], f"{name}: {picture.get('standIns')}")
-        if records(tmp, "standin"):
-            tint = kit.contract("actor_asset")["tints"]["Epic"]["primary"]
-            shown = tuple(round(255 * min(STANDIN[i] / 255 * tint[i], kit.contract("actor_asset")["albedoCeiling"]))
-                          for i in range(3))
-            expect(count(inside, shown) > 100, f"{name}: no stand-in in the tint of its tier")
+        expect((np.abs(inside.astype(int) - inside[0, 0].astype(int)).sum(axis=2) > 8).sum() > 100,
+               f"{name}: the stand-in does not show")
     picture, _, _ = one(tmp, "item", SWORD, "--allow-missing", out="i-built")
-    expect(not picture.get("standIns") and not records(tmp, "standin"), "a shipped item is drawn as a stand-in")
+    expect(not picture.get("standIns"), "a shipped item is drawn as a stand-in")
     code, output, folder = run(tmp, "item", RING, "--alone", "--allow-missing")
     expect(code == 3 and "stand-in" in output and not folder.exists(), f"{RING}: exit {code}: {output[-300:]}")
     equipment = tmp / "game/animations/equipment"
     (equipment / f"{SWORD}.json").write_text("{", encoding="utf-8")
     code, output, _ = run(tmp, "item", SWORD, "--allow-missing")
-    expect(code == 3 and not records(tmp, "standin"), f"a broken manifest: exit {code}, or a stand-in: {output[-300:]}")
+    expect(code == 3, f"a broken manifest: exit {code}: {output[-300:]}")
 
 
 def drops(tmp: Path) -> None:
@@ -858,12 +818,10 @@ def missing_drops(tmp: Path) -> None:
         code, output, folder = run(tmp, *arguments)
         expect(code == code_wanted and said in output and not folder.exists(),
                f"{arguments}: exit {code}: {output[-300:]}")
-    records(tmp, "standin")
     picture, _, folder = one(tmp, "drop", CUIRASS, "--allow-missing", "--size", "enlarged", out="d-old", unlit=True)
-    inside = figure_pixels(folder, picture)
+    listed = json.loads((folder / "pictures.json").read_text(encoding="utf-8"))
     expect(picture.get("standIns") == [CUIRASS], f"stand-ins: {picture.get('standIns')}")
-    if records(tmp, "standin"):
-        expect(count(inside, OLD_DROP) > 1000, "the old drop does not stand in")
+    expect(any(path.endswith("animations/drops/chest.glb") for path in listed["inputs"]), "the old drop does not stand in")
     picture, _, folder = one(tmp, "drop", SWORD, "--allow-missing", out="d-new")
     expect(not picture.get("standIns"), "a shipped drop is drawn as the old one")
     (equipment / f"{SWORD}.drop.glb").write_bytes((equipment / f"{SWORD}.glb").read_bytes())
@@ -935,7 +893,7 @@ def functions_of_draw(tmp: Path) -> None:
         expect(abs(measured(box_)) <= 2, f"enlarged, longest={longest}: {box_}")
 
 
-CASES = [wrong_use, unknown_names, missing_or_broken, item_files, the_games_camera, tints_and_materials,
+CASES = [wrong_use, other_commands, unknown_names, missing_or_broken, item_files, the_games_camera, tints_and_materials,
          hidden_regions_and_hands, moments, same_pixels_twice, worn_and_held_entries, bad_entries,
          sets_and_their_pieces, stand_ins, drops, missing_drops, nothing_but_the_out_folder, functions_of_draw]
 

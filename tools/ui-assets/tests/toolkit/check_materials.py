@@ -6,7 +6,6 @@ Usage: python check_materials.py [--full] [--only PATTERN]
 """
 import argparse
 import fnmatch
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -20,7 +19,7 @@ if str(TOOLS) not in sys.path:
 
 from contracts import actor_look  # noqa: E402
 from contracts import artkit as kit  # noqa: E402
-from pictures import assets, draw  # noqa: E402
+from pictures import assets, draw, partmodels  # noqa: E402
 
 GATE = "quick"
 REPO = TOOLS.parents[1]
@@ -37,56 +36,9 @@ class Figure(NamedTuple):
     items: tuple = ()       # the ids of a set
 
 
-# the pixels ---------------------------------------------------------------------------------------
-
-class Pixels(NamedTuple):
-    rows: np.ndarray
-    columns: np.ndarray
-    owner: np.ndarray       # number of the part
-    surface: actor_look.Surface
-    view: np.ndarray
-
-
-def pixels(parts: list, camera: dict, rig_height: float, yaw: float) -> Pixels:
-    """What is seen of `parts` at real size. Until the picture tool hands this out itself (`draw.buffers`), it is taken
-    from what `draw.render` asks the light to shade: the answer of the recorder is the number of each pixel."""
-    if hasattr(draw, "buffers"):
-        return draw.buffers(parts, camera, rig_height, yaw)
-    calls = []
-
-    def record(surface, view, light, *, tint, **_):
-        first = sum(len(seen.albedo) for seen, _, _ in calls)
-        number = np.arange(first, first + len(surface.albedo))
-        calls.append((surface, view, tint))
-        return np.column_stack([np.ones(len(number)), (number >> 8) / 255, (number & 255) / 255])
-
-    real = actor_look.shade, actor_look.tint
-    # the tint of a part is its number here, so the recorder knows whose pixels it gets
-    actor_look.shade, actor_look.tint = record, lambda tier: tier
-    try:
-        image, _ = draw.render(draw.Job([part._replace(tier=n) for n, part in enumerate(parts)], camera, rig_height,
-                                        "neutral", yaw, "real", [""], ""))
-    finally:
-        actor_look.shade, actor_look.tint = real
-    rows, columns = np.nonzero(image[:, :, 0] == 255)
-    order = np.argsort(image[rows, columns, 1].astype(int) * 256 + image[rows, columns, 2])
-
-    def joined(field):
-        values = [getattr(surface, field) for surface, _, _ in calls]
-        if field == "glow":
-            values = [np.zeros((len(s.albedo), 3)) if s.glow is None else s.glow for s, _, _ in calls]
-        return np.concatenate(values)
-
-    owner = np.concatenate([np.full(len(surface.albedo), number) for surface, _, number in calls])
-    assert len(owner) == len(rows) < 1 << 16, f"recorder: {len(owner)} shaded, {len(rows)} found"
-    return Pixels(rows[order], columns[order], owner,
-                  actor_look.Surface(*map(joined, actor_look.Surface._fields)),
-                  np.concatenate([view for _, view, _ in calls]))
-
-
 def reports(figure: Figure, camera: dict, rig_height: float, yaw: float) -> dict[str, dict]:
     """`material_report` of the figure, or of the lone item in it, under each light."""
-    found = pixels(figure.parts, camera, rig_height, yaw)
+    found = draw.buffers(figure.parts, camera, rig_height, yaw)
     covered = np.zeros((found.rows.max() + 3, found.columns.max() + 3), bool)
     y, x = found.rows + 1, found.columns + 1
     covered[y, x] = True
@@ -172,19 +124,7 @@ def verdict(results: list, shipped: set, unfinished: tuple = UNFINISHED) -> tupl
 
 def _sets() -> dict[str, dict[str, str]]:
     """set -> slot -> id."""
-    if importlib.util.find_spec("pictures.partmodels") is None:
-        # not written yet: the sets of PartEquipment.cs, of two items for a slot the first
-        names = {
-            "leather": ("head.leather-cap", "body.leather-vest", "hands.leather-gloves", "legs.leather-leggings",
-                        "feet.leather-boots", "back.travel-cloak"),
-            "iron": ("head.iron-helm", "body.chain-hauberk", "hands.iron-gauntlets", "legs.chain-chausses",
-                     "feet.iron-boots", "back.hooded-cloak"),
-            "plate": ("head.greathelm", "body.plate-cuirass", "hands.plate-gauntlets", "legs.plate-greaves",
-                      "feet.plate-sabatons", "back.grave-mantle"),
-            "sorcerer": ("head.sorcerer-crown", "body.sorcerer-regalia", "hands.sorcerer-gauntlets",
-                         "legs.sorcerer-greaves", "feet.sorcerer-sabatons", "back.sorcerer-mantle")}
-        return {name: {item.split(".")[0]: f"worn.{item}" for item in items} for name, items in names.items()}
-    return importlib.import_module("pictures.partmodels").sets(lambda path: (REPO / path).read_bytes())
+    return partmodels.sets(lambda path: (REPO / path).read_bytes())
 
 
 def _items() -> list[str]:

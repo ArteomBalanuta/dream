@@ -2,8 +2,7 @@
 
 The command line is not joined here: a case builds the options with `arguments`, calls `plan` and then `make`, as the
 command line does. Body, items and clips are made up in a temporary folder that stands for dream/; the enemies are
-the shipped ones. A neighbour that is missing (draw.cut, draw.project, assets.drop, pictures.oldmodels, what the
-command line gives as `run`, the kept pictures) is replaced by a fake; where it exists, the real one is used.
+the shipped ones. `run` and the kept pictures are made up here, so that a case decides what is asked for and what is kept.
 
 Usage: python check_picture_strips.py [--full] [--only PATTERN]
 """
@@ -67,71 +66,6 @@ def refused(kind, call, what: str, *words: str) -> None:
         failures.append(f"{what}: {type(error).__name__} instead of {kind}: {error}")
     else:
         failures.append(f"{what}: accepted")
-
-
-# fakes of the neighbours ------------------------------------------------------------------------
-
-def _turned(points, yaw):
-    turn = math.radians(yaw)
-    return points @ np.array([[math.cos(turn), 0, math.sin(turn)], [0, 1, 0], [-math.sin(turn), 0, math.cos(turn)]]).T
-
-
-def _pixels(points, camera, rig_height, yaw):
-    job = draw.Job([], camera, rig_height, "neutral", yaw, "real", [], "")
-    return draw._projected(job, _turned(np.asarray(points, float), yaw))[0]
-
-
-def fake_project(points, camera, rig_height, yaw, zoom=1.):
-    return (_pixels(points, camera, rig_height, yaw) - _pixels(np.zeros((1, 3)), camera, rig_height, yaw)) * zoom
-
-
-class FakeCut(types.SimpleNamespace):
-    pass
-
-
-def fake_cut(parts, camera, rig_height, look, yaw, zoom=1.):
-    """draw.render of the base into a picture just large enough, its lens such that the figure is `zoom` times the
-    real size; the ground is painted in a colour that no figure has."""
-    points = np.concatenate([part.positions for part in parts])
-    about = fake_project(points, camera, rig_height, yaw, zoom)
-    origin = _pixels(np.zeros((1, 3)), camera, rig_height, yaw)[0]
-    centre = np.array([camera["width"] / 2, camera["height"] / 2])
-    from_centre = about + (origin - centre) * zoom
-    half = np.ceil(np.abs(from_centre).max(axis=0)) + 3
-    focal = camera["height"] / 2 / math.tan(math.radians(camera["fieldOfView"]) / 2) * zoom
-    small = dict(camera, width=int(half[0]) * 2, height=int(half[1]) * 2,
-                 fieldOfView=math.degrees(2 * math.atan(half[1] / focal)))
-    ground, words = actor_look.ground, label.draw
-    actor_look.ground, label.draw = (lambda light, albedo=None: (1.0, 0.0, 1.0)), (lambda image, lines: None)
-    try:
-        image, _ = draw.render(draw.Job(parts, small, rig_height, look, yaw, "real", [""], ""))
-    finally:
-        actor_look.ground, label.draw = ground, words
-    covered = ~(image == MAGENTA).all(axis=2)
-    rows, columns = np.nonzero(covered)
-    top, bottom, left, right = rows.min(), rows.max() + 1, columns.min(), columns.max() + 1
-    rgba = np.dstack([image, np.where(covered, 255, 0).astype(np.uint8)])[top:bottom, left:right].copy()
-    at = _pixels(np.zeros((1, 3)), small, rig_height, yaw)[0]
-    return FakeCut(image=rgba, origin=(float(at[0] - left), float(at[1] - top)))
-
-
-def fake_drop(sources, name):
-    asset = sources.asset(f"animations/equipment/{name}.drop.glb", "drop")
-    mesh = asset.mesh
-    return [assets.Part(mesh.positions, mesh.normals, mesh.uvs, mesh.faces, asset.textures, None)]
-
-
-def install_fakes() -> None:
-    for owner, name, value in ((draw, "cut", fake_cut), (draw, "project", fake_project), (assets, "drop", fake_drop)):
-        if not hasattr(owner, name):
-            setattr(owner, name, value)
-    try:
-        from pictures import oldmodels  # noqa: F401
-    except ImportError:
-        import pictures
-
-        pictures.oldmodels = sys.modules["pictures.oldmodels"] = types.ModuleType("pictures.oldmodels")
-        pictures.oldmodels.drop = None
 
 
 # made-up files --------------------------------------------------------------------------------
@@ -730,7 +664,6 @@ _seam: dict = {}
 
 def _prepare() -> None:
     """What every process of the check needs once."""
-    install_fakes()
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / "seam.py").write_text(SEAM, encoding="utf-8")
         _seam.update(runpy.run_path(str(Path(folder) / "seam.py")))

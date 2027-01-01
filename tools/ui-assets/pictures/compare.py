@@ -98,6 +98,7 @@ def _drop(run, name: str) -> tuple[list, list[str]]:
             raise Missing(f"{name}: no new drop: {error}") from error
     from pictures import oldmodels
 
+    run.sources.stand_ins.add(name)
     return oldmodels.drop(run.read, name)[0], [name]
 
 

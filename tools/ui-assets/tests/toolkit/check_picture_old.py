@@ -1,8 +1,7 @@
 """The old look of the picture tool: stand-ins, old rigid models, pictures/before and the two sheets.
 
 placement.json says what the game builds for every part model (PictureShapeTests holds it to the C# code); the
-stand-ins and drops are compared with it. draw.cut, draw.project and actors.enemy_frames belong to other parts of the
-tool; where one is missing, a fake built on today's draw.render stands in, and where it exists the real one is used.
+stand-ins and drops are compared with it.
 Pictures go to temporary folders only.
 
 Usage: python check_picture_old.py [--full] [--only PATTERN]
@@ -12,15 +11,12 @@ import contextlib
 import fnmatch
 import io
 import json
-import math
 import shutil
 import subprocess
 import sys
 import tempfile
-import types
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
@@ -66,65 +62,6 @@ def raises(kind, work) -> bool:
     except kind:
         return True
     return False
-
-
-# fakes of neighbours ---------------------------------------------------------------------------
-
-class _Cut(NamedTuple):
-    image: np.ndarray
-    origin: tuple
-
-
-def _project(points, camera, rig_height, yaw, zoom=1.0):
-    turn = math.radians(yaw)
-    rotation = np.array([[math.cos(turn), 0, math.sin(turn)], [0, 1, 0], [-math.sin(turn), 0, math.cos(turn)]])
-    job = draw.Job([], camera, rig_height, "neutral", yaw, "real", [""], "")
-    pixels = draw._projected(job, np.vstack([np.zeros(3), np.asarray(points) @ rotation.T]))[0]
-    return (pixels[1:] - pixels[0]) * zoom
-
-
-def _cut(parts, camera, rig_height, look, yaw, zoom=1.0):
-    """draw.render's enlarged picture, which is as large as the figure needs, its ground made see-through."""
-    points = np.concatenate([part.positions for part in parts])
-    pixels = _project(points, camera, rig_height, yaw)
-    # render measures the faces that look at the camera; the outline of closed meshes is theirs
-    wide = dict(camera, enlargedFigure=float(np.ptp(pixels[:, 1]) * zoom))
-    image, box = draw.render(draw.Job(parts, wide, rig_height, look, yaw, "enlarged", [""], ""))
-    x, y, width, height = box["x"], box["y"], box["width"], box["height"]
-    crop = image[y:y + height, x:x + width]
-    alpha = (crop != image[0, 0]).any(axis=2)
-    low = pixels.min(axis=0) * zoom
-    return _Cut(np.dstack([crop, np.where(alpha, 255, 0)]).astype(np.uint8), (float(-low[0]), float(-low[1])))
-
-
-def _enemy_frames(sources, enemy, clip, count=12, speed=None):
-    """A box that walks: enough for a strip of the right shape. As the real one, it takes the file's clip names."""
-    data = read(f"dream/animations/{kit.contract('clip_format')['enemies'][enemy]['file']}")
-    clips = json.loads(data[20:20 + int.from_bytes(data[12:16], "little")])["animations"]
-    if clip not in {found["name"] for found in clips}:
-        raise ValueError(f"enemy {enemy} has no clip {clip!r}")
-    box = partmodels.obj((SHAPES / "Box.txt").read_text(encoding="utf-8"))
-    textures = {"base": np.full((1, 1, 3), 128, np.uint8), "surface": np.array([[[255, 200, 0, 0]]], np.uint8)}
-    frames = []
-    for number in range(count):
-        part = assets.Part(box[0] * (0.15, 0.6, 0.15) + (0, 0.3 + 0.02 * number, 0), box[1], np.zeros((len(box[0]), 2)), box[2],
-                           textures, None)
-        frames.append(([part], np.array([0.0, 0.0, 0.1 * number])))
-    return frames, 1.2
-
-
-def fake_neighbours() -> None:
-    for name, value in (("cut", _cut), ("project", _project)):
-        if not hasattr(draw, name):
-            setattr(draw, name, value)
-    try:
-        from pictures import actors  # noqa: F401
-    except ImportError:
-        import pictures
-
-        fake = types.ModuleType("pictures.actors")
-        fake.enemy_frames = _enemy_frames
-        sys.modules["pictures.actors"] = pictures.actors = fake
 
 
 # cases -----------------------------------------------------------------------------------------
@@ -263,7 +200,6 @@ def _run(*words) -> tuple[int, str]:
 
 
 def before_made(tmp: Path) -> None:
-    fake_neighbours()
     scale = f"{placement()[SWORD]['drop']['scale']:g}"
     keys = [SWORD, "set.iron", "player", "villager.smith", "enemy.wolf.walk", "drop.blade", f"drop.blade.{scale}"]
     out = tmp / "before"
@@ -343,7 +279,6 @@ def before_made(tmp: Path) -> None:
 
 def before_made_again(tmp: Path) -> None:
     """A full run takes away what an earlier one made and no longer makes, and nothing it did not make."""
-    fake_neighbours()
     out = tmp / "before"
     out.mkdir()
     (out / "mine.png").write_bytes(b"not a picture of this tool")
