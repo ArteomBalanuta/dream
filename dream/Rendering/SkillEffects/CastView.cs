@@ -17,5 +17,7 @@ public readonly record struct CastView(
     float EndedAtSeconds,
     float BodyStopsAtSeconds)
 {
-    public static CastView From(in RunningCast cast) => throw new NotImplementedException();
+    public static CastView From(in RunningCast cast) => new(
+        cast.Serial, cast.CasterActorId, cast.IsLocal, cast.SkillKey, cast.AgeSeconds, cast.Marks,
+        cast.Direction, cast.Target, cast.Origin, cast.EndedAtSeconds, cast.BodyStopsAtSeconds);
 }

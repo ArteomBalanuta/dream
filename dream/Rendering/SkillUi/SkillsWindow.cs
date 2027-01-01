@@ -15,11 +15,15 @@ public static class SkillsWindow
         set => _current = value;
     }
 
-    public static void TakeDrop(IUiInput i, in UiLayout l) => throw new NotImplementedException();
+    public static void TakeDrop(IUiInput i, in UiLayout l)
+    {
+    }
 
-    public static void Build(IUiCanvas c, IUiInput i, HudView v, in UiLayout l, UiSpriteTable s) =>
-        throw new NotImplementedException();
+    public static void Build(IUiCanvas c, IUiInput i, HudView v, in UiLayout l, UiSpriteTable s)
+    {
+    }
 
-    public static void BuildGhost(IUiCanvas c, IUiInput i, in UiLayout l, UiSpriteTable s) =>
-        throw new NotImplementedException();
+    public static void BuildGhost(IUiCanvas c, IUiInput i, in UiLayout l, UiSpriteTable s)
+    {
+    }
 }

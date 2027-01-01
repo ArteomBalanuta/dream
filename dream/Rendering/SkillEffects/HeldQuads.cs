@@ -6,5 +6,5 @@ namespace Dream.Rendering.SkillEffects;
 public sealed class HeldQuads
 {
     // False when the quad was not taken.
-    public bool TryAdd(in FxInstance quad) => throw new NotImplementedException();
+    public bool TryAdd(in FxInstance quad) => false;
 }

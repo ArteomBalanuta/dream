@@ -20,14 +20,20 @@ public sealed class SkillFxDirector
     }
 
     // Once per frame: cues, lights, kick, sound.
-    public void Advance(IRunningCasts casts, in SkillFxFrame frame) => throw new NotImplementedException();
+    public void Advance(IRunningCasts casts, in SkillFxFrame frame)
+    {
+    }
 
     // After Advance. Returns the end index of what was written.
-    public int WriteHeld(FxInstance[] destination, int start, in AimPreview aim) => throw new NotImplementedException();
+    public int WriteHeld(FxInstance[] destination, int start, in AimPreview aim) => start;
 
     // For the sounds of hits.
-    public void OnDamage(int targetActorId, Vector3 place) => throw new NotImplementedException();
+    public void OnDamage(int targetActorId, Vector3 place)
+    {
+    }
 
     // On a join.
-    public void Clear() => throw new NotImplementedException();
+    public void Clear()
+    {
+    }
 }

@@ -7,5 +7,7 @@ public sealed class SkillHitSounds
 {
     public SkillHitSounds(ISkillFxStage stage) => ArgumentNullException.ThrowIfNull(stage);
 
-    public void OnDamage(ReadOnlySpan<CastView> casts, int targetActorId, Vector3 place) => throw new NotImplementedException();
+    public void OnDamage(ReadOnlySpan<CastView> casts, int targetActorId, Vector3 place)
+    {
+    }
 }
