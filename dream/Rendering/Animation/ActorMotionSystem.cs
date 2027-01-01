@@ -39,6 +39,7 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
         seconds = float.IsFinite(seconds) && seconds > 0f ? seconds : 0f;
         _frame++;
         _contacts.Clear();
+        HeldPoses = 0;
         foreach (ref readonly ActorMotionInputs inputs in actors)
         {
             Solve(in inputs, seconds);
@@ -54,6 +55,9 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     }
 
     public int PendingClips => _clips.Pending;
+
+    // The poses published again, unchanged, in the last advance.
+    internal int HeldPoses { get; private set; }
 
     public ReadOnlySpan<EnemyPose> Enemies => default;
 
@@ -125,8 +129,9 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     }
 
     // The same pose again, under a new revision.
-    private static void Hold(HumanMotionState state)
+    private void Hold(HumanMotionState state)
     {
+        HeldPoses++;
         ActorPose pose = state.Pose;
         Matrix4 model = pose.ModelMatrix;
         ActorAnimationReport report = pose.Report;
@@ -158,6 +163,14 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
         public float Length(int clip) => 0f;
 
         public float Speed(int clip) => 0f;
+
+        public float Direction(int clip) => 0f;
+
+        public float Landing(int clip) => 0f;
+
+        public float StanceShare(int clip) => 1f;
+
+        public bool LegsLed(int clip) => false;
 
         public bool Loops(int clip) => false;
 

@@ -11,6 +11,19 @@ internal static class PoseBlender
     public const float GaitToIdleSeconds = .2f;
     public const float IdleToGaitPhase = .67f;
     public const float IdleToGaitRightPhase = .17f;
+    public const float GaitSeconds = .25f;
+    public const float ReversalSeconds = .25f;
+    public const float ReversalDegrees = 100f;
+    public const float LandingRunSeconds = .16f;
+    public const float LandingRunPhase = .02f;
+    public const float TakeOffSeconds = .18f;
+    public const float FallSeconds = .2f;
+    public const float LandingSeconds = .12f;
+    public const float LandingOutSeconds = .2f;
+    public const float DeathSeconds = .18f;
+
+    // How much longer a fade takes for the arms.
+    public const float ArmFade = 1.7f;
 
     public static void Apply(HumanMotionState state, in ActorMotionInputs inputs, float seconds)
     {

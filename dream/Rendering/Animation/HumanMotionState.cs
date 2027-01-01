@@ -6,6 +6,14 @@ namespace Dream.Rendering.Animation;
 // Everything motion keeps for one human actor. All arrays are made once, with the object, which is pooled.
 internal sealed class HumanMotionState
 {
+    // At most this many poses are mixed in a cross-fade.
+    public const int MostSources = 3;
+
+    // The way the actor went since the last frame, and the clip of an action that has the legs. Not yet kept.
+    public Vector3 Moved;
+    public int LegsClip = -1;
+    public float LegsSeconds;
+
     public HumanMotionState(IHumanClips clips, ActorKey actor)
     {
         Clips = clips;

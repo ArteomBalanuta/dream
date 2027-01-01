@@ -20,6 +20,17 @@ public sealed class MotionFadeTests
         Assert.Equal(Value("gait-to-idle", "seconds"), PoseBlender.GaitToIdleSeconds);
         Assert.Equal(Value("idle-to-gait", "startPhase"), PoseBlender.IdleToGaitPhase);
         Assert.Equal(Value("idle-to-gait-right", "startPhase"), PoseBlender.IdleToGaitRightPhase);
+        Assert.Equal(Value("gait", "seconds"), PoseBlender.GaitSeconds);
+        Assert.Equal(Value("gait-reversal", "seconds"), PoseBlender.ReversalSeconds);
+        Assert.Equal(Value("gait-reversal", "overDegrees"), PoseBlender.ReversalDegrees);
+        Assert.Equal(Value("landing-run", "seconds"), PoseBlender.LandingRunSeconds);
+        Assert.Equal(Value("landing-run", "startPhase"), PoseBlender.LandingRunPhase);
+        Assert.Equal(Value("takeoff", "seconds"), PoseBlender.TakeOffSeconds);
+        Assert.Equal(Value("fall", "seconds"), PoseBlender.FallSeconds);
+        Assert.Equal(Value("landing", "seconds"), PoseBlender.LandingSeconds);
+        Assert.Equal(Value("landing-out", "seconds"), PoseBlender.LandingOutSeconds);
+        Assert.Equal(Value("death-in", "seconds"), PoseBlender.DeathSeconds);
+        Assert.Equal(format.RootElement.GetProperty("crossFade").GetProperty("maxClips").GetInt32(), HumanMotionState.MostSources);
     }
 
     [Theory]
@@ -105,12 +116,14 @@ public sealed class MotionFadeTests
         int arm = HumanJoints.IndexOf(HumanJoints.UpperarmL);
         rig.Run(.5f);
 
+        // Arms take 1.7 times as long as the body.
+        float whole = PoseBlender.IdleToGaitSeconds * PoseBlender.ArmFade;
         rig.Move(.64f);
-        rig.Run(.1f);
+        rig.Run(whole / 2f);
         float halfway = MotionRig.Degrees(Quaternion.FromAxisAngle(Vector3.UnitZ, .7f), MotionRig.Turn(rig.Pose, arm));
         Assert.InRange(halfway, 10f, 30f);
 
-        rig.Run(.15f);
+        rig.Run((whole / 2f) + (2f * MotionRig.Frame));
         Quaternion[] walk = new Quaternion[HumanJoints.Count];
         rig.Clips.Sample(FakeHumanClips.Walk, rig.Pose.Report.Phase * FakeHumanClips.WalkSeconds, walk, out _);
         Assert.InRange(MotionRig.Degrees(walk[arm], MotionRig.Turn(rig.Pose, arm)), 0f, .1f);
