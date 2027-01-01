@@ -84,7 +84,7 @@ def rigid(read: partmodels.Read, path: str) -> list[assets.Part]:
             parts.append(assets.Part(
                 points @ linear.T + place[:3, 3], normals / np.linalg.norm(normals, axis=1, keepdims=True), uvs,
                 found.arrays[primitive["indices"]].astype(np.int64).reshape(-1, 3),
-                textures[primitive["material"]], None))
+                textures[primitive["material"]], None, two_sided=True))
     return parts
 
 

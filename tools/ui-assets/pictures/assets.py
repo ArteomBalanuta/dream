@@ -31,6 +31,7 @@ class Part(NamedTuple):
     faces: np.ndarray
     textures: dict
     tier: str | None
+    two_sided: bool = False  # drawn without culling, as the game draws its old models, enemies and drops
 
 
 class Pose(NamedTuple):
@@ -237,7 +238,7 @@ def drop(sources: Sources, name: str) -> list[Part]:
         raise NoModel(f"{name}: no drop yet: {error}") from error
     asset = sources.asset(path, "drop")
     mesh = asset.mesh
-    return [Part(mesh.positions, mesh.normals, mesh.uvs, mesh.faces, asset.textures, None)]
+    return [Part(mesh.positions, mesh.normals, mesh.uvs, mesh.faces, asset.textures, None, two_sided=True)]
 
 
 def dropped(sources: Sources, name: str, allow_missing: bool) -> list[Part]:

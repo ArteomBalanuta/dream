@@ -845,6 +845,20 @@ def made_up_part(low, high, colour, tier=None):
     return assets.Part(positions, normals, uvs, faces, {"base": plain(colour), "surface": surface(255)}, tier)
 
 
+def two_sided_parts(tmp: Path) -> None:
+    """The game draws its old models and drops without culling. Their triangles turn the other way round, so a part
+    marked two-sided shows its near side, as a part that turns its fronts outward does."""
+    rig = kit.load_rig()
+    camera = json.loads((TOOLS / "pictures/camera.json").read_text(encoding="utf-8"))
+    outward = made_up_part((-.5, 0, -.3), (.5, 1.5, .3), STEEL)
+    turned = outward._replace(faces=outward.faces[:, ::-1])
+    near = draw.buffers([outward], camera, rig.height, 45).surface.position
+    seen = draw.buffers([turned._replace(two_sided=True)], camera, rig.height, 45).surface.position
+    expect(seen.shape == near.shape and np.allclose(seen, near, atol=1e-6), "a two-sided part does not show its near side")
+    culled = draw.buffers([turned], camera, rig.height, 45).surface.position
+    expect(culled.shape != near.shape or not np.allclose(culled, near, atol=1e-6), "a one-sided part is not culled")
+
+
 def functions_of_draw(tmp: Path) -> None:
     """buffers, shaded, cut and project, and that render draws with them."""
     rig = kit.load_rig()
@@ -895,7 +909,7 @@ def functions_of_draw(tmp: Path) -> None:
 
 CASES = [wrong_use, other_commands, unknown_names, missing_or_broken, item_files, the_games_camera, tints_and_materials,
          hidden_regions_and_hands, moments, same_pixels_twice, worn_and_held_entries, bad_entries,
-         sets_and_their_pieces, stand_ins, drops, missing_drops, nothing_but_the_out_folder, functions_of_draw]
+         sets_and_their_pieces, stand_ins, drops, missing_drops, nothing_but_the_out_folder, two_sided_parts, functions_of_draw]
 
 
 def main() -> int:

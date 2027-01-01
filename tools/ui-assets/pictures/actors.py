@@ -69,7 +69,7 @@ class Enemy(NamedTuple):
 
     def parts(self, joints: np.ndarray) -> list[assets.Part]:
         positions, normals = _skinned(self.model, joints)
-        return [assets.Part(positions[used], normals[used], self.model.mesh.uvs[used], faces, textures, None)
+        return [assets.Part(positions[used], normals[used], self.model.mesh.uvs[used], faces, textures, None, two_sided=True)
                 for used, faces, textures in self.groups]
 
 

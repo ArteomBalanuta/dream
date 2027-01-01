@@ -104,7 +104,7 @@ def _bytes(colour) -> np.ndarray:
 
 
 class _Scene(NamedTuple):
-    """The meshes of one figure, turned and projected at the real size; only the faces the camera sees."""
+    """The meshes of one figure, turned and projected at the real size; only the faces the game would draw."""
     positions: np.ndarray
     normals: np.ndarray
     uvs: np.ndarray
@@ -125,9 +125,10 @@ def _scene(parts, camera: dict, rig_height: float, yaw: float) -> _Scene:
     owner = np.repeat(np.arange(len(parts)), [len(part.faces) for part in parts])
 
     pixels, depth, eye = _projected(camera, rig_height, positions)
-    # as the game: only faces that turn their front to the camera
+    # as the game: only faces that turn their front to the camera, and all of a two-sided part
     a, b, c = (positions[faces[:, i]] for i in range(3))
     front = np.einsum("fi,fi->f", np.cross(b - a, c - a), eye - a) > 0
+    front |= np.array([part.two_sided for part in parts])[owner]
     return _Scene(positions, normals, uvs, faces[front], owner[front], pixels, depth, eye)
 
 
