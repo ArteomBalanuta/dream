@@ -22,6 +22,9 @@ namespace Dream.Client.Scenes;
 
 public partial class PlayScene
 {
+    // Made-up players for a capture; none until a capture step asks for them.
+    private readonly CaptureCrowd _captureCrowd = new();
+
     // M1-B chat. Each scene binds a fresh state to the classic HUD, so a new scene starts empty.
     private readonly ChatInput _chatInput = BindNewChat();
 
@@ -697,4 +700,17 @@ public partial class PlayScene
         // Click-to-attack walks to a fraction of the main hand's reach before swinging.
         _clickMove.AttackReachMetres = WeaponReach.ForItemKind(inventory?.EquippedSlot?.Item?.ItemKind);
     }
+}
+
+internal sealed class CaptureCrowd
+{
+    public int Count { get; }
+
+    public void Show(int players, Vector3 centre) => throw new NotImplementedException();
+
+    public void Clear()
+    {
+    }
+
+    public ServerSnapshotEnvelope AddTo(ServerSnapshotEnvelope snapshot, Map map) => snapshot;
 }
