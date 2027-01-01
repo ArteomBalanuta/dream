@@ -57,6 +57,7 @@ public sealed class CastExportTests
             {
                 runtime.QueueCastEnd(new CastEndDelta(i, 1, 2, CastEndReason.Died));
                 runtime.QueueCastEvent(new CastEventDelta(i, SkillKind.RangedBolt, Vector3.Zero, Vector3.UnitZ, 18f));
+                runtime.QueueStrengthening(new StrengthenDelta(i, 1, 641, 25));
             }
 
             ServerSnapshotEnvelope snapshot = runtime.ExportServerSnapshotEnvelope();
@@ -64,11 +65,13 @@ public sealed class CastExportTests
             // The first are kept, the rest of the tick is dropped.
             Assert.Equal(Enumerable.Range(0, 256), snapshot.CastEnds!.Select(end => end.ActorId));
             Assert.Equal(Enumerable.Range(0, 256), snapshot.CastEvents!.Select(cast => cast.ActorId));
+            Assert.Equal(Enumerable.Range(0, 256), snapshot.Strengthenings!.Select(delta => delta.ActorId));
         }
 
         ServerSnapshotEnvelope quiet = runtime.ExportServerSnapshotEnvelope();
         Assert.Null(quiet.CastEnds);
         Assert.Null(quiet.CastEvents);
+        Assert.Null(quiet.Strengthenings);
     }
 
     [Fact]
@@ -128,6 +131,46 @@ public sealed class CastExportTests
         alice.StrengthenEndTick = runtime.CurrentServerTick + 640;
         runtime.DetachRemoteSession(A);
         Assert.Null(host.JoinSession(A.Value, "Alice").Strengthenings);
+
+        foreach (string key in new[]
+        {
+            "skill.whirlwind", "skill.leap-slam", "skill.ground-slam", "skill.dash-strike",
+            "skill.multishot", "skill.falling-star", "skill.frost-nova", "skill.war-cry"
+        })
+        {
+            Carries_A_Cast_Under_A_Shout(key);
+        }
+    }
+
+    // A War Cry's strengthening runs, and a cast of the key beside it.
+    private static void Carries_A_Cast_Under_A_Shout(string key)
+    {
+        using CastRig rig = new(A, B);
+        Assert.True(Assert.Single(rig.Send(rig.Request(A, 1, "skill.war-cry"))).Accepted);
+        ulong shouted = rig.Now;
+        if (key != "skill.war-cry")
+        {
+            rig.Tick(20);
+            Assert.True(Assert.Single(rig.Send(rig.Request(A, 2, key))).Accepted, key);
+        }
+        else
+        {
+            rig.Tick(14);
+        }
+
+        JoinAcceptedMessage join = rig.Host.JoinSession("cast-runs-c", "Carol");
+        ServerSnapshotEnvelope resync = rig.Runtime.ExportWorldResyncEnvelope();
+        ServerSnapshotEnvelope next = rig.Runtime.ExportServerSnapshotEnvelope();
+
+        StrengthenDelta running = new(rig.Target(A).ActorId, shouted + 14, shouted + 654, 25);
+        Assert.Equal([running], join.Strengthenings!);
+        Assert.Equal([running], resync.Strengthenings!);
+        Assert.Equal([running], next.Strengthenings!);
+        CastEventDelta started = Assert.Single(next.CastEvents!, cast => cast.SkillKey == key);
+        Assert.Contains(started, join.RunningCasts!);
+        Assert.Contains(started, resync.RunningCasts!);
+        Assert.Null(resync.CastEvents);
+        Assert.Empty(rig.Casts());
     }
 
     [Fact]

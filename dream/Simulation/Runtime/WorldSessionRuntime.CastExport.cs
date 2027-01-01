@@ -35,6 +35,10 @@ public sealed partial class WorldSessionRuntime
         return ends;
     }
 
+    internal void QueueStrengthening(in StrengthenDelta delta)
+    {
+    }
+
     // Each running cast as the start the clients were told; null when none runs.
     internal IReadOnlyList<CastEventDelta>? CaptureRunningCasts()
     {
