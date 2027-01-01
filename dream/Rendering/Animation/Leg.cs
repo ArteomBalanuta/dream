@@ -3,6 +3,9 @@ using OpenTK.Mathematics;
 
 namespace Dream.Rendering.Animation;
 
+// The turns of a leg's joints, each against the joint it hangs on.
+internal record struct LegTurns(Quaternion Thigh, Quaternion Shin, Quaternion Foot, Quaternion Toe);
+
 // The bones of one leg at rest, and the two angles that bring its ankle to a place. The knee is a hinge about its own
 // X, as the clips have it, so a leg sent to where its clip has the foot comes out as in the clip.
 internal sealed class Leg
@@ -104,13 +107,39 @@ internal sealed class Leg
         Quaternion shin = Rotations.AboutX(angle);
         Vector3 leg = (_upper + Rotations.Rotate(shin, _lower)).Normalized();
         Quaternion thigh = Frame(down, knee) * Rotations.Inverse(Frame(leg, Vector3.UnitX));
-        turns[_thigh] = (Rotations.Inverse(above) * thigh).Normalized();
+        turns[_thigh] = JointLimits.Clamp(_thigh, (Rotations.Inverse(above) * thigh).Normalized());
+        thigh = above * turns[_thigh];
         turns[_shin] = shin;
         // A leg at the end of its reach would ask more of the ankle than it can give.
         turns[_foot] = JointLimits.Clamp(_foot, (Rotations.Inverse(thigh * shin) * foot).Normalized());
         turns[_toe] = Rotations.AboutX(toe);
         return angle;
     }
+
+    public LegTurns Turns(Quaternion[] turns) => new(turns[_thigh], turns[_shin], turns[_foot], turns[_toe]);
+
+    // Holds each joint to so far from where it was shown, on top of what the clip moved it in this frame. Whether one
+    // of them had to be held.
+    public bool Hold(Quaternion[] turns, in LegTurns shown, in LegTurns clipBefore, in LegTurns clip, float free) =>
+        Held(turns, _thigh, shown.Thigh, clipBefore.Thigh, clip.Thigh, free)
+        | Held(turns, _shin, shown.Shin, clipBefore.Shin, clip.Shin, free)
+        | Held(turns, _foot, shown.Foot, clipBefore.Foot, clip.Foot, free)
+        | Held(turns, _toe, shown.Toe, clipBefore.Toe, clip.Toe, free);
+
+    private static bool Held(
+        Quaternion[] turns, int joint, Quaternion shown, Quaternion clipBefore, Quaternion clip, float free)
+    {
+        float most = free + Angle(clipBefore, clip), asked = Angle(shown, turns[joint]);
+        if (asked <= most)
+        {
+            return false;
+        }
+
+        turns[joint] = Rotations.Between(shown, turns[joint], most / asked);
+        return true;
+    }
+
+    private static float Angle(Quaternion from, Quaternion to) => Rotations.ToVector(to * Rotations.Inverse(from)).Length;
 
     // The bend of the knee in a pose, radians.
     public float Bend(Quaternion[] turns) => 2f * MathF.Atan(turns[_shin].X / turns[_shin].W);

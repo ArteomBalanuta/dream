@@ -89,6 +89,9 @@ internal sealed class HumanMotionState
     public float Yaw;
     public float YawStep;
 
+    // How far the hips still face behind the figure, radians.
+    public float HipLag;
+
     // The poses of the cross-fade, oldest first; whether the newest one began in this frame.
     public PoseSource[] Sources { get; } = new PoseSource[MostSources];
 
@@ -245,7 +248,7 @@ internal sealed class HumanMotionState
         Landed = 0;
         SlowSeconds = AirSeconds = CalmSeconds = 0f;
         LegSpeed = ArmSpeed = RecentSpeed = 0f;
-        Yaw = YawStep = TravelYaw = StrideTurn = 0f;
+        Yaw = YawStep = HipLag = TravelYaw = StrideTurn = 0f;
         LastVelocity = Moved = Vector3.Zero;
         Acceleration = PelvisShift = Vector2.Zero;
         PelvisLag = PelvisDrop = Hang = 0f;

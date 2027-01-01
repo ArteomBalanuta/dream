@@ -19,7 +19,10 @@ internal static class HumanMotion
     // A drawn correction faster than this carries feet and cloth along, world units per second.
     private const float FastestCorrection = 6f;
 
-    // The most the drawn figure turns: 14 degrees in a frame of 60 Hz. Aim and attacks keep the game's yaw.
+    // The figure takes the facing at once. The hips stay behind and catch up by at most 14 degrees in a frame of 60 Hz,
+    // never further behind than the spine can twist.
+    private const float MostHipLag = (float)HumanClipLibrary.SpineTwist * MathF.PI / 180f;
+
     private const float FastestTurn = 840f * MathF.PI / 180f;
 
     private const float RigToWorld = HumanFigure.TargetWorldHeight / HumanFigure.RestHeight;
@@ -50,13 +53,16 @@ internal static class HumanMotion
         if (inputs.Facing.Xz.LengthSquared > 1e-6f)
         {
             float turn = Rotations.Wrap(MathF.Atan2(inputs.Facing.X, inputs.Facing.Z) - state.Yaw);
-            state.YawStep = state.Fresh ? 0f : Math.Clamp(turn, -FastestTurn * seconds, FastestTurn * seconds);
-            state.Yaw = Rotations.Wrap(state.Yaw + (state.Fresh ? turn : state.YawStep));
+            state.YawStep = state.Fresh ? 0f : turn;
+            state.Yaw = Rotations.Wrap(state.Yaw + turn);
         }
         else
         {
             state.YawStep = 0f;
         }
+
+        float behind = Math.Clamp(state.HipLag - state.YawStep, -MostHipLag, MostHipLag);
+        state.HipLag = behind - Math.Clamp(behind, -FastestTurn * seconds, FastestTurn * seconds);
 
         LocomotionSelector.Apply(state, in inputs, seconds);
         PoseBlender.Apply(state, in inputs, seconds);

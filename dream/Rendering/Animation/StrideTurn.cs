@@ -4,7 +4,7 @@ using OpenTK.Mathematics;
 namespace Dream.Rendering.Animation;
 
 // Stage 3 of a frame: pelvis and legs turned from the gait's own direction to the way of travel, while the spine takes
-// it back, so that the chest keeps the aim. The feet follow the whole turn, the pelvis only as far as the spine can.
+// it back, so that the chest keeps the aim. Hips that lag behind a new facing are turned alike. The feet follow the whole turn, the pelvis only as far as the spine can.
 internal static class StrideTurn
 {
     public const float Most = 50f * MathF.PI / 180f;
@@ -37,6 +37,9 @@ internal static class StrideTurn
         }
 
         state.StrideTurn = turn;
+
+        // Hips that are still on their way to a new facing turn the same way.
+        turn += state.HipLag;
         if (turn == 0f)
         {
             return;

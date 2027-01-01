@@ -47,7 +47,7 @@ internal static class ClothSim
 
     // Each second: speed lost against the air and against the body, and sideways against the body. More than this
     // sideways and the cloth creeps back after a turn instead of swinging past its place.
-    private const float AirDamping = 1.8f, BodyDamping = 2.5f, SideDamping = 2f;
+    private const float AirDamping = 1.75f, BodyDamping = 2.5f, SideDamping = 2f;
     private const float SquareDrag = .10f / RigPerWorld;
 
     // The pull to the rest shape for each unit away from it.
@@ -67,7 +67,7 @@ internal static class ClothSim
     private const float Friction = .06f;
 
     // How much a push out of the body leans to the side of the body the chain hangs on.
-    private const float Lean = .5f;
+    private const float Lean = .7f;
 
     private static readonly int Chest = HumanJoints.IndexOf(HumanJoints.Spine2);
 
@@ -262,11 +262,11 @@ internal static class ClothSim
 
     private static void KeepNeighbours(ClothState cloth)
     {
-        foreach ((int a, int b, float rest) in ClothLayout.Links)
+        foreach ((int a, int b, float rest, float most) in ClothLayout.Links)
         {
             Vector3 way = cloth.Places[b] - cloth.Places[a];
             float length = way.Length;
-            float wrong = length > rest ? length - rest : MathF.Min(length - (Nearest * rest), 0f);
+            float wrong = length > most ? length - most : MathF.Min(length - (Nearest * rest), 0f);
             Vector3 half = way * (wrong * .5f / MathF.Max(length, 1e-6f));
             cloth.Places[a] += half;
             cloth.Places[b] -= half;
@@ -309,42 +309,31 @@ internal static class ClothSim
             }
 
             Vector3 outward = Vector3.Transform(ClothLayout.Outward[point], facing);
-            Vector3 half = PushOut(
-                (cloth.Places[point] + cloth.Places[above]) * .5f, point, ClothLayout.HalfDistance, cloth.Ends, outward);
-
-            // The place halfway moves by half of what this end does.
-            Vector3 push = half * (ClothLayout.Above[above] < 0 ? 2f : 1f);
-            if (ClothLayout.Above[above] >= 0)
-            {
-                cloth.Places[above] += half;
-                cloth.Push[above] += half;
-            }
-
-            Vector3 place = cloth.Places[point] + push;
-            Vector3 own = PushOut(place, point, ClothLayout.Distance, cloth.Ends, outward);
-            cloth.Push[point] += push + own;
-            cloth.Places[point] = place + own;
+            Vector3 push = PushOut(cloth.Places[above], cloth.Places[point], point, cloth.Ends, outward);
+            cloth.Places[point] += push;
+            cloth.Push[point] += push;
         }
     }
 
-    // The way out of all colliders a place is in.
-    private static Vector3 PushOut(Vector3 place, int point, float[] distances, Vector3[] ends, Vector3 outward)
+    // The way the lower end of a link has to go to bring the whole link out of all colliders it is in.
+    private static Vector3 PushOut(Vector3 above, Vector3 place, int point, Vector3[] ends, Vector3 outward)
     {
         Vector3 push = Vector3.Zero;
         for (int c = 0; c < ClothLayout.ColliderCount; c++)
         {
-            float distance = distances[(point * ClothLayout.ColliderCount) + c];
+            float distance = ClothLayout.Distance[(point * ClothLayout.ColliderCount) + c];
             if (distance <= 0f)
             {
                 continue;
             }
 
-            Vector3 apart = place - ClothLayout.Nearest(place, ends[2 * c], ends[(2 * c) + 1]);
+            Vector3 apart = ClothLayout.Between(above, place + push, ends[2 * c], ends[(2 * c) + 1], out float share);
             float from = apart.Length;
             if (from < distance)
             {
+                // The lower end goes as much further as the link is a lever.
                 Vector3 way = (apart / MathF.Max(from, 1e-6f)) + (outward * Lean);
-                push += way * ((distance - from) / MathF.Max(way.Length, 1e-6f));
+                push += way * ((distance - from) / (share * MathF.Max(way.Length, 1e-6f)));
             }
         }
 
@@ -409,10 +398,7 @@ internal static class ClothSim
         Vector3 way = wanted;
         for (int turn = 0; turn < MostTurns; turn++)
         {
-            Vector3 half = PushOut(
-                start + (way * (length * .5f)), point, ClothLayout.HalfDistance, cloth.EndsNow, outward);
-            Vector3 end = PushOut(start + (way * length), point, ClothLayout.Distance, cloth.EndsNow, outward);
-            Vector3 push = (half * 2f) + end;
+            Vector3 push = PushOut(start, start + (way * length), point, cloth.EndsNow, outward);
             if (push.LengthSquared < 1e-8f)
             {
                 break;
@@ -453,25 +439,18 @@ internal static class ClothSim
         return best;
     }
 
-    // How far a link comes nearer to the body than it is kept, at its end and halfway.
+    // How far a link comes nearer to the body than it is kept.
     private static float Depth(ClothState cloth, int point, Vector3 start, Vector3 way)
     {
-        float length = ClothLayout.Length[point];
-        return MathF.Max(
-            Depth(start + (way * (length * .5f)), point, ClothLayout.HalfDistance, cloth.EndsNow),
-            Depth(start + (way * length), point, ClothLayout.Distance, cloth.EndsNow));
-    }
-
-    private static float Depth(Vector3 place, int point, float[] distances, Vector3[] ends)
-    {
+        Vector3 end = start + (way * ClothLayout.Length[point]);
         float deepest = 0f;
         for (int c = 0; c < ClothLayout.ColliderCount; c++)
         {
-            float distance = distances[(point * ClothLayout.ColliderCount) + c];
+            float distance = ClothLayout.Distance[(point * ClothLayout.ColliderCount) + c];
             if (distance > 0f)
             {
-                Vector3 nearest = ClothLayout.Nearest(place, ends[2 * c], ends[(2 * c) + 1]);
-                deepest = MathF.Max(deepest, distance - (place - nearest).Length);
+                Vector3 apart = ClothLayout.Between(start, end, cloth.EndsNow[2 * c], cloth.EndsNow[(2 * c) + 1], out _);
+                deepest = MathF.Max(deepest, distance - apart.Length);
             }
         }
 

@@ -23,7 +23,8 @@ public sealed class MotionAllocationTests
         int frame = 0;
         void Advance()
         {
-            for (int step = 0; step < 300; step++, frame++)
+            // A round of 20 calls covers the 1650 frames after which every player's movements and deaths repeat.
+            for (int step = 0; step < 90; step++, frame++)
             {
                 for (int i = 0; i < facts.Length; i++)
                 {

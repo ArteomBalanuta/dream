@@ -68,4 +68,8 @@ internal struct FootState
     public float Bend;
     public float ClipBend;
     public bool Bent;
+
+    // The leg's joints as shown last and as the clip had them.
+    public LegTurns Shown;
+    public LegTurns Clip;
 }

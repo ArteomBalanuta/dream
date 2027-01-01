@@ -29,6 +29,9 @@ internal static class PoseBlender
     // Arms take the gait of their own speed from this difference on, world units per second.
     private const float ArmsApart = .02f;
 
+    private static readonly int ForearmL = HumanJoints.IndexOf(HumanJoints.ForearmL);
+    private static readonly int ForearmR = HumanJoints.IndexOf(HumanJoints.ForearmR);
+
     private static readonly bool[] Arms =
     [
         .. HumanJoints.Names.Select(name => ((string[])["clavicle-", "upperarm-", "forearm-", "hand-", "fingers-"])
@@ -65,6 +68,9 @@ internal static class PoseBlender
             state.Pelvis = Vector3.Lerp(state.Pelvis, pelvis, body);
         }
 
+        // Two bent and twisted elbows mix to one with a little bend to the side, which an elbow has none of.
+        state.Turns[ForearmL] = JointLimits.Clamp(ForearmL, state.Turns[ForearmL]);
+        state.Turns[ForearmR] = JointLimits.Clamp(ForearmR, state.Turns[ForearmR]);
         state.Turns.CopyTo(state.Shown, 0);
         state.ShownPelvis = state.Pelvis;
     }

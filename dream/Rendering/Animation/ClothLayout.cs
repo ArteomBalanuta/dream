@@ -8,7 +8,13 @@ namespace Dream.Rendering.Animation;
 internal static class ClothLayout
 {
     // How much wider than the rig's capsules the body is for a cloak, just past the outermost greave, and for a skirt.
-    private const float CloakWider = .09f, SkirtWider = .04f;
+    private const float CloakWider = .09f, SkirtWider = .02f;
+
+    // The share of a link at its upper end that rides on what carries it.
+    private const float UpperEnd = .25f;
+
+    // How far the panels of a skirt may part, of their distance at rest.
+    private const float SkirtParts = 2.2f;
 
     public static readonly int Count = HumanJoints.ClothChains.Sum(chain => chain.Joints.Length + 1);
     public static readonly int ColliderCount = HumanJoints.Colliders.Length;
@@ -28,13 +34,11 @@ internal static class ClothLayout
     // The way a chain lies from the middle of the body, level, at rest: where cloth goes when a leg comes through.
     public static readonly Vector3[] Outward = new Vector3[Count];
 
-    // For each point and collider the distance it is kept at, and the same for the place halfway to the point above;
-    // 0 for none.
+    // For each point and collider the distance the link that ends in the point is kept at; 0 for none.
     public static readonly float[] Distance = new float[Count * ColliderCount];
-    public static readonly float[] HalfDistance = new float[Count * ColliderCount];
 
     // Points of neighbouring chains at one height and their distance at rest.
-    public static readonly (int A, int B, float Length)[] Links;
+    public static readonly (int A, int B, float Length, float Most)[] Links;
 
     static ClothLayout()
     {
@@ -61,13 +65,15 @@ internal static class ClothLayout
                 for (int c = 0; c < ColliderCount && i > 0 && wider >= 0f; c++)
                 {
                     HumanCollider collider = HumanJoints.Colliders[c];
-                    Distance[(point * ColliderCount) + c] = Kept(Rest[point], collider, wider);
-                    HalfDistance[(point * ColliderCount) + c] = Kept((Rest[point] + Rest[point - 1]) * .5f, collider, wider);
+
+                    // Never further than at rest: cloth that hangs still is not pushed.
+                    float rest = Between(Rest[point - 1], Rest[point], collider.A, collider.B, out _).Length;
+                    Distance[(point * ColliderCount) + c] = MathF.Min(collider.Radius + wider, rest - 1e-4f);
                 }
             }
         }
 
-        List<(int, int, float)> links = [];
+        List<(int, int, float, float)> links = [];
         foreach ((string a, string b) in ((string, string)[])
             [
                 ("cloak", "cloak-l"), ("cloak", "cloak-r"),
@@ -78,7 +84,10 @@ internal static class ClothLayout
             int points = HumanJoints.ClothChains.First(chain => chain.Name == a).Joints.Length + 1;
             for (int i = 1; i < points; i++)
             {
-                links.Add((first[a] + i, first[b] + i, (Rest[first[a] + i] - Rest[first[b] + i]).Length));
+                float rest = (Rest[first[a] + i] - Rest[first[b] + i]).Length;
+
+                // The cloak is one sheet. Skirt panels may part, or a thigh that lifts the front one drags the others.
+                links.Add((first[a] + i, first[b] + i, rest, a == "cloak" ? rest : SkirtParts * rest));
             }
         }
 
@@ -91,7 +100,17 @@ internal static class ClothLayout
         return a + (Math.Clamp(Vector3.Dot(point - a, along) / along.LengthSquared, 0f, 1f) * along);
     }
 
-    // Never further than at rest: cloth that hangs still is not pushed.
-    private static float Kept(Vector3 rest, HumanCollider collider, float wider) =>
-        MathF.Min(collider.Radius + wider, (rest - Nearest(rest, collider.A, collider.B)).Length - 1e-4f);
+    // The shortest way from the line a-b to a link of cloth, and the share of the link down to where it starts. The
+    // upper end of a link rides on what carries it and does not count.
+    public static Vector3 Between(Vector3 above, Vector3 point, Vector3 a, Vector3 b, out float share)
+    {
+        Vector3 piece = point - above, line = b - a, apart = above - a;
+        float pieces = Vector3.Dot(piece, piece), lines = Vector3.Dot(line, line), both = Vector3.Dot(piece, line);
+        float alongPiece = Vector3.Dot(piece, apart), alongLine = Vector3.Dot(line, apart);
+        float across = (pieces * lines) - (both * both);
+        share = across > 1e-8f ? Math.Clamp(((both * alongLine) - (alongPiece * lines)) / across, UpperEnd, 1f) : 1f;
+        float part = Math.Clamp(((both * share) + alongLine) / lines, 0f, 1f);
+        share = Math.Clamp(((both * part) - alongPiece) / MathF.Max(pieces, 1e-8f), UpperEnd, 1f);
+        return above + (piece * share) - (a + (line * part));
+    }
 }

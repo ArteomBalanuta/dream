@@ -37,6 +37,7 @@ internal static class FootSolver
     private const float FarTurn = 38f * MathF.PI / 180f, NearTurn = 9f * MathF.PI / 180f, MostTurn = 60f * MathF.PI / 180f;
     private const float FarPlace = .055f * Metre, NearPlace = .014f * Metre;
     private const float StepHeight = .038f * Metre, ForcedHeight = .03f * Metre;
+    private const float FastestPivot = 14f * MathF.PI / 180f / Frame;
     private const float QuietTurn = 1.2f * MathF.PI / 180f / Frame;
     private const float SlowEnough = .5f;
 
@@ -61,6 +62,11 @@ internal static class FootSolver
     // A nearly straight knee turns far for a small way of the foot: what it bends beyond the clip's own movement in
     // one frame is held to this, and a foot in the air comes the rest of its way in the next.
     private const float FastestBend = 660f * MathF.PI / 180f;
+
+    // For this long after a change of movement no joint of a leg turns faster than this beyond what its clip does. A
+    // turn on the spot is no change: there the planted foot holds.
+    private const float GiveWaySeconds = .7f;
+    private const float FastestJoint = 9.5f * MathF.PI / 180f / Frame;
 
     // At take-off the body leaves at once; hips and feet stay behind for a moment, so the legs push.
     private const float PushOffSpeed = -4.9f * Metre, PushOffSeconds = .10f, FeetOffSeconds = .12f;
@@ -669,8 +675,8 @@ internal static class FootSolver
         float off = Rotations.Wrap(own.LockYaw - target.Yaw);
         if (state.Now.Move is BodyMove.Idle or BodyMove.Land && MathF.Abs(off) > MostTurn)
         {
-            // Past this the foot pivots on its ball.
-            off = MathF.CopySign(MostTurn, off);
+            // Past this the foot pivots on its ball, over some frames when the body turned at once.
+            off -= MathF.CopySign(MathF.Min(MathF.Abs(off) - MostTurn, FastestPivot * seconds), off);
             own.LockYaw = target.Yaw + off;
         }
 
@@ -804,6 +810,7 @@ internal static class FootSolver
         own.KneeAge += seconds;
         own.KneeAxis = Rotations.Rotate(
             Rotations.FromVector(own.KneeSpin.At(own.KneeAge)) * Rotations.AboutY(own.KneeTurn), target.Knee);
+        LegTurns clipped = leg.Turns(state.Turns);
         float clip = leg.Bend(state.Turns), least = 0f, most = MathF.PI;
         if (own.Bent && !own.Planted && !state.Airborne)
         {
@@ -820,7 +827,37 @@ internal static class FootSolver
             own.Bend = leg.Write(state.Turns, state.Pelvis, ankle, turn, own.Toe, axis, target.Reach);
         }
 
+        if (own.Bent && !state.Fresh && state.Now.Age < GiveWaySeconds
+            && leg.Hold(state.Turns, own.Shown, own.Clip, clipped, FastestJoint * seconds))
+        {
+            GiveWay(state, ref own, leg, axis, target.Reach);
+        }
+
+        (own.Shown, own.Clip) = (leg.Turns(state.Turns), clipped);
         (own.ClipBend, own.Bent) = (clip, true);
+    }
+
+    // A leg that could not follow as fast as its foot asked leaves the foot where it got to: a lock pulled too far
+    // lets go over some frames.
+    private static void GiveWay(HumanMotionState state, ref FootState own, Leg leg, Vector3 axis, float reach)
+    {
+        leg.Read(state.Turns, state.Pelvis, out _, out Vector3 ankle, out Quaternion turn, out float toe, out _);
+        // The ground goes first: a leg held back never puts the sole under it.
+        float lowest = leg.Lowest(ankle, turn, toe);
+        if (lowest < 0f && !state.Airborne && state.Now.Move != BodyMove.Air)
+        {
+            ankle.Y -= lowest;
+            leg.Write(state.Turns, state.Pelvis, ankle, turn, toe, axis, reach);
+        }
+
+        Quaternion facing = Rotations.AboutY(state.Yaw);
+        (own.Ankle, own.Turn, own.Toe) = (Rotations.Rotate(facing, ankle), facing * turn, toe);
+        own.Bend = leg.Bend(state.Turns);
+        if (own.Planted)
+        {
+            own.Lock = own.Ankle + Rotations.Rotate(own.Turn, own.OnHeel ? leg.Heel : leg.Ball);
+            own.LockYaw = YawOf(own.Turn);
+        }
     }
 
     private static bool Sunk(HumanMotionState state, Leg leg, float toe)
