@@ -158,6 +158,11 @@ public sealed class CastBook : IRunningCasts
         }
     }
 
+    // The own player left Combat mode with that command.
+    public void LeaveCombat(ulong command)
+    {
+    }
+
     // Whether the own casts bar attacks and other skills for the command of that number.
     public bool IsLocalLocked(ulong command)
     {

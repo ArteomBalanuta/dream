@@ -13,3 +13,7 @@ public readonly record struct CastStartReceived(CastEventDelta Cast, ulong Snaps
 public readonly record struct CastEndReceived(CastEndDelta End);
 
 public readonly record struct StrengthenReceived(StrengthenDelta Strengthening);
+
+// Published last, when the snapshot has an actor list. Complete: nobody was withheld, so an actor that is
+// not listed is gone.
+public readonly record struct CastActorsSeen(ulong Tick, IReadOnlyList<ActorSnapshot> Actors, bool Complete);
