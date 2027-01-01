@@ -88,6 +88,7 @@ NOON_SUN_AZIMUTH_DEG = 15.0                         # SkyModelKeyframes.NoonSunA
 MOON_AZIMUTH_TURN_DEG = 60.0                        # SkyModelKeyframes.MoonAzimuthTurnDegrees, from +X towards +Z
 DAY_SUN_COLOUR = (1.00, 0.98, 0.94)                 # SkyModelKeyframes.DaySunColor
 DAY_SUN_INTENSITY = 0.93
+DAY_EXPOSURE = 1.45                                 # SkyModelKeyframes.DayExposure; 1 at night
 DAY_AMBIENT_SKY = (0.20, 0.22, 0.26)
 NIGHT_AMBIENT_SKY = (0.016, 0.024, 0.048)
 NIGHT_AMBIENT_GROUND = (0.006, 0.007, 0.013)
@@ -173,6 +174,13 @@ def sun_direction_at(hour: float) -> np.ndarray:
     return noon * math.cos(phi) - east * math.sin(phi)
 
 
+def moon_direction_for(sun: np.ndarray) -> np.ndarray:
+    """SkyModel.MoonDirectionFor: the point opposite the sun, turned about the vertical."""
+    turn = math.radians(MOON_AZIMUTH_TURN_DEG)
+    c, s = math.cos(turn), math.sin(turn)
+    return -np.array([sun[0] * c - sun[2] * s, sun[1], sun[0] * s + sun[2] * c])
+
+
 def night_moon_intensity() -> float:
     """SkyModelKeyframes.ComputeNightMoonIntensity. DERIVED; the self-test checks it against 0.0749."""
     noon = noon_sun_direction()
@@ -188,9 +196,7 @@ def night_env(hour: float = 22.0) -> Env:
     if not (hour >= 20.0 or hour <= 4.0):
         raise ValueError(f"hour {hour} is not inside the Night keyframe band (20:00-04:00)")
     sun = sun_direction_at(hour)
-    turn = math.radians(MOON_AZIMUTH_TURN_DEG)  # SkyModel.MoonDirectionFor
-    c, s = math.cos(turn), math.sin(turn)
-    moon = -np.array([sun[0] * c - sun[2] * s, sun[1], sun[0] * s + sun[2] * c])
+    moon = moon_direction_for(sun)
     moon_i = night_moon_intensity() * _smoothstep(LIGHT_FADE_BELOW, LIGHT_FADE_ABOVE, float(moon[1]))
     dirs = (Directional(tuple(moon), tuple(_v(MOON_TINT) * moon_i)),)
     return Env(NIGHT_AMBIENT_SKY, NIGHT_AMBIENT_GROUND, NIGHT_ACTOR_AMBIENT_SCALE,
@@ -550,10 +556,10 @@ def lights() -> dict:
     neutral = look.Light("neutral", ACTOR_EXPOSURE_NEUTRAL, (0.20, 0.22, 0.26), (0.17, 0.16, 0.14),
                          DAY_ACTOR_AMBIENT_SCALE, NEUTRAL_ACTOR_FLOOR, NEUTRAL_SUN, NEUTRAL_SUN_COLOUR,
                          (0.0, 1.0, 0.0), none, ())
-    day = look.Light("day", 1.0, DAY_AMBIENT_SKY, DAY_AMBIENT_GROUND, DAY_ACTOR_AMBIENT_SCALE, DAY_ACTOR_FLOOR,
-                     tup(sun), tup(_v(DAY_SUN_COLOUR) * DAY_SUN_INTENSITY), tup(-sun), none, ())
+    day = look.Light("day", DAY_EXPOSURE, DAY_AMBIENT_SKY, DAY_AMBIENT_GROUND, DAY_ACTOR_AMBIENT_SCALE, DAY_ACTOR_FLOOR,
+                     tup(sun), tup(_v(DAY_SUN_COLOUR) * DAY_SUN_INTENSITY), tup(moon_direction_for(sun)), none, ())
     dark = look.Light("night", 1.0, night.ambient_sky, night.ambient_ground, night.ambient_scale, night.floor,
-                      tup(-_v(moon.direction)), none, tup(moon.direction), tup(moon.colour), ())
+                      tup(sun_direction_at(22.0)), none, tup(moon.direction), tup(moon.colour), ())
 
     def lamp(name: str, source: PointLight):
         point = look.PointLight(LAMP_POSITION, source.colour, source.radius * RIG_PER_WORLD)
