@@ -63,7 +63,8 @@ def used(found: dict[str, int], base: int = BASE_BYTES, base_ui: int = BASE_UI_B
 
 
 def over(totals: dict[str, int], names) -> list[str]:
-    return ["no rule: there is no rule for the shares yet"]
+    return [f"{name}: {totals[name] / MB:.3f} MB, over {LIMITS[name] / MB:g} MB"
+            for name in names if totals[name] > LIMITS[name]]
 
 
 # the self test -------------------------------------------------------------------------------------

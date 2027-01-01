@@ -6,6 +6,7 @@ Usage: python check_materials.py [--full] [--only PATTERN]
 """
 import argparse
 import fnmatch
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -115,7 +116,32 @@ def reports(figure: Figure, camera: dict, rig_height: float, yaw: float) -> dict
 def broken(made: dict[str, dict], whole: bool, limits: dict) -> list[tuple[str, str]]:
     """(rule, what was measured) of every limit the numbers miss. A lone item is held to steel contrast, glare and
     creases; kinds and outline are judged on whole figures, which also have to show a crease at all."""
-    return [("no rule", "there is no rule for the look yet")]
+    found = []
+
+    def hold(rule, light, value, ok, wanted):
+        if not ok:
+            found.append((rule, f"{light}: {'nothing to measure' if value is None else f'{value:.3f}'}, {wanted}"))
+
+    for light, numbers in made.items():
+        if "steelContrast" in numbers and light in limits["steelContrast"]["lights"]:
+            least = limits["steelContrast"]["min"]
+            value = numbers["steelContrast"]
+            hold("steelContrast", light, value, value >= least, f"at least {least}")
+        most = limits["glare"]["maxShare"]
+        hold("glare", light, numbers["glare"], numbers["glare"] <= most, f"at most {most}")
+        value, most = numbers.get("crease"), limits["crease"]["max"]
+        if value is not None or whole:
+            hold("crease", light, value, value is not None and value <= most, f"at most {most}")
+        if not whole:
+            continue
+        if "setKinds" in numbers and light in limits["setKinds"]["lights"]:
+            least = limits["setKinds"]["minLab"]
+            value = numbers["setKinds"]
+            hold("setKinds", light, value, value >= least, f"at least {least}")
+        if light in ("day", "night"):
+            least, value = limits["outline"][light], numbers.get("outline", 0.0)
+            hold(f"outline-{light}", light, value, value >= least, f"at least {least}")
+    return found
 
 
 def measured(figure: Figure, camera: dict, rig_height: float, limits: dict) -> list[tuple[str, str]]:
@@ -131,16 +157,23 @@ def measured(figure: Figure, camera: dict, rig_height: float, limits: dict) -> l
 
 def verdict(results: list, shipped: set, unfinished: tuple = UNFINISHED) -> tuple[list[str], list[str]]:
     """(problems, notes) of [(figure, broken)]. A listed asset and a set that holds a listed item are only noted."""
-    return ["no rule: there is no rule for unfinished assets yet"], []
+    problems, notes = [], []
+    for figure, found in results:
+        listed = figure.name in unfinished or any(item in unfinished for item in figure.items)
+        into, mark = (notes, "unfinished ") if listed else (problems, "")
+        into += [f"{mark}{figure.name}: {rule}: {said}" for rule, said in found]
+        if listed and not found:
+            notes.append(f"unfinished {figure.name}: breaks no limit any more")
+    problems += [f"UNFINISHED names {name}, which is no shipped asset" for name in unfinished if name not in shipped]
+    return problems, notes
 
 
 # the shipped art -----------------------------------------------------------------------------------
 
 def _sets() -> dict[str, dict[str, str]]:
     """set -> slot -> id."""
-    try:
-        from pictures import partmodels
-    except ImportError:  # not written yet: the sets of PartEquipment.cs, of two items for a slot the first
+    if importlib.util.find_spec("pictures.partmodels") is None:
+        # not written yet: the sets of PartEquipment.cs, of two items for a slot the first
         names = {
             "leather": ("head.leather-cap", "body.leather-vest", "hands.leather-gloves", "legs.leather-leggings",
                         "feet.leather-boots", "back.travel-cloak"),
@@ -151,7 +184,7 @@ def _sets() -> dict[str, dict[str, str]]:
             "sorcerer": ("head.sorcerer-crown", "body.sorcerer-regalia", "hands.sorcerer-gauntlets",
                          "legs.sorcerer-greaves", "feet.sorcerer-sabatons", "back.sorcerer-mantle")}
         return {name: {item.split(".")[0]: f"worn.{item}" for item in items} for name, items in names.items()}
-    return partmodels.sets(lambda path: (REPO / path).read_bytes())
+    return importlib.import_module("pictures.partmodels").sets(lambda path: (REPO / path).read_bytes())
 
 
 def _items() -> list[str]:
