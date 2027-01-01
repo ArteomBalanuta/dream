@@ -485,6 +485,54 @@ def the_added_turn(tmp: Path) -> None:
     expect((bottom == (220, 220, 220)).all(axis=2).sum() > 100, "no text below the frames")
 
 
+def the_added_turn_with_a_held_item(tmp: Path) -> None:
+    """The numbers below the frames are of the pose that is shown, with the arm that holds."""
+    rig = kit.load_rig()
+    hold = {"version": 1, "kind": "hold", "layer": "right-arm"}
+    (tmp / "game/animations/clips/human/hold-one-hand.glb").write_bytes(
+        clip_glb(rig, "hold-one-hand", hold, {"upperarm-r": [-70, -70], "forearm-r": [-60, -60]}))
+    hands = {"main_hand": "one-hand-blade", "off_hand": None, "second_hand": None}
+
+    def steps(before, after):
+        def locals_of(joints):
+            return [np.linalg.solve(joints[p], joints[i])[:3, :3] if p >= 0 else joints[i][:3, :3]
+                    for i, p in enumerate(rig.parents)]
+
+        return np.array([math.degrees(math.acos(max(-1, min(1, (np.trace(a.T @ b) - 1) / 2))))
+                         for a, b in zip(locals_of(before), locals_of(after))])
+
+    def asked(run):
+        real, times = film._window, []
+
+        def window(*given):
+            times.extend(real(*given))
+            return np.array(times)
+
+        film._window = window
+        try:
+            entry = planned("strip transition", "idle attack-made-up --frames 12", run)[0]
+        finally:
+            film._window = real
+        return [c.texts[0] for c in entry[6][0].rows[0]], [float(c.texts[1].split()[0])
+                                                           for c in entry[6][0].rows[0]], times
+
+    frames, bare, _ = asked(make_run())
+    frames_held, said, times = asked(make_run(wear=[SWORD]))
+    expect(frames == frames_held, f"a held item moves the frames: {frames} and {frames_held}")
+    expect(said != bare, f"the turns with a sword are those of empty hands: {said}")
+
+    switch = .25 * planned_length("idle")
+    truth = []
+    for t in times:
+        before = max(t - 1 / 60, 0)
+        both = [s.joints for s in clip_player.transition("idle", "attack-made-up", np.array([before, t]),
+                                                         switch_at=switch, **hands)]
+        old = [clip_player.pose_at("idle", s, **hands).joints for s in (before, t)]
+        new = [clip_player.pose_at("attack-made-up", max(s - switch, 0), **hands).joints for s in (before, t)]
+        truth.append(max(0.0, float((steps(*both) - np.maximum(steps(*old), steps(*new))).max())))
+    expect(np.allclose(said, truth, atol=.06), f"with a sword says {said}, the turn added is {np.round(truth, 1)}")
+
+
 def strips_of_enemies(tmp: Path) -> None:
     for words in ("wolf walk", "wolf walk --speed 2", "hound gallop", "skeleton walk --hit idle",
                   "wolf walk gallop", "skeleton walk attack"):
@@ -610,6 +658,18 @@ def compare_what_is_not_kept(tmp: Path) -> None:
     refused(Missing, lambda: planned("compare", "smith"), "a villager without a model", "human-smith")
 
 
+def compare_a_villager(tmp: Path) -> None:
+    (tmp / "game/animations/npcs/human-smith.glb").write_bytes(body_glb(kit.load_rig(), (100, 30, 30)))
+    for size in ("real", "enlarged"):
+        entry, pixels = sheet(tmp, "compare", "smith", make_run(looks=("neutral",), yaws=(45.0,), sizes=(size,)))
+        expect(entry[0] == "smith", f"name of a villager: {entry[0]!r}")
+        body, magenta, middle = _halves(pixels)
+        expect(magenta[:, :middle].sum() > 200 and not magenta[:, middle:].any(),
+               f"smith {size}: the old picture is not on the left alone")
+        new = (np.abs(body - ground_colour()).max(axis=2) > 20)[:, middle:]
+        expect(new.sum() > 30, f"smith {size}: no figure on the right")
+
+
 def compare_a_drop(tmp: Path) -> None:
     for size, long_side in (("real", None), ("enlarged", 450)):
         run = make_run(looks=("neutral",), yaws=(45.0,), sizes=(size,))
@@ -622,7 +682,14 @@ def compare_a_drop(tmp: Path) -> None:
             points = draw.project(np.concatenate([p.positions for p in new.parts]), entry[6][0].camera,
                                   new.rig_height, 45, new.zoom)
             expect(abs(np.ptp(points, axis=0).max() - long_side) <= 1, f"the new drop: {np.ptp(points, axis=0)}")
-    (tmp / f"game/animations/equipment/{SWORD}.drop.glb").unlink()
+    equipment = tmp / "game/animations/equipment"
+    shipped = (equipment / f"{SWORD}.drop.glb").read_bytes()
+    for what, broken in (("a held model as a drop", (equipment / f"{SWORD}.glb").read_bytes()),
+                         ("half a drop file", shipped[:len(shipped) // 2])):
+        (equipment / f"{SWORD}.drop.glb").write_bytes(broken)
+        refused((Missing, kit.ArtError), lambda: planned("compare", f"drop:{SWORD}", make_run(allow_missing=True)),
+                what)
+    (equipment / f"{SWORD}.drop.glb").unlink()
     refused((Missing, kit.ArtError), lambda: planned("compare", f"drop:{SWORD}"), "no new drop")
     from pictures import oldmodels
 
@@ -655,8 +722,8 @@ def compare_an_enemy(tmp: Path) -> None:
 
 
 CASES = [options, planning_draws_nothing, strip_of_a_clip, one_zoom, with_gear, the_window_of_a_transition,
-         the_added_turn, strips_of_enemies, enemies, villagers, compare_old_and_new, compare_what_is_not_kept,
-         compare_a_drop, compare_an_enemy]
+         the_added_turn, the_added_turn_with_a_held_item, strips_of_enemies, enemies, villagers, compare_old_and_new, compare_what_is_not_kept,
+         compare_a_villager, compare_a_drop, compare_an_enemy]
 
 
 _seam: dict = {}
