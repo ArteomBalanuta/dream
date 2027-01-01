@@ -10,7 +10,7 @@ using Dream.Simulation.World;
 
 namespace Dream.Simulation.Runtime;
 
-// A request for a skill that moves its caster waits for its command. The casts that run: an accepted one stays listed until its last mark has passed, unless its caster dies,
+// A request for one of the castable skills waits for its command. The casts that run: an accepted one stays listed until its last mark has passed, unless its caster dies,
 // leaves Combat mode or goes. Mana and cooldown are spent at the start and never refunded.
 public sealed partial class WorldSessionRuntime
 {
@@ -46,7 +46,17 @@ public sealed partial class WorldSessionRuntime
         _casts.Add(cast);
     }
 
-    private static bool IsCastable(SkillKind kind) => kind is SkillKind.LeapStrike or SkillKind.DashStrike;
+    // Everything but Cleave, Bolt and Mend, which the action step resolves itself.
+    private static bool IsCastable(SkillKind kind) =>
+        kind is not (SkillKind.MeleeArc or SkillKind.RangedBolt or SkillKind.SelfHeal);
+
+    // The content is looked up whatever the case of the key. A castable skill is asked for by its exact key.
+    private static bool TryGetRequestedSkill(
+        string? key,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SkillDefinition? skill) =>
+        ContentCatalog.Shipped.TryGetSkill(key ?? string.Empty, out skill)
+        && skill != null
+        && (!IsCastable(skill.Kind) || string.Equals(skill.Key, key, StringComparison.Ordinal));
 
     // Takes the requests of castable skills out of the queued actions before the tick moves anybody, so that
     // a cast starts in the tick of its command. The action step only accepts their numbers.
@@ -77,8 +87,7 @@ public sealed partial class WorldSessionRuntime
     private void TakeCastRequest(ulong serverTick, PlayerActionMessage message)
     {
         if (message.Payload is not SkillUseIntent intent
-            || !ContentCatalog.Shipped.TryGetSkill(intent.SkillKey ?? string.Empty, out SkillDefinition? skill)
-            || skill == null
+            || !TryGetRequestedSkill(intent.SkillKey, out SkillDefinition? skill)
             || !IsCastable(skill.Kind)
             || !_sessions.TryGet(message.SessionId, out ConnectedPlayer? player)
             || player == null
@@ -149,7 +158,7 @@ public sealed partial class WorldSessionRuntime
         return PlayerOf(sessionId)?.BodyMotion.IsActive == true;
     }
 
-    // Checks a cast of a skill that moves its caster and starts it. The first refusal is the answer and has
+    // Checks a cast of a castable skill and starts it. The first refusal is the answer and has
     // cost nothing; startSequence is the command that is step 0 of the motion.
     internal AuthoritativeActionResult StartCast(
         PlayerActionMessage message,
@@ -188,6 +197,13 @@ public sealed partial class WorldSessionRuntime
             refusal = CastChecks.Of(landing.Problem);
         }
 
+        Vector3 starPlace = default;
+        if (refusal == CastRefusal.None && skill.Kind == SkillKind.FallingStar)
+        {
+            refusal = CastChecks.CheckStarPlace(
+                skill, Map, body.GetWorldPosition(), context.CombatRayOrigin, intent.AimPoint!.Value, out starPlace);
+        }
+
         if (refusal == CastRefusal.None)
         {
             // The last refusal, and it moves nobody when it refuses.
@@ -215,7 +231,12 @@ public sealed partial class WorldSessionRuntime
             skill.Range,
             skill.Key,
             tick,
-            skill.Kind == SkillKind.LeapStrike ? landing.Ground : null);
+            skill.Kind switch
+            {
+                SkillKind.LeapStrike => landing.Ground,
+                SkillKind.FallingStar => starPlace,
+                _ => null
+            });
         AddCast(message, skill, combatant, direction, started);
         QueueCastEvent(started);
         return new AuthoritativeActionResult(
