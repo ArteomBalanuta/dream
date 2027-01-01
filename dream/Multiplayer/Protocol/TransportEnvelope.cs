@@ -81,8 +81,14 @@ public readonly record struct TransportEnvelope(
     // Version 23 (world clock jumps) adds the "server.world-clock" message (ServerWorldClockMessage),
     // sent when the server moves its world clock other than by the one-tick-per-tick advance; a v22
     // peer fails on the unknown kind, so both sides refuse each other.
+    // Version 24 (new skills) adds "aimPoint" and "startCommand" to skill.use, "skillKey", "startTick"
+    // and "target" to a cast event, and the optional trailing "castEnds", "strengthenings" and
+    // "runningCasts" of a server snapshot, the last only in a world resync; server.join-accepted gains
+    // "runningCasts" and "strengthenings". Each is written only when there is something to say, so a
+    // snapshot in which nobody casts is byte-identical to v23 apart from the version digit. A v23 peer
+    // would refuse the new skills and never see a cast end, so both sides refuse each other.
     // Decode rejects any other version.
-    public const int CurrentProtocolVersion = 23;
+    public const int CurrentProtocolVersion = 24;
 
     // SCALE-2: the receiving connection's own last accepted command sequence, written in the
     // envelope header ("ack") ahead of a shared snapshot payload (ServerSnapshotMessage.SharedBody)

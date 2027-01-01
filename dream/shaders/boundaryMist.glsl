@@ -14,7 +14,7 @@
 // uMistParams: x strength (1 on, 0 off or view model), y time in seconds (wrapped at 6400),
 //              z floor top y, w ramp start (metres inside the edge where the mist ends).
 // uMistEye:    xyz the true camera position in world space (uCameraPosition is the focus in
-//              isometric view), w 0.
+//              isometric view), w how loud the smoke is: 1 the full tongues and embers, 0 the still base.
 layout(std140) uniform BoundaryMist {
     vec4 uMistBounds; vec4 uMistParams; vec4 uMistEye;
 };
@@ -152,13 +152,14 @@ vec3 dreamBoundarySmoke(vec3 p)
     vec3 flame = dreamMistFlame(f.xz);
     float beyond = max(-dreamMistInset(f), 0.0);
     float life = mix(1.0, 0.5, smoothstep(2.0, 12.0, beyond));
-    float body = smoothstep(0.05, 0.85, flame.x) * life;
+    float loud = clamp(uMistEye.w, 0.0, 1.0);
+    float body = smoothstep(0.05, 0.85, flame.x) * life * loud;
 
     vec3 albedo = mix(MistBase, mix(MistIndigo, MistBruise, flame.z), smoothstep(0.0, 0.55, body));
     albedo = mix(albedo, MistCrest, smoothstep(0.55, 1.0, body));
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 lit = albedo * (dreamAmbient(up) + 0.6 * dreamDirect(up)) * uLightingParams.x;
-    return lit + albedo * MistSelfLight + MistEmber * (flame.y * MistEmberGain * life);
+    return lit + albedo * MistSelfLight + MistEmber * (flame.y * MistEmberGain * life * loud * loud);
 }
 
 // Mixes a lit, fogged colour toward the smoke by the opacity at p. The noise runs only where the

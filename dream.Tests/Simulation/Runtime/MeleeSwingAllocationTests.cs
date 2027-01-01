@@ -2,7 +2,7 @@ using OpenTK.Mathematics;
 using Xunit;
 using Dream.Multiplayer.Protocol;
 using Dream.Multiplayer.Sessions;
-using Dream.Simulation.Combat;
+using Dream.Simulation.Content;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Players;
 using Dream.Simulation.Runtime;
@@ -13,7 +13,7 @@ namespace Dream.Tests.Simulation.Runtime;
 
 // A swing advancing through its windup and active window costs nothing per tick: the pending list, the
 // per-tick cone sweep and the hit set are all reused. The cast itself (the accepted action and its result)
-// is allowed to allocate, so a new cast is started every MeleeArcSwing.TotalTicks ticks and
+// is allowed to allocate, so a new cast is started every time the last one has ended and
 // MeasureBytesPerIteration, which reports the cleanest round, measures rounds that hold no cast.
 public sealed class MeleeSwingAllocationTests
 {
@@ -42,6 +42,8 @@ public sealed class MeleeSwingAllocationTests
             runtime.Enemies.Add(new EnemyActor(combatant, position, aggroRange: 0f, attackRange: 0f, moveSpeed: 0f, displayName: "Wolf", level: 1));
         }
 
+        Assert.True(ContentCatalog.Shipped.TryGetSkill(Cleave, out SkillDefinition? cleave));
+        int swingTicks = cleave!.Timing.EndTick;
         ulong sequence = 0;
         int phase = 0;
         void Step()
@@ -54,10 +56,10 @@ public sealed class MeleeSwingAllocationTests
             }
 
             WaveIRuntimeKit.Tick(runtime, ref now, 1);
-            phase = (phase + 1) % MeleeArcSwing.TotalTicks;
+            phase = (phase + 1) % swingTicks;
         }
 
-        long bytes = AllocationAssert.MeasureBytesPerIteration(Step, iterations: 10, warmupIterations: MeleeArcSwing.TotalTicks * 2);
+        long bytes = AllocationAssert.MeasureBytesPerIteration(Step, iterations: 10, warmupIterations: swingTicks * 2);
 
         Assert.True(sequence > 2, "the swings must actually have been cast");
         Assert.Equal(0, bytes);

@@ -144,6 +144,66 @@ public class RemoteClientSessionOutboundTests
             message => Assert.Equal(5ul, Assert.IsType<PlayerCommandMessage>(message).CommandFrame.Sequence));
     }
 
+    // A request names the command its cast starts with, so that command must not overtake it, also
+    // when both were queued while the loop was already sending commands.
+    [Fact]
+    public async Task A_Request_Is_Sent_Before_A_Later_Command()
+    {
+        GatedTransportConnection connection = new();
+        await using RemoteClientSession session = CreateSession(connection);
+
+        session.QueueCommandFrame(CreateCommand(1, jump: false));
+        Assert.True(connection.FirstSendStarted.Wait(TimeSpan.FromSeconds(5)));
+        session.QueuePlayerAction(CreateAction(10));
+        session.QueueCommandFrame(CreateCommand(40, jump: false));
+        connection.Release();
+        Assert.True(await session.FlushOutboundAsync(TimeSpan.FromSeconds(5)));
+
+        Assert.Collection(
+            connection.Sent,
+            message => Assert.Equal(1ul, Assert.IsType<PlayerCommandMessage>(message).CommandFrame.Sequence),
+            message => Assert.Equal(10ul, Assert.IsType<PlayerActionMessage>(message).ActionSequence),
+            message => Assert.Equal(40ul, Assert.IsType<PlayerCommandMessage>(message).CommandFrame.Sequence));
+    }
+
+    // The loop holds the command it took while the request goes out: the commands queued meanwhile
+    // overflow the queue, and the held one still goes out once, directly after the request.
+    [Fact]
+    public async Task A_Command_Already_Taken_Waits_For_The_Request()
+    {
+        GatedTransportConnection connection = new();
+        connection.HoldActions();
+        await using RemoteClientSession session = CreateSession(connection);
+
+        session.QueueCommandFrame(CreateCommand(1, jump: false));
+        Assert.True(connection.FirstSendStarted.Wait(TimeSpan.FromSeconds(5)));
+        session.QueuePlayerAction(CreateAction(10));
+        session.QueueCommandFrame(CreateCommand(40, jump: false));
+        connection.Release();
+
+        Assert.True(connection.ActionSendStarted.Wait(TimeSpan.FromSeconds(5)));
+        lock (connection.Sent)
+        {
+            Assert.Equal(1ul, Assert.IsType<PlayerCommandMessage>(Assert.Single(connection.Sent)).CommandFrame.Sequence);
+        }
+
+        Assert.Equal(0, session.PendingCommandCount);
+        for (ulong sequence = 41; sequence <= 80; sequence++)
+        {
+            session.QueueCommandFrame(CreateCommand(sequence, jump: false));
+        }
+
+        connection.ReleaseActions();
+        Assert.True(await session.FlushOutboundAsync(TimeSpan.FromSeconds(5)));
+
+        Assert.Equal(10ul, Assert.IsType<PlayerActionMessage>(connection.Sent[1]).ActionSequence);
+        ulong[] sent = connection.Sent.OfType<PlayerCommandMessage>().Select(message => message.CommandFrame.Sequence).ToArray();
+        Assert.Equal(40ul, Assert.IsType<PlayerCommandMessage>(connection.Sent[2]).CommandFrame.Sequence);
+        Assert.Single(sent, sequence => sequence == 40);
+        Assert.Equal(sent.Order().Distinct(), sent);
+        Assert.Equal(80ul, sent[^1]);
+    }
+
     private static RemoteClientSession CreateSession(ITransportConnection connection)
     {
         return new RemoteClientSession(
@@ -177,6 +237,13 @@ public class RemoteClientSessionOutboundTests
         private readonly ManualResetEventSlim _gate = new();
         private readonly TransportJsonCodec _codec = new();
         private readonly LengthPrefixedMessageFramer _framer = new();
+        private readonly ManualResetEventSlim _actionGate = new(initialState: true);
+
+        public ManualResetEventSlim ActionSendStarted { get; } = new();
+
+        public void HoldActions() => _actionGate.Reset();
+
+        public void ReleaseActions() => _actionGate.Set();
 
         public string ConnectionId => "gated";
 
@@ -194,9 +261,16 @@ public class RemoteClientSessionOutboundTests
             FirstSendStarted.Set();
             _gate.Wait(TimeSpan.FromSeconds(10), cancellationToken);
             Assert.True(_framer.TryDeframe(payload.Span, out byte[]? message, out _));
+            IProtocolMessage decoded = _codec.Decode(message!).Message;
+            if (decoded is PlayerActionMessage)
+            {
+                ActionSendStarted.Set();
+                _actionGate.Wait(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+
             lock (Sent)
             {
-                Sent.Add(_codec.Decode(message!).Message);
+                Sent.Add(decoded);
             }
 
             return ValueTask.CompletedTask;
@@ -210,6 +284,7 @@ public class RemoteClientSessionOutboundTests
         public ValueTask DisposeAsync()
         {
             _gate.Set();
+            _actionGate.Set();
             return ValueTask.CompletedTask;
         }
     }

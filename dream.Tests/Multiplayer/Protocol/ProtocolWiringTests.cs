@@ -151,6 +151,30 @@ public class ProtocolWiringTests
         Assert.Equal((ulong)9, queuedAction.Message.ActionSequence);
     }
 
+    // The command a cast is to start with must not be skipped, so the inbox hears of it before it
+    // arrives. A request the queue refuses starts nothing.
+    [Theory]
+    [InlineData(40UL, false, true)]
+    [InlineData(null, false, false)]
+    [InlineData(40UL, true, false)]
+    public void A_Queued_Skill_Request_Keeps_Its_Start_Command(ulong? startCommand, bool queueFull, bool kept)
+    {
+        RecordingPlayerCommandInbox inbox = new();
+        RecordingPlayerActionQueue actionQueue = new() { Full = queueFull };
+        ServerRoutingContext context = new("connection-1", new FakeAuthoritativeSession(), inbox, actionQueue)
+        {
+            LastJoinRequest = new ClientJoinRequestMessage("session-a", "player-a")
+        };
+
+        new PlayerActionHandler().Handle(context, new PlayerActionMessage(
+            new PlayerSessionId("session-a"),
+            9,
+            new SkillUseIntent("leap_slam", StartCommand: startCommand)));
+
+        (PlayerSessionId, ulong)[] expected = kept ? [(new PlayerSessionId("session-a"), 40UL)] : [];
+        Assert.Equal(expected, inbox.KeptStarts);
+    }
+
     private static PlayerCommandFrame CreateCommandFrame(string sessionId, ulong sequence)
     {
         return new PlayerCommandFrame(
@@ -179,6 +203,13 @@ public class ProtocolWiringTests
     {
         public List<PlayerCommandFrame> EnqueuedFrames { get; } = [];
 
+        public List<(PlayerSessionId, ulong)> KeptStarts { get; } = [];
+
+        public void KeepStart(PlayerSessionId sessionId, ulong sequence)
+        {
+            KeptStarts.Add((sessionId, sequence));
+        }
+
         public void Enqueue(PlayerCommandFrame commandFrame)
         {
             EnqueuedFrames.Add(commandFrame);
@@ -204,8 +235,16 @@ public class ProtocolWiringTests
             return queuedAction;
         }
 
+        public bool Full { get; init; }
+
         public bool TryEnqueue(PlayerActionMessage message, out QueuedPlayerAction queued)
         {
+            if (Full)
+            {
+                queued = default!;
+                return false;
+            }
+
             queued = Enqueue(message);
             return true;
         }

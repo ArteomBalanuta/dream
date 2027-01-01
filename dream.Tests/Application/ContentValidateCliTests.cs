@@ -1,4 +1,6 @@
 using Dream.Application;
+using Dream.Assets;
+using Dream.Rendering.Ui;
 using Dream.Server;
 using Dream.Simulation.Content;
 using Xunit;
@@ -59,6 +61,68 @@ public sealed class ContentValidateCliTests : IDisposable
         Assert.Contains("ok: digest=" + ContentCatalog.Shipped.ContentDigest, output);
         Assert.Contains($"items={ContentCatalog.Shipped.Items.Count} ", output);
         Assert.Matches(@"\(\d+ ms\)", output);
+    }
+
+    // The warnings follow the sprite table, so this holds whichever icons exist.
+    [Fact]
+    public void Every_Skill_Without_A_Sprite_Is_Named()
+    {
+        Assert.True(UiSpriteTable.TryLoad(AssetPaths.UiDirectory, out UiSpriteTable? sprites, out string error), error);
+
+        (int exit, string output, string err) = Run();
+
+        Assert.Equal(0, exit);
+        Assert.Equal(string.Empty, err);
+        Assert.Contains("skills=11 ", output);
+        string[] expected = ContentCatalog.Shipped.Skills
+            .Where(skill => !sprites!.Contains(skill.IconKey))
+            .Select(skill => $"warning: skill '{skill.Key}' has no sprite for iconKey '{skill.IconKey}'")
+            .ToArray();
+        string[] actual = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => line.StartsWith("warning: skill ", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(expected, actual);
+    }
+
+    // The eight new skills wait for their icon sheet. Until it ships they are the only names without a sprite, so strict
+    // refuses the shipped content for them alone. With the sheet this list goes, and strict exits zero again.
+    private static readonly string[] SkillsWaitingForTheirIcon =
+    [
+        "skill.whirlwind",
+        "skill.leap-slam",
+        "skill.ground-slam",
+        "skill.dash-strike",
+        "skill.multishot",
+        "skill.falling-star",
+        "skill.frost-nova",
+        "skill.war-cry",
+    ];
+
+    [Fact]
+    public void ShippedContent_LacksOnlyTheSpritesOfTheEightNewSkills()
+    {
+        (int exit, string output, _) = Run("--strict");
+
+        string[] warnings = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => line.Contains("warning:", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(SkillsWaitingForTheirIcon.Select(key => $"warning: skill '{key}' has no sprite for iconKey '{key}'"), warnings);
+        Assert.Equal(ServerBootstrap.ContentInvalidExitCode, exit);
+    }
+
+    [Fact]
+    public void ShippedContent_WithIconsForTheNewSkills_HasEverySprite_SoStrictExitsZero()
+    {
+        string dir = CopyShipped();
+        foreach (string key in SkillsWaitingForTheirIcon)
+        {
+            Replace(dir, "skills.json", $"\"iconKey\": \"{key}\"", "\"iconKey\": \"skill.cleave\"");
+        }
+
+        (int exit, string output, _) = Run("--dir", dir, "--strict");
+
+        Assert.DoesNotContain("warning:", output);
+        Assert.Equal(0, exit);
     }
 
     [Fact]

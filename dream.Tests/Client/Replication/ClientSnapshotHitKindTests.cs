@@ -47,6 +47,18 @@ public class ClientSnapshotHitKindTests
         Assert.Equal(11, evt.Amount);
     }
 
+    // Heals and misses are decided on the client, so the wire may not inject them.
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void AClientOnlyKindOnTheWire_PublishesARegularEvent(int wire)
+    {
+        DamageAppliedEvent evt = Assert.Single(Apply(
+            new DamageEventDelta(3001, CreatureKind.Enemy, 11, false, 59, 100, (FloatingCombatTextKind)wire)));
+
+        Assert.Equal(FloatingCombatTextKind.Regular, evt.Kind);
+    }
+
     [Fact]
     public void ARegularOrUndefinedHit_PublishesARegularEvent()
     {

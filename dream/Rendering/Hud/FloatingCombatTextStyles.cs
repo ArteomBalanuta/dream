@@ -20,6 +20,16 @@ public static class FloatingCombatTextStyles
                 1.3f,
                 2.0f,
                 50),
+            FloatingCombatTextKind.Heal => new FloatingCombatTextStyle(
+                new Vector4(0.3f, 1.0f, 0.35f, 1.0f),
+                1.65f,
+                1.75f,
+                10),
+            FloatingCombatTextKind.Miss => new FloatingCombatTextStyle(
+                new Vector4(0.8f, 0.8f, 0.8f, 1.0f),
+                1.65f,
+                1.75f,
+                10),
             _ => new FloatingCombatTextStyle(
                 new Vector4(1.0f, 0.85f, 0.05f, 1.0f),
                 1.65f,

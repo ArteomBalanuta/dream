@@ -115,6 +115,15 @@ public sealed partial class WorldSessionRuntime
         public void RecordEnemyKill(ReadOnlySpan<Dream.Simulation.Enemies.EnemyDamageContribution> contributors, string enemyKind, OpenTK.Mathematics.Vector3 at)
             => runtime.RecordEnemyKill(contributors, enemyKind, at);
 
+        // War Cry: the start tick counts, the end tick does not.
+        public int DamageDealtPercent(PlayerSessionId attacker, ulong tick)
+            => runtime._sessions.TryGet(attacker, out ConnectedPlayer? player)
+                && player != null
+                && player.StrengthenStartTick <= tick
+                && tick < player.StrengthenEndTick
+                    ? 100 + player.StrengthenPercent
+                    : 100;
+
         public CombatTargetPolicy TargetPolicy => new(runtime.PvpEnabled);
 
         public void FillPvpTargets(PlayerSessionId attacker, List<CombatTargetCandidate> into)

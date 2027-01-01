@@ -21,6 +21,7 @@ public partial class Render
     private Vector3 _entityPlayerPosition;
     private int _entityLocalActorId;
     private ulong _entityServerTick;
+    private HoverTargetId _entityInteractTarget;
 
     // The vendor window's state, drawn by the classic HUD; set with DrawWorldEntities.
     public VendorHudState? Vendor { get; private set; }
@@ -49,6 +50,7 @@ public partial class Render
         Vector3 playerPosition,
         int localActorId,
         ulong serverTick,
+        HoverTargetId interactTarget,
         float deltaTime)
     {
         _entityGround = ground;
@@ -57,6 +59,7 @@ public partial class Render
         _entityPlayerPosition = playerPosition;
         _entityLocalActorId = localActorId;
         _entityServerTick = serverTick;
+        _entityInteractTarget = interactTarget;
 
         Npcs.Draw(camera, npcs, deltaTime);
 
@@ -79,7 +82,7 @@ public partial class Render
         List<WorldEntityLabel> labels = _worldEntityLabels;
         labels.Clear();
         WorldEntityRenderer.CollectLabels(
-            _entityGround, _entityNpcs, _entityPlayerPosition, _entityLocalActorId, _entityServerTick, labels);
+            _entityGround, _entityNpcs, _entityPlayerPosition, _entityLocalActorId, _entityServerTick, _entityInteractTarget, labels);
         for (int i = 0; i < labels.Count; i++)
         {
             WorldEntityLabel label = labels[i];

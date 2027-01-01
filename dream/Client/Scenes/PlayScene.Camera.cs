@@ -1,6 +1,8 @@
 using Dream.Client.CameraControl;
 using Dream.Client.Input;
+using Dream.Client.Skills;
 using Dream.Rendering.Core;
+using Dream.Rendering.Hud;
 using Dream.Rendering.Ui;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.GraphicsLibraryFramework;
@@ -58,6 +60,20 @@ public partial class PlayScene
         float layoutScale = UiScale.Resolve(size.X, size.Y, _settings.UiScaleSetting);
         _cameraSampler!.Collect(mouse, keys, size, layoutScale, in pointer, gate, _clientPresentationTimeSeconds);
         _render.CameraDragging = _cameraSampler.RotateDragHeld;
+
+        // A skill key acts in the Update it was pressed in: the cursor aim is known by now. The capture script
+        // never gives the window the focus, so it counts as focused.
+        bool skillsOpen = (_windowFocused || _hudCapture is not null)
+            && !loadingGated
+            && !_settings.PauseMenuVisible
+            && !_settings.SettingsVisible
+            && !_chatInput.IsTyping
+            && _settings.CurrentRuntimeState.AllowGameplayInput;
+        UpdateSkillCasting(keys, mouse, in pointer, skillsOpen);
+        UpdateSkillsWindow(
+            keys.IsKeyDown(SkillsKey.For(_settings.TacticalCamera)),
+            skillsOpen,
+            _render.CurrentHudSurface(_settings) == HudSurface.Classic);
     }
 
     // Per Render, before CapturePresentationState: the delegate that turns the player focus into this frame's pose.
@@ -66,6 +82,8 @@ public partial class PlayScene
     {
         EnsureCamera();
         _cameraFrameSeconds = frameSeconds;
+        _cameraPoseAsked = true;
+        AdvanceRunningCasts(frameSeconds);
         return _cameraPoseDelegate!;
     }
 

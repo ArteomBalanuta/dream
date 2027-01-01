@@ -86,9 +86,11 @@ public sealed class TimingRulesTests
     [AcceptanceFact("R005")]
     public void R005_SkillsAndItemsCoolDownForAsLong()
     {
+        // The skills of that commit; those added since have no earlier timing to keep.
+        Dictionary<string, int> skills = new() { ["skill.cleave"] = 96, ["skill.bolt"] = 64, ["skill.mend"] = 320 };
         AssertSame(
-            new Dictionary<string, int> { ["skill.cleave"] = 96, ["skill.bolt"] = 64, ["skill.mend"] = 320 },
-            ContentCatalog.Shipped.Skills.ToDictionary(skill => skill.Key, skill => skill.CooldownTicks));
+            skills,
+            ContentCatalog.Shipped.Skills.Where(skill => skills.ContainsKey(skill.Key)).ToDictionary(skill => skill.Key, skill => skill.CooldownTicks));
         AssertSame(
             ItemCooldowns,
             ContentCatalog.Shipped.Items.Where(item => item.Use != null).ToDictionary(item => item.Key, item => item.Use!.CooldownTicks));

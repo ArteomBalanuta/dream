@@ -19,8 +19,7 @@ public sealed partial class WorldSessionRuntime
     // with it. Never sequenced, never read by the simulation, never part of WorldStateChecksum.
     private readonly List<CastEventDelta> _pendingCastEvents = [];
 
-    // At most one cast per session per tick is possible (cooldowns are >= 64 ticks); the cap makes
-    // the per-tick bound unconditional.
+    // Few casts can start in one tick; the cap makes the per-tick bound unconditional.
     private const int MaxPendingCastEvents = 256;
 
     public const ulong WorldChecksumIntervalTicks = 64;
@@ -66,7 +65,9 @@ public sealed partial class WorldSessionRuntime
             // Empty is absent: a tick without a cast carries no castEvents property at all.
             _pendingCastEvents.Count == 0 ? null : _pendingCastEvents.ToArray())
         {
-            ActorDelta = _actorDeltaChain.Next(CurrentServerTick, actors)
+            ActorDelta = _actorDeltaChain.Next(CurrentServerTick, actors),
+            CastEnds = TakePendingCastEnds(),
+            Strengthenings = TakePendingStrengthenings()
         };
 
         _pendingWorldMutations.Clear();
@@ -96,7 +97,12 @@ public sealed partial class WorldSessionRuntime
             GetSessionInteractionMode(ResolvePrimaryControlledSessionId()),
             ExportWorldSnapshot(),
             Array.Empty<WorldMutationDelta>(),
-            Array.Empty<DamageEventDelta>());
+            Array.Empty<DamageEventDelta>())
+        {
+            // No castEvents: a start of this tick is still queued and goes out once, with the next snapshot.
+            RunningCasts = CaptureRunningCasts(),
+            Strengthenings = CaptureStrengthenings()
+        };
     }
 
     private Dictionary<string, ulong> CaptureAcceptedCommandSequences()

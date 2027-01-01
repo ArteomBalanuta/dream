@@ -11,6 +11,9 @@ public sealed class ClientActionSequenceTracker
         return _nextActionSequence++;
     }
 
+    // Told every result, accepted or refused, after it was observed.
+    public Action<AuthoritativeActionResult>? ResultObserved { get; set; }
+
     public void ObserveCommandSequence(ulong commandSequence)
     {
         AdvancePast(commandSequence);
@@ -20,6 +23,7 @@ public sealed class ClientActionSequenceTracker
     {
         ArgumentNullException.ThrowIfNull(result);
         AdvancePast(result.ActionSequence);
+        ResultObserved?.Invoke(result);
     }
 
     private void AdvancePast(ulong sequence)

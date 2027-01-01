@@ -77,11 +77,14 @@ public class CombatTextPanelTests
             1f,
             anchor ?? new Vector2(960f, 700f));
 
-    private static RecordingCanvas Draw(UiSpriteTable table, params FloatingCombatTextRenderState[] states)
+    private static RecordingCanvas Draw(UiSpriteTable table, params FloatingCombatTextRenderState[] states) =>
+        Draw(table, Layout1080, states);
+
+    private static RecordingCanvas Draw(UiSpriteTable table, UiLayout layout, params FloatingCombatTextRenderState[] states)
     {
         RecordingCanvas canvas = new();
         HudView view = new() { CombatText = states };
-        CombatTextPanel.Build(canvas, view, Layout1080, table);
+        CombatTextPanel.Build(canvas, view, layout, table);
         return canvas;
     }
 
@@ -148,17 +151,245 @@ public class CombatTextPanelTests
     }
 
     [Fact]
-    public void ShrinksFromSpawnToTheFloor_AndCriticalsStartLarger()
+    public void ShrinksFromSpawnToTheFloor_AndCriticalsStayHalfAsLargeAgain()
     {
         UiSpriteTable table = LoadReal();
 
         float regularSpawn = Draw(table, State("1", age: 0f)).Glyphs[0].Dst.H;
         float criticalSpawn = Draw(table, State("1", FloatingCombatTextKind.Critical, age: 0f)).Glyphs[0].Dst.H;
         float settled = Draw(table, State("1", age: 0.4f)).Glyphs[0].Dst.H;
+        float criticalSettled = Draw(table, State("1", FloatingCombatTextKind.Critical, age: 0.4f)).Glyphs[0].Dst.H;
 
-        Assert.Equal(68f * 0.85f, regularSpawn, 2);
-        Assert.Equal(68f, criticalSpawn, 2);
+        Assert.Equal(36f, regularSpawn, 2);
+        Assert.Equal(54f, criticalSpawn, 2);
         Assert.Equal(24f, settled, 2);
+        Assert.Equal(36f, criticalSettled, 2);
+    }
+
+    [Fact]
+    public void Number_RisesAboutOneFigure()
+    {
+        // The player is 93 px tall at 1440x1024, 98 px at 1080 lines (default camera).
+        float rise = FloatingCombatTextMotion.ClassicRisePixels(FloatingCombatTextMotion.ClassicLifetime);
+        Assert.True(rise <= 1.25f * 98f, $"rise {rise} px at 1080 lines, figure 98 px");
+    }
+
+    [Fact]
+    public void Number_IsFadingAfterHalfItsLife()
+    {
+        float a = FloatingCombatTextMotion.ClassicAlpha(0.7f * FloatingCombatTextMotion.ClassicLifetime);
+        Assert.True(a < 1f, $"alpha {a} at 70% of the life");
+    }
+
+    [Fact]
+    public void SettledCritical_IsLargerThanARegularHit()
+    {
+        float crit = FloatingCombatTextMotion.ClassicFillPixels(0.5f, FloatingCombatTextKind.Critical);
+        float hit = FloatingCombatTextMotion.ClassicFillPixels(0.5f, FloatingCombatTextKind.Regular);
+        Assert.True(crit > hit, $"at 0.5 s: critical {crit} px, regular {hit} px");
+    }
+
+    [Fact]
+    public void Critical_IsAboutOneAndAHalfTimesARegularHitAtEveryAge()
+    {
+        for (float age = 0f; age <= FloatingCombatTextMotion.ClassicLifetime; age += 0.01f)
+        {
+            float ratio = FloatingCombatTextMotion.ClassicFillPixels(age, FloatingCombatTextKind.Critical)
+                / FloatingCombatTextMotion.ClassicFillPixels(age, FloatingCombatTextKind.Regular);
+            Assert.InRange(ratio, 1.4f, 1.6f);
+        }
+    }
+
+    [Fact]
+    public void Alpha_IsFullForHalfTheLifeThenFadesOut()
+    {
+        float life = FloatingCombatTextMotion.ClassicLifetime;
+
+        Assert.Equal(1f, FloatingCombatTextMotion.ClassicAlpha(0f), 3);
+        Assert.Equal(1f, FloatingCombatTextMotion.ClassicAlpha(0.5f * life), 3);
+        Assert.True(FloatingCombatTextMotion.ClassicAlpha(0.6f * life) < 1f);
+        Assert.Equal(0f, FloatingCombatTextMotion.ClassicAlpha(life), 3);
+    }
+
+    [Theory]
+    [InlineData(40f)]
+    [InlineData(98f)]
+    [InlineData(400f)]
+    public void Rise_IsOneFigureAndSlowsAtEveryStep(float figure)
+    {
+        float life = FloatingCombatTextMotion.ClassicLifetime;
+        Assert.Equal(0f, FloatingCombatTextMotion.ClassicRisePixels(0f, figure), 3);
+        Assert.Equal(figure, FloatingCombatTextMotion.ClassicRisePixels(life, figure), 2);
+
+        float previous = 0f;
+        float previousStep = float.MaxValue;
+        for (int i = 1; i <= 10; i++)
+        {
+            float rise = FloatingCombatTextMotion.ClassicRisePixels(life * i / 10f, figure);
+            float step = rise - previous;
+            Assert.True(step > 0f && step < previousStep, $"step {i}: {step} after {previousStep}");
+            previous = rise;
+            previousStep = step;
+        }
+    }
+
+    [Theory]
+    [InlineData(720)]
+    [InlineData(1080)]
+    [InlineData(1440)]
+    public void UnprojectedNumber_RisesByTheReferenceFigureScaledToTheWindow(int lines)
+    {
+        UiSpriteTable table = LoadReal();
+        UiLayout layout = UiLayout.Create(lines * 16 / 9, lines, 0f);
+        FloatingCombatTextRenderState state = State("1", age: 1.0f);
+
+        float bottom = Draw(table, layout, state).Glyphs[0].Dst.Bottom;
+
+        float figure = 98f * lines / 1080f;
+        Assert.Equal(700f - FloatingCombatTextMotion.ClassicRisePixels(1.0f, figure), bottom, 2);
+    }
+
+    [Fact]
+    public void ProjectedNumber_RisesByItsFigureWhateverTheWindowAndTheSize()
+    {
+        UiSpriteTable table = LoadReal();
+        FloatingCombatTextRenderState state = State("1", age: 1.0f) with { FigurePixels = 250f, SizeFactor = 1.7f };
+
+        float bottom = Draw(table, UiLayout.Create(1280, 720, 0f), state).Glyphs[0].Dst.Bottom;
+
+        Assert.Equal(700f - FloatingCombatTextMotion.ClassicRisePixels(1.0f, 250f), bottom, 2);
+    }
+
+    [Theory]
+    [InlineData(FloatingCombatTextTuning.MinSizeMultiplier, FloatingCombatTextTuning.MinMotionSpeedMultiplier)]
+    [InlineData(2.35f, 0.6f)]
+    [InlineData(FloatingCombatTextTuning.MaxSizeMultiplier, FloatingCombatTextTuning.MaxMotionSpeedMultiplier)]
+    public void SizeAndSpeedSettings_ChangeGlyphsAndLifeButNotTheRise(float size, float speed)
+    {
+        UiSpriteTable table = LoadReal();
+        FloatingCombatTextTuning tuning = FloatingCombatTextTuning.Default with { SizeMultiplier = size, MotionSpeedMultiplier = speed };
+        FloatingCombatTextSystem text = new();
+        text.Spawn(1, Vector3.Zero, 5, FloatingCombatTextKind.Regular);
+        // Real time that is classic age 0.7 at this speed.
+        text.Update(0.7f * 0.6f / speed, tuning);
+        List<FloatingCombatTextRenderState> states = new();
+        text.CollectRenderStates(states, tuning);
+
+        FloatingCombatTextRenderState state = Assert.Single(states) with { ScreenAnchor = new Vector2(960f, 700f), FigurePixels = 98f };
+        RecordingCanvas.Glyph glyph = Draw(table, state).Glyphs[0];
+
+        Assert.Equal(0.7f, state.AgeSeconds, 3);
+        Assert.Equal(24f * size / 2.35f, glyph.Dst.H, 2);
+        Assert.Equal(FloatingCombatTextMotion.ClassicRisePixels(0.7f, 98f), 700f - glyph.Dst.Bottom, 2);
+    }
+
+    [Theory]
+    [InlineData(720, 0.25f)]
+    [InlineData(1080, 0.25f)]
+    [InlineData(1440, 0.25f)]
+    [InlineData(720, 0.05f)]
+    [InlineData(1080, 0.05f)]
+    [InlineData(1440, 0.05f)]
+    public void ThreeHitsOnOneTarget_StayLegibleAndNearTheAnchor(int lines, float gap)
+    {
+        UiSpriteTable table = LoadReal();
+        UiLayout layout = UiLayout.Create(lines * 16 / 9, lines, 0f);
+        float figure = 98f * lines / 1080f;
+        for (int mix = 0; mix < 8; mix++)
+        {
+            for (float time = 2f * gap; time < FloatingCombatTextMotion.ClassicLifetime; time += 0.02f)
+            {
+                FloatingCombatTextRenderState[] states = new FloatingCombatTextRenderState[3];
+                for (int i = 0; i < 3; i++)
+                {
+                    FloatingCombatTextKind kind = (mix & (1 << i)) != 0 ? FloatingCombatTextKind.Critical : FloatingCombatTextKind.Regular;
+                    states[i] = State("888", kind, time - (i * gap), i + 1) with { FigurePixels = figure };
+                }
+
+                // Drawn oldest first, three glyphs each.
+                List<RecordingCanvas.Glyph> glyphs = Draw(table, layout, states).Glyphs;
+                int numbers = glyphs.Count / 3;
+                for (int g = 0; g < glyphs.Count; g++)
+                {
+                    UiRect box = glyphs[g].Dst;
+                    Assert.True(700f - box.Y <= 2f * figure, $"mix {mix}, t {time}: top {700f - box.Y} px above the anchor, figure {figure}");
+                    for (int newer = (g / 3) + 1; newer < numbers; newer++)
+                    {
+                        UiRect first = glyphs[newer * 3].Dst;
+                        UiRect last = glyphs[(newer * 3) + 2].Dst;
+                        float w = Math.Max(0f, Math.Min(box.Right, last.Right) - Math.Max(box.X, first.X));
+                        float h = Math.Max(0f, Math.Min(box.Bottom, first.Bottom) - Math.Max(box.Y, first.Y));
+                        Assert.True(w * h <= 0.5f * box.W * box.H, $"mix {mix}, t {time}: glyph {g} is {w * h / (box.W * box.H):P0} covered");
+                    }
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(720)]
+    [InlineData(1080)]
+    public void HitsSpreadSidewaysInLanes(int lines)
+    {
+        UiSpriteTable table = LoadReal();
+        UiLayout layout = UiLayout.Create(lines * 16 / 9, lines, 0f);
+        float[] lanes = [0f, -1f, 1f, -0.5f, 0.5f, 0f];
+
+        for (int i = 0; i < lanes.Length; i++)
+        {
+            RecordingCanvas.Glyph glyph = Draw(table, layout, State("1", order: i + 1)).Glyphs[0];
+
+            Assert.Equal(960f + (lanes[i] * 10f * lines / 1080f), glyph.Dst.X + (glyph.Dst.W * 0.5f), 2);
+        }
+    }
+
+    [Fact]
+    public void PlusIsDrawnBeforeTheDigits()
+    {
+        UiSpriteTable table = LoadReal();
+
+        RecordingCanvas canvas = Draw(table, State("+17", (FloatingCombatTextKind)3));
+
+        Assert.Equal(
+            [table.Get("dmg.plus"), table.Get(UiSpriteNames.Digit(1)), table.Get(UiSpriteNames.Digit(7))],
+            canvas.Glyphs.Select(g => g.Sprite));
+        float height = canvas.Glyphs[1].Dst.H;
+        Assert.Equal(height, canvas.Glyphs[0].Dst.H, 2);
+        Assert.Equal(height * 44f / 64f, canvas.Glyphs[1].Dst.X - canvas.Glyphs[0].Dst.X, 2);
+        Assert.InRange(((canvas.Glyphs[0].Dst.X + canvas.Glyphs[2].Dst.Right) * 0.5f) - 960f, -0.01f, 0.01f);
+    }
+
+    [Fact]
+    public void MissIsDrawnFromTheLetterGlyphs()
+    {
+        UiSpriteTable table = LoadReal();
+        float digitBottom = Draw(table, State("1")).Glyphs[0].Dst.Bottom;
+
+        RecordingCanvas canvas = Draw(table, State("Miss", (FloatingCombatTextKind)4));
+
+        Assert.Equal(
+            [table.Get("dmg.miss.M"), table.Get("dmg.miss.i"), table.Get("dmg.miss.s"), table.Get("dmg.miss.s")],
+            canvas.Glyphs.Select(g => g.Sprite));
+        // At 24 px digits a letter is 24 * 44 / 64 high; widths are the texels at that scale.
+        float scale = 24f / 64f;
+        Assert.All(canvas.Glyphs, g => Assert.Equal(44f * scale, g.Dst.H, 2));
+        Assert.All(canvas.Glyphs, g => Assert.Equal(digitBottom, g.Dst.Bottom, 2));
+        Assert.Equal([52f * scale, 20f * scale, 28f * scale, 28f * scale], canvas.Glyphs.Select(g => MathF.Round(g.Dst.W, 3)));
+        Assert.Equal(canvas.Glyphs[0].Dst.Right, canvas.Glyphs[1].Dst.X, 2);
+        Assert.Equal(canvas.Glyphs[1].Dst.Right, canvas.Glyphs[2].Dst.X, 2);
+        Assert.InRange(((canvas.Glyphs[0].Dst.X + canvas.Glyphs[3].Dst.Right) * 0.5f) - 960f, -0.01f, 0.01f);
+    }
+
+    [Fact]
+    public void OtherKinds_TakeTheirStyleColourWithADarkRim()
+    {
+        FloatingCombatTextStyle style = new(new Vector4(0.2f, 1f, 0.4f, 1f), 1f, 1f, 0);
+        FloatingCombatTextRenderState state = State("5", (FloatingCombatTextKind)3) with { Style = style };
+
+        RecordingCanvas.Glyph glyph = Draw(LoadReal(), state).Glyphs[0];
+
+        Assert.Equal(new UiColor(51, 255, 102, 255), glyph.Fill);
+        Assert.Equal(new UiColor(12, 63, 25, 255), glyph.Rim);
     }
 
     [Fact]
@@ -214,7 +445,7 @@ public class CombatTextPanelTests
     }
 
     [Fact]
-    public void IgnoresNonDigitsAndNeverFormats()
+    public void SkipsCharactersTheAtlasLacksAndNeverFormats()
     {
         RecordingCanvas canvas = Draw(LoadReal(), State("-%d{0}9"));
 
@@ -231,6 +462,8 @@ public class CombatTextPanelTests
             states[i] = State((1000 + i).ToString(), i % 3 == 0 ? FloatingCombatTextKind.Critical : FloatingCombatTextKind.Regular, 0.1f + (i * 0.03f), i + 1, i % 4);
         }
 
+        states[0] = states[0] with { Text = "Miss" };
+        states[1] = states[1] with { Text = "+25", Kind = (FloatingCombatTextKind)3 };
         HudView view = new() { CombatText = states };
         NullCanvas canvas = new();
         CombatTextPanel.Build(canvas, view, Layout1080, table);
@@ -359,9 +592,9 @@ public class ClassicCombatTextStateTests
     {
         Assert.Equal(0f, FloatingCombatTextMotion.ClassicRisePixels(0f), 3);
         Assert.True(FloatingCombatTextMotion.ClassicRisePixels(0.5f) > FloatingCombatTextMotion.ClassicRisePixels(0.2f));
-        Assert.Equal(3.4f * 85f, FloatingCombatTextMotion.ClassicRisePixels(1.4f), 2);
-        Assert.Equal(1f, FloatingCombatTextMotion.ClassicAlpha(1.05f), 3);
-        Assert.Equal(0.5f, FloatingCombatTextMotion.ClassicAlpha(1.225f), 3);
+        Assert.Equal(98f, FloatingCombatTextMotion.ClassicRisePixels(1.4f), 2);
+        Assert.Equal(1f, FloatingCombatTextMotion.ClassicAlpha(0.7f), 3);
+        Assert.Equal(0.5f, FloatingCombatTextMotion.ClassicAlpha(1.05f), 3);
         Assert.Equal(0f, FloatingCombatTextMotion.ClassicAlpha(1.4f), 3);
     }
 }

@@ -7,6 +7,7 @@ using Dream.Simulation.Enemies;
 using Dream.Simulation.Players;
 using Dream.Simulation.Rules;
 using Dream.Simulation.Runtime;
+using Dream.Simulation.SkillContracts;
 using Dream.Simulation.World;
 using Dream.Simulation.World.Geometry;
 
@@ -73,6 +74,9 @@ internal interface IAuthoritativeCombatHost
     // The reach in metres of the attacker's primary attack (WeaponReach of the equipped main-hand item). The
     // default is the unarmed reach, so a host that does not model equipment attacks bare-handed.
     float ResolveAttackReach(PlayerSessionId attacker) => WeaponReach.UnarmedMetres;
+
+    // The percent of their damage the attacker deals at the tick, on top of the skill's own.
+    int DamageDealtPercent(PlayerSessionId attacker, ulong tick) => 100;
 }
 
 // Resolves an authoritative combat use: the seeded attack roll, the enemy or destructible cube it
@@ -97,6 +101,7 @@ internal sealed class AuthoritativeCombatResolver
     private readonly List<CombatTargetCandidate> _pvpCandidates = [];
     private readonly List<PlayerSessionId> _partyMateScratch = [];
     private readonly List<(float DistanceSquared, CombatTargetCandidate Candidate)> _pvpArcScratch = [];
+    private readonly List<(float DistanceSquared, EnemyActor Enemy)> _strikeScratch = [];
 
     public AuthoritativeCombatResolver(
         ulong simulationSeed,
@@ -439,7 +444,7 @@ internal sealed class AuthoritativeCombatResolver
                 enemy.Combatant.Health.MaxHealth));
     }
 
-    // The damage of a seeded attack scaled by a skill's percent. At 100 it is exactly attack.Damage, which
+    // The damage of a seeded attack scaled by a skill's percent, then by the attacker's own. At 100 it is exactly attack.Damage, which
     // keeps the primary attack (and every golden) unchanged.
     private static int ScaleDamage(int damage, int damagePercent)
     {
@@ -460,7 +465,8 @@ internal sealed class AuthoritativeCombatResolver
             message,
             tick,
             Seed.FromInt(enemy.Combatant.Actor.Id));
-        DamageReceipt receipt = enemy.Combatant.ApplyDamage(ScaleDamage(attack.Damage, damagePercent));
+        int damage = ScaleDamage(ScaleDamage(attack.Damage, damagePercent), _host.DamageDealtPercent(message.SessionId, tick));
+        DamageReceipt receipt = enemy.Combatant.ApplyDamage(damage);
         if (receipt.AppliedAmount > 0)
         {
             enemy.RecordDamage(message.SessionId, receipt.AppliedAmount);
@@ -603,7 +609,7 @@ internal sealed class AuthoritativeCombatResolver
             Seed.FromInt(victim.Id));
         // The victim's own ApplyDamage mitigates by armor and publishes ActorDiedEvent on death; the
         // respawn scan and replication take it from there. No experience, loot or gold for a player kill.
-        int damage = ScaleDamage(attack.Damage, damagePercent);
+        int damage = ScaleDamage(ScaleDamage(attack.Damage, damagePercent), _host.DamageDealtPercent(message.SessionId, tick));
         PlayerCombatant? victimCombatant = _host.ResolvePvpVictim(victim.Id);
         DamageReceipt receipt = victimCombatant != null
             ? victimCombatant.ApplyDamage(damage)
@@ -744,6 +750,105 @@ internal sealed class AuthoritativeCombatResolver
         ResolveArc(message, skill, origin, direction, combatant, tick, hitSet, ref targetsHit, ref damageApplied);
         return targetsHit;
     }
+
+    public int ResolveStrike(
+        PlayerActionMessage message,
+        SkillDefinition skill,
+        in StrikeShape shape,
+        Vector3 wallOrigin,
+        PlayerCombatant caster,
+        ulong tick,
+        HashSet<long> hitSet,
+        int maxNew)
+    {
+        ArgumentNullException.ThrowIfNull(skill);
+        ArgumentNullException.ThrowIfNull(hitSet);
+        Map map = _map();
+        int targetsHit = 0;
+
+        // Collect first: a kill prunes the registry.
+        _strikeScratch.Clear();
+        IReadOnlyList<EnemyActor> actors = _enemies.ActiveActors;
+        for (int i = 0; i < actors.Count; i++)
+        {
+            EnemyActor enemy = actors[i];
+            Vector3 anchor = enemy.Combatant.GetCombatAnchorWorldPosition();
+            if (!enemy.IsActive || !SkillShapes.Contains(shape, anchor))
+            {
+                continue;
+            }
+
+            float distanceSquared = (anchor - wallOrigin).LengthSquared;
+            int at = _strikeScratch.Count;
+            while (at > 0 && IsNearer(distanceSquared, enemy.Combatant.Actor.Id, _strikeScratch[at - 1].DistanceSquared, _strikeScratch[at - 1].Enemy.Combatant.Actor.Id))
+            {
+                at--;
+            }
+
+            _strikeScratch.Insert(at, (distanceSquared, enemy));
+        }
+
+        for (int i = 0; i < _strikeScratch.Count && targetsHit < maxNew; i++)
+        {
+            EnemyActor enemy = _strikeScratch[i].Enemy;
+            long key = HitKey(enemy.Combatant.Actor.Kind, enemy.Combatant.Actor.Id);
+            if (!enemy.IsActive
+                || hitSet.Contains(key)
+                || IsBlockedByWall(map, wallOrigin, enemy.Combatant.GetCombatAnchorWorldPosition()))
+            {
+                continue;
+            }
+
+            hitSet.Add(key);
+            ApplyEnemyHit(message, caster, tick, enemy, skill.DamagePercent);
+            targetsHit++;
+        }
+
+        _strikeScratch.Clear();
+        if (!_host.TargetPolicy.PlayerVsPlayerEnabled || targetsHit >= maxNew)
+        {
+            return targetsHit;
+        }
+
+        _pvpCandidates.Clear();
+        _host.FillPvpTargets(message.SessionId, _pvpCandidates);
+        _pvpArcScratch.Clear();
+        for (int i = 0; i < _pvpCandidates.Count; i++)
+        {
+            CombatTargetCandidate candidate = _pvpCandidates[i];
+            if (!candidate.Actor.Damageable.Health.IsAlive
+                || hitSet.Contains(HitKey(candidate.Actor.Kind, candidate.Actor.Id))
+                || !SkillShapes.Contains(shape, candidate.Anchor)
+                || IsBlockedByWall(map, wallOrigin, candidate.Anchor))
+            {
+                continue;
+            }
+
+            int at = _pvpArcScratch.Count;
+            _pvpArcScratch.Add(((candidate.Anchor - wallOrigin).LengthSquared, candidate));
+            while (at > 0 && ArcOrder(_pvpArcScratch[at], _pvpArcScratch[at - 1]) < 0)
+            {
+                (_pvpArcScratch[at], _pvpArcScratch[at - 1]) = (_pvpArcScratch[at - 1], _pvpArcScratch[at]);
+                at--;
+            }
+        }
+
+        for (int i = 0; i < _pvpArcScratch.Count && targetsHit < maxNew; i++)
+        {
+            CombatActorHandle victim = _pvpArcScratch[i].Candidate.Actor;
+            hitSet.Add(HitKey(victim.Kind, victim.Id));
+            ApplyPlayerHit(message, caster, tick, victim, skill.DamagePercent);
+            targetsHit++;
+        }
+
+        _pvpArcScratch.Clear();
+        _pvpCandidates.Clear();
+        return targetsHit;
+    }
+
+    private static bool IsNearer(float distanceSquared, int actorId, float otherDistanceSquared, int otherActorId)
+        => distanceSquared < otherDistanceSquared
+            || (distanceSquared == otherDistanceSquared && actorId < otherActorId);
 
     private static long HitKey(CreatureKind kind, int actorId) => ((long)kind << 32) | (uint)actorId;
 

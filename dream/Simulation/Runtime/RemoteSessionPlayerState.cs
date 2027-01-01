@@ -93,6 +93,9 @@ public sealed class RemoteSessionPlayerState : IAuthoritativePlayerTarget, IDisp
     // the host resolves them, with the primary seat's use, in one ordinal session-id pass.
     public bool PrimaryUseTriggered { get; private set; }
 
+    // Set by the runtime before Simulate while the seat's cast refuses attacks.
+    public bool AttacksBarred { get; set; }
+
     // The frame the last Simulate ran (the last command, or its starved idle form).
     public PlayerCommandFrame SimulatedCommand { get; private set; }
 
@@ -138,6 +141,12 @@ public sealed class RemoteSessionPlayerState : IAuthoritativePlayerTarget, IDisp
         if (_ticksSinceCommand < int.MaxValue)
         {
             _ticksSinceCommand++;
+        }
+
+        if (AttacksBarred)
+        {
+            // Not held for the use gate, so the first blow after the lock waits no attack interval.
+            command = command with { PrimaryUsePressed = false };
         }
 
         SimulatedCommand = command;

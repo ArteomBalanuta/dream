@@ -54,6 +54,8 @@ internal sealed class ActorPass : IDisposable
         program.SetEquipmentSurface(Vector4.Zero);
         program.SetEquipmentDetail(Vector4.Zero);
         program.SetEquipmentEye(eye);
+        // The last animated model leaves its own light by day in the program; the new figure has none yet.
+        program.SetVector3("uFigureLight", Vector3.Zero);
         program.SetEmissiveFactor(Vector3.Zero);
         program.SetHasEmissiveTexture(false);
         program.SetEmissiveUvScroll(Vector2.Zero);

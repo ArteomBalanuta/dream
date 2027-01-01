@@ -201,6 +201,7 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
             }
 
             existing.ResetAcceptedSequences();
+            Runtime.ForgetCastRequests(existing.SessionId);
             PlayerInventorySnapshot? existingInventory = Runtime.TryCaptureInventorySnapshot(existing.SessionId);
             JoinAcceptedMessage existingAccepted = new(
                 existing.SessionId.Value,
@@ -213,7 +214,9 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
                 InitialWorldMutationSequence: Runtime.LastWorldMutationSequence,
                 WorldClock: Runtime.WorldClock.CaptureAnchor(Runtime.CurrentServerTick),
                 World: GetWorldWire(),
-                Terrain: _terrainPayload?.Manifest)
+                Terrain: _terrainPayload?.Manifest,
+                RunningCasts: Runtime.CaptureRunningCasts(),
+                Strengthenings: Runtime.CaptureStrengthenings())
             {
                 TerrainPayload = _terrainPayload,
             };
@@ -253,7 +256,9 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
             InitialWorldMutationSequence: Runtime.LastWorldMutationSequence,
             WorldClock: Runtime.WorldClock.CaptureAnchor(Runtime.CurrentServerTick),
             World: GetWorldWire(),
-            Terrain: _terrainPayload?.Manifest)
+            Terrain: _terrainPayload?.Manifest,
+            RunningCasts: Runtime.CaptureRunningCasts(),
+            Strengthenings: Runtime.CaptureStrengthenings())
         {
             TerrainPayload = _terrainPayload,
         };
@@ -291,6 +296,8 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
     {
         ArgumentNullException.ThrowIfNull(commandFrames);
         ArgumentNullException.ThrowIfNull(queuedActions);
+
+        Runtime.TakeCastRequests(serverTick, queuedActions);
 
         // Resolved once, before the runtime advances, like the snapshot the LINQ version took.
         // With no frame for the controlled seat the runtime still receives a default frame, as before.
@@ -374,6 +381,23 @@ public sealed class RuntimeAuthoritativeSessionHost : ITickDrivenAuthoritativeSe
         IReadOnlyList<AuthoritativeActionResult> queuedActionResults = queuedActions.Count == 0
             ? Array.Empty<AuthoritativeActionResult>()
             : Runtime.ProcessQueuedAuthoritativeActions(serverTick, queuedActions);
+
+        // Whoever a use or an action of this tick killed loses their casts in the same tick.
+        Runtime.EndLostCasts();
+
+        // The casts started before anybody moved, so their answers go out first.
+        if (Runtime.HasCastResults)
+        {
+            List<AuthoritativeActionResult> all = [];
+            Runtime.DrainCastResults(all);
+            if (synthesizedCommandActions != null)
+            {
+                all.AddRange(synthesizedCommandActions);
+            }
+
+            all.AddRange(queuedActionResults);
+            return all;
+        }
 
         if (synthesizedCommandActions == null)
         {

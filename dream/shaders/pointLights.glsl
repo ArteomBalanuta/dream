@@ -20,8 +20,15 @@ float dreamPointWindow(float s) {
     return PointPeak * w * w / (1.0 + PointCore * s);
 }
 
+// The light a figure gets of its own by day (Rendering/Look/FigureLight): AnimatedModel sets it for the draw of a
+// posed figure and zero for everything else, ActorPass sets zero for the new figure; no other program ever sets it.
+// It falls mostly from above (n in the world), and uLightingParams.w is its share by hour.
+uniform vec3 uFigureLight;
+const float FigureLightFloor = 0.1; // FigureLight.FloorShare
+const float FigureLightPower = 3.0; // FigureLight.AbovePower
+
 vec3 dreamPointLights(vec3 n, vec3 fragPos) {
-    vec3 sum = vec3(0.0);
+    vec3 sum = uFigureLight * (uLightingParams.w * mix(FigureLightFloor, 1.0, pow(max(n.y, 0.0), FigureLightPower)));
     int count = min(uPointLightCount.x, 16); // never index past the array, whatever the buffer says
     for (int i = 0; i < count; ++i) {
         vec3 toLight = uPointLightPositionRadius[i].xyz - fragPos;

@@ -65,6 +65,9 @@ px = u x 4. `{n,h,p,d}` = state suffixes.
 | `sil.pendant` `sil.ring` | 20x20 | | 01 3.8 |
 | `cell.empty` `cell.occupied` `cell.hover` `cell.invalid` | 20x20 | lattice half-lines on edges, tiles seamlessly | 01 3.9 |
 | `cell.overlay.hover` `cell.overlay.invalid` | 20x20 | flat alpha 25% | 01 3.9 |
+| `cell.overlay.ember` | 20x20 | flat alpha 25% | 01 3.9 |
+| `shop.cell.empty` `shop.cell.occupied` | 20x20 | shop stock cells | 01 3.9 |
+| `shop.frame.cold` `shop.frame.ember` | 16x16 | 9-slice 4 u | 01 3.9 |
 | `btn.plate24` `{n,h,p,d}` | 24x24 | 4 rivets | 01 3.11 |
 | `btn.plate44x32` `{n,h,p}` | 44x32 | combine button | 01 3.12 |
 | `glyph.close` `glyph.repair` `glyph.store` `{n,h}` | 18x18 | ~14 u art | 01 3.11 |
@@ -108,6 +111,7 @@ px = u x 4. `{n,h,p,d}` = state suffixes.
 | `skill.bracket` | 32x36 | | 03 s11 |
 | `skill.tile` `{n,h,d}` | 19x28 | | 03 s11 |
 | `skill.icon.default` | 17x26 | engraved | 03 s11 |
+| `skill.bolt` `skill.mend` | 32x32 | quickbar icons, drawn like the item icons | 03 s11 |
 | `iconbtn.plinth` | 101x30 | | 03 s12 |
 | `iconbtn.frame` `{n,h,p}` | 28x28 | pressed: black L top/left | 03 s12 |
 | `icon.banner` `icon.lens` `icon.satchel` | 22x22 | | 03 s12 |
@@ -144,7 +148,7 @@ share the same footprint rule. One row per footprint, sizes as committed in `dre
 
 | Footprint | u | Sprites |
 |---|---|---|
-| 1x1 | 32x32 | `item.gear.blood-ring` `item.gear.bone-amulet` `item.gear.bone-ring` `item.gear.hollow-locket` `item.gear.iron-torc` `item.gear.silver-ring` `item.potion.health` `item.potion.mana` `item.consumable.weak-heal` `item.consumable.minor-heal` `item.consumable.greater-heal` `item.consumable.minor-mana` `item.consumable.greater-mana` |
+| 1x1 | 32x32 | `item.gear.blood-ring` `item.gear.bone-amulet` `item.gear.bone-ring` `item.gear.hollow-locket` `item.gear.iron-torc` `item.gear.silver-ring` `item.potion.health` `item.potion.mana` `item.consumable.weak-heal` `item.consumable.minor-heal` `item.consumable.greater-heal` `item.consumable.minor-mana` `item.consumable.greater-mana` `skill.cleave` |
 | 1x2 | 32x52 | `item.gear.iron-dagger` |
 | 1x3 | 32x72 | `item.gear.short-sword` |
 | 1x4 | 32x92 | `item.gear.ash-staff` `item.gear.bone-staff` `item.gear.long-sword` |

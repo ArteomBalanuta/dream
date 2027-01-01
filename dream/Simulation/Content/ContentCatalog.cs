@@ -7,6 +7,7 @@ using Dream.Simulation.Combat;
 using Dream.Simulation.Enemies;
 using Dream.Simulation.Inventory;
 using Dream.Simulation.Players;
+using Dream.Simulation.Skills;
 using Dream.Simulation.Stats;
 using Dream.Simulation.World;
 
@@ -1171,13 +1172,13 @@ public sealed partial class ContentCatalog
             path,
             element,
             ["key", "displayName", "description", "iconKey", "kind", "manaCost", "cooldownTicks"],
-            optional: ["range", "arcDegrees", "maxTargets", "damagePercent", "healAmount"]);
+            optional: ["range", "arcDegrees", "maxTargets", "damagePercent", "healAmount", .. SkillContentRules.Properties]);
         string kindName = ReadString(SkillsFileName, $"{path}.kind", skill["kind"]);
         if (!Enum.TryParse(kindName, ignoreCase: false, out SkillKind kind)
             || !Enum.IsDefined(kind)
             || !string.Equals(kind.ToString(), kindName, StringComparison.Ordinal))
         {
-            throw Fail(SkillsFileName, $"{path}.kind", $"unknown skill kind '{Truncate(kindName)}' (MeleeArc, RangedBolt or SelfHeal)");
+            throw Fail(SkillsFileName, $"{path}.kind", $"unknown skill kind '{Truncate(kindName)}' ({string.Join(", ", Enum.GetNames<SkillKind>())})");
         }
 
         float range = skill.TryGetValue("range", out JsonElement rangeElement)
@@ -1188,7 +1189,7 @@ public sealed partial class ContentCatalog
             : 0f;
         int maxTargets = skill.TryGetValue("maxTargets", out JsonElement targetsElement)
             ? ReadInt(SkillsFileName, $"{path}.maxTargets", targetsElement, 1, MaxSkillTargets)
-            : kind == SkillKind.MeleeArc ? SkillDefinition.AllTargets : 1;
+            : kind is SkillKind.RangedBolt or SkillKind.SelfHeal ? 1 : SkillDefinition.AllTargets;
         int damagePercent = skill.TryGetValue("damagePercent", out JsonElement percentElement)
             ? ReadInt(SkillsFileName, $"{path}.damagePercent", percentElement, 0, MaxDamagePercent)
             : 0;
@@ -1207,7 +1208,7 @@ public sealed partial class ContentCatalog
                 throw Fail(SkillsFileName, path, "a SelfHeal skill needs healAmount above 0");
         }
 
-        return new SkillDefinition(
+        SkillDefinition definition = new(
             ReadKey(SkillsFileName, $"{path}.key", skill["key"]),
             ReadName(SkillsFileName, $"{path}.displayName", skill["displayName"]),
             ReadText(SkillsFileName, $"{path}.description", skill["description"], MaxDescriptionLength),
@@ -1220,6 +1221,7 @@ public sealed partial class ContentCatalog
             maxTargets,
             damagePercent,
             heal);
+        return SkillContentRules.Apply(path, definition, skill);
     }
 
     // ---- loot ----
@@ -1495,7 +1497,7 @@ public sealed partial class ContentCatalog
         // Likewise for skills and the default quickbar.
         if (skills.List.Count > 0 || skills.DefaultQuickbar.Any(entry => entry.Kind != QuickbarEntryKind.None))
         {
-            text.Append("skills.v1\n");
+            text.Append("skills.v2\n");
             foreach (SkillDefinition skill in skills.List)
             {
                 text.Append("skill|");
@@ -1507,6 +1509,7 @@ public sealed partial class ContentCatalog
                     .Append(skill.CooldownTicks.ToString(c)).Append('|').Append(skill.Range.ToString("R", c)).Append('|')
                     .Append(skill.ArcDegrees.ToString("R", c)).Append('|').Append(skill.MaxTargets.ToString(c)).Append('|')
                     .Append(skill.DamagePercent.ToString(c)).Append('|').Append(skill.HealAmount.ToString(c)).Append('\n');
+                SkillContentRules.AppendDigest(text, skill);
             }
 
             foreach (QuickbarSlotSnapshot entry in skills.DefaultQuickbar)
@@ -1537,7 +1540,7 @@ public sealed partial class ContentCatalog
 
     // ---- JSON helpers ----
 
-    private static ContentValidationException Fail(string file, string path, string problem) =>
+    internal static ContentValidationException Fail(string file, string path, string problem) =>
         new($"Invalid content in {file} at {path}: {problem}.");
 
     private static JsonDocument ParseDocument(string file, string json)
@@ -1556,7 +1559,7 @@ public sealed partial class ContentCatalog
         }
     }
 
-    private static void ExpectObject(string file, string path, JsonElement element)
+    internal static void ExpectObject(string file, string path, JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
@@ -1564,7 +1567,7 @@ public sealed partial class ContentCatalog
         }
     }
 
-    private static void ExpectArray(string file, string path, JsonElement element)
+    internal static void ExpectArray(string file, string path, JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Array)
         {
@@ -1574,7 +1577,7 @@ public sealed partial class ContentCatalog
 
     // Every property must be known, none repeated, and all required ones present. Optional names are
     // allowed and may be absent.
-    private static Dictionary<string, JsonElement> ReadProperties(string file, string path, JsonElement element, string[] allowed, string[]? optional = null)
+    internal static Dictionary<string, JsonElement> ReadProperties(string file, string path, JsonElement element, string[] allowed, string[]? optional = null)
     {
         Dictionary<string, JsonElement> result = new(StringComparer.Ordinal);
         foreach (JsonProperty property in element.EnumerateObject())
@@ -1601,7 +1604,7 @@ public sealed partial class ContentCatalog
         return result;
     }
 
-    private static string ReadString(string file, string path, JsonElement element)
+    internal static string ReadString(string file, string path, JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.String)
         {
@@ -1708,7 +1711,7 @@ public sealed partial class ContentCatalog
         return true;
     }
 
-    private static string Truncate(string value) =>
+    internal static string Truncate(string value) =>
         (value.Length > 32 ? value[..32] + "..." : value).Replace("\0", "\\0", StringComparison.Ordinal);
 
     // A content key is looked up by value (case-insensitively), so surrounding whitespace would make a
@@ -1737,7 +1740,7 @@ public sealed partial class ContentCatalog
         return value;
     }
 
-    private static int ReadInt(string file, string path, JsonElement element, int min, int max)
+    internal static int ReadInt(string file, string path, JsonElement element, int min, int max)
     {
         if (element.ValueKind != JsonValueKind.Number || !element.TryGetInt32(out int value))
         {
@@ -1752,7 +1755,7 @@ public sealed partial class ContentCatalog
         return value;
     }
 
-    private static float ReadFloat(string file, string path, JsonElement element, float min, float max)
+    internal static float ReadFloat(string file, string path, JsonElement element, float min, float max)
     {
         if (element.ValueKind != JsonValueKind.Number || !element.TryGetSingle(out float value) || !float.IsFinite(value))
         {

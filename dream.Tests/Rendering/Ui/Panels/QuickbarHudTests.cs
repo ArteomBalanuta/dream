@@ -321,10 +321,11 @@ public sealed class QuickbarHudTests
         // Two health potions, one mana potion.
         Assert.Contains(c.Texts, t => t.Text == "2");
         Assert.Contains(c.Texts, t => t.Text == "1");
-        // Cleave has its own sprite (QuickbarCleaveIconTests); Bolt and Mend have no art yet, so two letters stand in.
-        Assert.DoesNotContain(c.Texts, t => t.Text == "Cl");
-        Assert.Contains(c.Texts, t => t.Text == "Bo");
-        Assert.Contains(c.Texts, t => t.Text == "Me");
+        // All three skills have their own sprite, so no letters stand in for one.
+        Assert.DoesNotContain(c.Texts, t => t.Text is "Cl" or "Bo" or "Me");
+        Assert.Single(c.Sprites("skill.cleave"));
+        Assert.Single(c.Sprites("skill.bolt"));
+        Assert.Single(c.Sprites("skill.mend"));
     }
 
     [Fact]
