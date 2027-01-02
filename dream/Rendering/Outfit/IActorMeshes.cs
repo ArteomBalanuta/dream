@@ -22,6 +22,12 @@ internal interface IActorMeshes : IDisposable
     // Never null; a null item asks for the mannequin.
     IActorMesh StandIn(EquipmentItem? item);
 
+    // Starts building the stand-ins on the thread pool; null is the mannequin, known ones are skipped.
+    void PreloadStandIns(IEnumerable<EquipmentItem?> items);
+
+    // Preloaded stand-ins that are not built or not uploaded yet.
+    int PendingStandIns { get; }
+
     void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette);
 
     void Draw(IActorMesh mesh, in Matrix4 model, BodyRegions hidden, in EquipmentTint tint, Vector3 tintOffset, Vector3 rim, Vector3 rimEye);

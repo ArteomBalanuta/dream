@@ -55,6 +55,16 @@ internal sealed class FakeActorMeshes : IActorMeshes
 
     public bool ThrowOnDraw { get; set; }
 
+    // Begin and BeginDepth open their pass and then throw.
+    public bool ThrowOnBegin { get; set; }
+
+    // What PreloadStandIns was handed, in order.
+    public List<EquipmentItem?> Preloaded { get; } = [];
+
+    public int PendingStandIns { get; set; }
+
+    public void PreloadStandIns(IEnumerable<EquipmentItem?> items) => Preloaded.AddRange(items);
+
     public int Disposals { get; private set; }
 
     public void Set(string path, AsyncResourceState state) => _states[path] = state;
@@ -110,6 +120,7 @@ internal sealed class FakeActorMeshes : IActorMeshes
     public void Begin(Shader program, in Matrix4 view, in Matrix4 projection, Vector3 eye, ReadOnlySpan<Matrix4> palette, bool silhouette)
     {
         Open++;
+        ThrowIfBeginFails();
         _silhouette = silhouette;
         if (Recording)
         {
@@ -135,6 +146,7 @@ internal sealed class FakeActorMeshes : IActorMeshes
     public void BeginDepth(Shader depth, ReadOnlySpan<Matrix4> palette)
     {
         Open++;
+        ThrowIfBeginFails();
         if (Recording)
         {
             DepthPalettes.Add(palette.ToArray());
@@ -157,6 +169,14 @@ internal sealed class FakeActorMeshes : IActorMeshes
     public void End() => Open--;
 
     public void Dispose() => Disposals++;
+
+    private void ThrowIfBeginFails()
+    {
+        if (ThrowOnBegin)
+        {
+            throw new InvalidOperationException("begin failed");
+        }
+    }
 }
 
 // A renderer over stand-in poses, the in-memory catalogue and recorded meshes. No OpenGL: the fakes

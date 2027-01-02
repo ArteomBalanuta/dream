@@ -1,7 +1,9 @@
 using OpenTK.Mathematics;
 using Dream.Client.Replication;
+using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
 using Dream.Rendering.Models;
+using Dream.Rendering.Outfit;
 using Dream.Rendering.Shadows;
 using Dream.Simulation.Players;
 
@@ -70,10 +72,11 @@ public static class NpcVisualCatalog
 }
 
 // The village NPCs as forged animated models instead of WorldEntityRenderer's two coloured boxes
-// (M5). Shaped exactly like EnemyRenderer: poll ModelAssets.TryGet, keep one AnimatedModelInstance
-// per actor id in a keyed cache, advance it once per frame by this frame's dt, prune the ids that
-// left. The pose comes from ClientNpcCache (position and facing are already replicated), so there
-// is no protocol or server change and no pose source to plumb. The villagers are untinted, and they
+// (M5). A villager whose new figure ships is handed to the figure renderer instead (HandOverFigures),
+// which poses and draws it; what follows is about the others. Shaped exactly like EnemyRenderer: poll
+// ModelAssets.TryGet, keep one AnimatedModelInstance per actor id in a keyed cache, advance it once
+// per frame by this frame's dt, prune the ids that left. The pose comes from ClientNpcCache (position
+// and facing are already replicated), so there is no protocol or server change and no pose source to plumb. The villagers are untinted, and they
 // say so themselves: uActorTintOffset is one uniform shared with the enemy draws, so this class
 // uploads zero to it once per frame instead of relying on EnemyRenderer's reset still running
 // before it (an undeclared cross-class invariant on shared GL state, invisible to any test).
@@ -83,11 +86,27 @@ public sealed class NpcModelRenderer
     private readonly EnemyVisualStateCache _visualStates = new();
     private readonly HashSet<int> _currentIds = new();
     private readonly ShadowActorCasters _casters = new();
+    private readonly Func<string?, bool> _usesNewFigure;
+    private readonly FigureHandOver _handOver;
+    private readonly Action<ActorKey> _forget;
+    // The villagers handed over in this frame and in the one before; the two sets swap each frame.
+    private HashSet<int> _figureIds = new(ClientNpcCache.MaxNpcs);
+    private HashSet<int> _lastFigureIds = new(ClientNpcCache.MaxNpcs);
 
     public NpcModelRenderer(Render render)
+        : this(
+            render ?? throw new ArgumentNullException(nameof(render)),
+            FigureSwitch.UseNewVillager, render.DrawFigure, render.ForgetFigure)
     {
-        ArgumentNullException.ThrowIfNull(render);
+    }
+
+    // usesNewFigure says which villagers go to the figure renderer; handOver and forget stand for it.
+    internal NpcModelRenderer(Render render, Func<string?, bool> usesNewFigure, FigureHandOver handOver, Action<ActorKey> forget)
+    {
         _render = render;
+        _usesNewFigure = usesNewFigure;
+        _handOver = handOver;
+        _forget = forget;
     }
 
     // The villagers the last Draw put on screen, drawn depth-only into a shadow map (see ShadowActorCasters).
@@ -120,6 +139,7 @@ public sealed class NpcModelRenderer
         _currentIds.Clear();
         _casters.Clear();
         DrawnCount = 0;
+        HandOverFigures(camera, npcs);
 
         // Zero the shared tint once, before the loop: whatever the enemy pass left in
         // uActorTintOffset (the Dire Wolf's -0.45 dark offset, say) would otherwise darken every
@@ -132,6 +152,11 @@ public sealed class NpcModelRenderer
         {
             ClientNpc npc = npcs[n];
             if (ClientGroundItemCache.HorizontalDistanceSquared(camera.Position, npc.Position) > DrawDistanceSquared)
+            {
+                continue;
+            }
+
+            if (_figureIds.Contains(npc.ActorId))
             {
                 continue;
             }
@@ -203,6 +228,47 @@ public sealed class NpcModelRenderer
     public const string RimEyeUniformName = "uActorRimEye";
 
     private const float DrawDistanceSquared = DrawDistance * DrawDistance;
+
+    // Hands each villager in the draw distance that has its new figure to the figure renderer, forgets those
+    // of the last frame that are not handed over again, and returns how many were handed over. DrawnCount
+    // becomes the number of them that were drawn. A declined villager gets no old model in its place.
+    internal int HandOverFigures(Camera camera, ClientNpcCache npcs)
+    {
+        (_figureIds, _lastFigureIds) = (_lastFigureIds, _figureIds);
+        _figureIds.Clear();
+        int drawn = 0;
+        for (int i = 0; i < npcs.Count; i++)
+        {
+            ClientNpc npc = npcs[i];
+            if (ClientGroundItemCache.HorizontalDistanceSquared(camera.Position, npc.Position) > DrawDistanceSquared
+                || !_usesNewFigure(npc.VisualKey))
+            {
+                continue;
+            }
+
+            _figureIds.Add(npc.ActorId);
+            // No gear, and no held light that the body would have to leave out of its shadow.
+            FigureRequest request = new(
+                new ActorKey(ActorKind.Villager, npc.ActorId), npc.VisualKey,
+                HumanFigure.VillagerModelPath(npc.VisualKey), default, 0, false,
+                ActorHighlight.RimFor(HighlightActorId, npc.ActorId).Xyz, camera.Position);
+            if (_handOver(camera, in request))
+            {
+                drawn++;
+            }
+        }
+
+        foreach (int actorId in _lastFigureIds)
+        {
+            if (!_figureIds.Contains(actorId))
+            {
+                _forget(new ActorKey(ActorKind.Villager, actorId));
+            }
+        }
+
+        DrawnCount = drawn;
+        return _figureIds.Count;
+    }
 
     // Scale, then the yaw that turns the authored forward toward the replicated facing, then the
     // position. The model's origin is at the feet, like the replicated NPC position.

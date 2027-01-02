@@ -25,8 +25,14 @@ internal static class StandInBuilder
 
     // The shapes are a parameter so that a part that cannot be built can be tried.
     internal static (AnimatedModelData.Vertex[] Vertices, int[] Indices, DecodedTexture BaseColour, DecodedTexture Surface, DecodedTexture? Glow, bool Skinned) Build(
-        EquipmentItem item, Func<EquipmentShape, StaticWorldChunkMesh> shapes)
+        EquipmentItem item, Func<EquipmentShape, StaticWorldChunkMesh> shapes) =>
+        Build(item, shapes, out _);
+
+    // fault is what kept the part model from being built, when the box of the slot is given for it.
+    internal static (AnimatedModelData.Vertex[] Vertices, int[] Indices, DecodedTexture BaseColour, DecodedTexture Surface, DecodedTexture? Glow, bool Skinned) Build(
+        EquipmentItem item, Func<EquipmentShape, StaticWorldChunkMesh> shapes, out Exception? fault)
     {
+        fault = null;
         bool held = item.Slot is EquipmentSlot.MainHand or EquipmentSlot.OffHand;
         try
         {
@@ -47,9 +53,10 @@ internal static class StandInBuilder
                 return mesh.ToMesh(skinned: true);
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // Nothing is invisible: a part model that cannot be built gives the box of its slot.
+            fault = ex;
         }
 
         return PlainBox(item, held);

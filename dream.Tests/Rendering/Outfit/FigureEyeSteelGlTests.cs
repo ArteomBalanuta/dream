@@ -1,13 +1,16 @@
+using System.Text.Json;
 using Dream.Application;
-using Dream.Client.Presentation;
+using Dream.Assets;
 using Dream.Rendering.Actors;
+using Dream.Rendering.Animation;
 using Dream.Rendering.Contracts;
 using Dream.Rendering.Core;
+using Dream.Rendering.Equipment;
 using Dream.Rendering.Outfit;
-using Dream.Rendering.Post;
 using Dream.Rendering.Sky;
 using Dream.Rendering.Ui.Gl;
 using Dream.Simulation.Players;
+using Dream.Tests.Integration;
 using Dream.Tests.Support;
 using Dream.Tests.Support.Figure;
 using OpenTK.Graphics.OpenGL4;
@@ -16,163 +19,225 @@ using Xunit;
 
 namespace Dream.Tests.Rendering.Outfit;
 
-// The brightness and blue of the steel in the six views of FigurePicturesGlTests, drawn as it draws them with
-// the new figure. steel.txt holds, per view and for all six, the number of steel pixels, the 20th percentile,
-// median and 95th percentile of luma and the median b* (CIE Lab, D65); <view>-steel.png shows the pixels
-// counted. Nothing is asserted about how the steel looks.
+// Steel by day in the game's own pictures: dark, nearly neutral and with bright highlights, over the pixels of
+// cuirass and sword in the six views of FigureViews, at both distances. With DREAM_FIGURE_PICTURES it also writes
+// steel.txt ("-close" at the nearest distance): per view and for all six the number of steel pixels, the 20th
+// percentile, median and 95th percentile of luma and the median b* (CIE Lab, D65), then the median luma of skin,
+// hair, trousers and boots; <view>-steel.png shows the pixels counted as steel.
+//
+// It brings its own clips and renderer, because Render has none while DREAM_NEW_FIGURE is off: every view would
+// show the rest pose.
 [Collection(RenderThreadAffinityCollection.Name)]
 public sealed class FigureEyeSteelGlTests
 {
-    private const int Width = 1440;
-    private const int Height = 1024;
-    private const float Frame = 1f / 60f;
-    private const float WalkSpeed = .64f;
-    private static readonly Vector3 Place = new(5f, 1.5f, 5f);
+    private const int Width = FigureViews.Width;
+    private const int Height = FigureViews.Height;
 
-    [FigurePicturesFact]
-    public void TheSteelOfTheSixViews_IsMeasured()
+    // Materials other than steel are told by their roughness. Cloth and leather are also worn elsewhere, so trousers
+    // are the cloth below the middle of the figure and boots the leather of its lowest quarter.
+    private static readonly (string Name, string Material, float Below)[] Others =
+        [("skin", "skin", 1f), ("hair", "hair", 1f), ("trousers", "cloth", .5f), ("boots", "leather", .25f)];
+
+    public static TheoryData<float> Distances
     {
-        string folder = FigurePicturesFactAttribute.Folder!;
-        Directory.CreateDirectory(folder);
+        get
+        {
+            TheoryData<float> data = [];
+            foreach (float distance in FigureViews.Distances)
+            {
+                data.Add(distance);
+            }
+
+            return data;
+        }
+    }
+
+    [GlTheory]
+    [MemberData(nameof(Distances))]
+    public void TheSteelOfTheSixViews_IsThatOfD75(float distance)
+    {
+        string? folder = FigurePicturesFactAttribute.Folder;
+        folder = string.IsNullOrWhiteSpace(folder) ? null : folder;
+        if (folder is not null)
+        {
+            Directory.CreateDirectory(folder);
+        }
+
+        List<double> steelLuma = [], steelBlue = [];
+        List<string> lines = [];
+        Dictionary<string, List<double>> others = Others.ToDictionary(kind => kind.Name, _ => new List<double>());
         HiddenGlContext.Run(() =>
         {
             try
             {
-                Vector3 toCamera = IsometricView.FocusToCamera;
-                Vector3 front = new Vector3(toCamera.X, 0f, toCamera.Z).Normalized();
-                (string Name, Vector3 Facing)[] views =
-                    [("front", front), ("side", new Vector3(front.Z, 0f, -front.X)), ("back", -front)];
-                List<string> lines = [];
-                List<double> allLuma = [], allBlue = [];
-                foreach ((string name, Vector3 facing) in views)
+                using Render render = new(new GameSettings(new Vector2i(Width, Height)));
+                using FigureViews.Target target = new();
+                using Shader mask = FigureEyeSteelMask.Load();
+                foreach ((string view, Vector3 facing, bool walking) in FigureViews.All())
                 {
-                    foreach (bool walking in (bool[])[false, true])
+                    (byte[] told, byte[] picture) = Take(render, target, mask, facing, walking, distance);
+                    (List<double> luma, List<double> blue) = Steel(told, picture);
+                    Assert.True(luma.Count > 0, $"{view}: no steel");
+                    steelLuma.AddRange(luma);
+                    steelBlue.AddRange(blue);
+                    lines.Add(Line(view, luma, blue));
+                    if (folder is not null)
                     {
-                        string view = $"{(walking ? "walking" : "standing")}-{name}";
-                        (List<double> luma, List<double> blue) = Take(Path.Combine(folder, view), facing, walking);
-                        Assert.True(luma.Count > 0, $"{view}: no steel");
-                        allLuma.AddRange(luma);
-                        allBlue.AddRange(blue);
-                        lines.Add(Line(view, luma, blue));
+                        AddOthers(others, told, picture);
+                        SaveCounted(Path.Combine(folder, $"{view}{FigureViews.Suffix(distance)}-steel.png"), told);
                     }
                 }
-
-                lines.Add(Line("all", allLuma, allBlue));
-                File.WriteAllLines(Path.Combine(folder, "steel.txt"), lines);
             }
             finally
             {
                 ModelAssets.DisposeAll();
             }
         });
+
+        string all = Line("all", steelLuma, steelBlue);
+        lines.Add(all);
+        if (folder is not null)
+        {
+            lines.Add("luma " + string.Join(", ", others.Select(kind => FormattableString.Invariant(
+                $"{kind.Key} {(kind.Value.Count > 0 ? At(kind.Value, .5) : double.NaN):0.000} ({kind.Value.Count} pixels)"))));
+            File.WriteAllLines(Path.Combine(folder, $"steel{FigureViews.Suffix(distance)}.txt"), lines);
+        }
+
+        // steelLuma and steelBlue are sorted by Line.
+        double p20 = At(steelLuma, .2), median = At(steelLuma, .5), p95 = At(steelLuma, .95), b = At(steelBlue, .5);
+        Assert.True(
+            median is >= .38 and <= .44 && p95 >= 2 * p20 && p95 <= .90 && b >= -7.3,
+            $"At {distance} m steel should have a median of .38 to .44, a p95 of at least twice p20 and at most .90, " +
+            $"and a b* of -7.3 or nearer to 0. {all}");
     }
 
-    private static (List<double> Luma, List<double> Blue) Take(string path, Vector3 facing, bool walking)
+    // The figure in one view: told apart by material, and as the screen shows it.
+    private static (byte[] Told, byte[] Picture) Take(
+        Render render, FigureViews.Target target, Shader mask, Vector3 facing, bool walking, float distance)
     {
-        using Render render = new(new GameSettings(new Vector2i(Width, Height)));
-        using SceneTarget scene = new(Width, Height, 4);
-        using PostChain post = new(
-            PostSettings.ResolveBloomStrengthFromEnvironment(),
-            PostSettings.ResolveShadowNeutraliseStrengthFromEnvironment());
-        using Shader mask = FigureEyeSteelMask.Load();
-        int colour = GL.GenTexture(), output = GL.GenFramebuffer();
-        GL.BindTexture(TextureTarget.Texture2D, colour);
-        GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, Width, Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
-        GL.BindTexture(TextureTarget.Texture2D, 0);
-        GL.BindFramebuffer(FramebufferTarget.Framebuffer, output);
-        GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, colour, 0);
-
-        SkyState sky = SkyModel.Evaluate(.5f);
+        string animations = Path.GetDirectoryName(AssetPaths.Animation("actions.json"))!;
+        ActorMotionSystem motion = new(animations, Assert.Fail);
+        using FigureRenderer renderer = new(EquipmentCatalog.Shipped, motion, Assert.Fail);
+        SkyState sky = FigureViews.Target.Noon;
         render.SetFrameLighting(in sky.Lighting);
-        Camera camera = new(Vector3.Zero);
-        IsometricView.ResolveInto(Place, camera);
+        Camera camera = FigureViews.CameraAt(distance);
 
         ActorKey key = new(ActorKind.LocalPlayer, 0);
         FigureRequest request = FigureStage.Request(
             key, new PlayerEquipmentVisuals(MainHand: FigureStage.Sword, Body: FigureStage.Cuirass), identity: "pictures", owner: -1);
-        Assert.True(SpinWait.SpinUntil(() => render.ActorMotion.PendingClips == 0, TimeSpan.FromSeconds(30)), "clips still load");
-        for (int frame = 0; frame <= 75; frame++)
+        Assert.True(SpinWait.SpinUntil(() => motion.PendingClips == 0, TimeSpan.FromSeconds(30)), "clips still load");
+        for (int frame = 0; frame <= FigureViews.Frames; frame++)
         {
-            float behind = walking ? (75 - frame) * WalkSpeed * Frame : 0f;
-            render.ActorMotion.Advance(
-                [new ActorMotionInputs(key, "pictures", Place - (facing * behind), facing, walking ? facing * WalkSpeed : Vector3.Zero,
-                    MoveIntent: walking, Grounded: true, IsAlive: true, Discontinuity: false)],
-                Frame);
+            motion.Advance([FigureViews.Motion(key, facing, walking, frame)], FigureViews.Frame);
         }
 
-        void Draw(Shader shader, Vector3 clear)
+        void Draw(Shader shader)
         {
-            render.Figures.BeginFrame();
-            scene.BindForScene();
-            GL.ClearColor(clear.X, clear.Y, clear.Z, 1f);
-            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-            GL.Disable(EnableCap.Blend);
-            GL.Enable(EnableCap.DepthTest);
+            renderer.BeginFrame();
             render.UploadFrameLighting(camera);
-            Assert.True(render.Figures.Draw(shader, camera.GetViewMatrix(), render.ProjectionMatrix, camera.Position, in request));
-            scene.Resolve();
+            Assert.True(renderer.Draw(shader, camera.GetViewMatrix(), render.ProjectionMatrix, camera.Position, in request));
         }
 
-        byte[] Read(int texture)
+        void Mask()
         {
-            byte[] pixels = new byte[Width * Height * 4];
-            GL.BindTexture(TextureTarget.Texture2D, texture);
-            GL.GetTexImage(TextureTarget.Texture2D, 0, PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
-            GL.BindTexture(TextureTarget.Texture2D, 0);
-            return pixels;
+            target.Begin(Vector3.Zero);
+            Draw(mask);
         }
 
-        Draw(mask, Vector3.Zero);
-        for (int i = 0; ModelAssets.PendingCount > 0 || render.Figures.LastDrawCalls != 3; i++)
+        Mask();
+        for (int i = 0; ModelAssets.PendingCount > 0 || renderer.LastDrawCalls != 3; i++)
         {
             Assert.True(i < 20_000, "the files still load");
             ModelAssets.PumpUploads(4);
             Thread.Sleep(1);
-            Draw(mask, Vector3.Zero);
+            Mask();
         }
 
-        // Only pixels that are steel in every sample.
-        byte[] steel = Read(scene.ResolvedTexture);
-        Draw(render.GetShader("enemy"), new Vector3(sky.HorizonColor.X, sky.HorizonColor.Y, sky.HorizonColor.Z) * .25f);
-        post.Run(scene.ResolvedTexture, Width, Height, output);
-        byte[] picture = Read(colour);
+        byte[] told = target.Drawn();
+        target.BeginNoon();
+        Draw(render.GetShader("enemy"));
+        byte[] picture = target.Shown();
         Assert.Equal(ErrorCode.NoError, GL.GetError());
-        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
-        GL.DeleteFramebuffer(output);
-        GL.DeleteTexture(colour);
+        return (told, picture);
+    }
 
+    private static (List<double> Luma, List<double> Blue) Steel(byte[] told, byte[] picture)
+    {
         List<double> luma = [], blue = [];
-        byte[] shown = new byte[steel.Length];
-        for (int y = 0; y < Height; y++)
+        for (int from = 0; from < told.Length; from += 4)
         {
-            for (int x = 0; x < Width; x++)
+            // Only pixels that are steel in every sample.
+            if (told[from] < 253)
             {
-                int from = ((y * Width) + x) * 4;
-                int to = (((Height - 1 - y) * Width) + x) * 4;
-                shown[to] = shown[to + 1] = shown[to + 2] = steel[from];
-                shown[to + 3] = 255;
-                if (steel[from] < 253)
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                double r = picture[from] / 255d, g = picture[from + 1] / 255d, b = picture[from + 2] / 255d;
-                luma.Add((.2126 * r) + (.7152 * g) + (.0722 * b));
-                blue.Add(LabB(r, g, b));
+            double r = picture[from] / 255d, g = picture[from + 1] / 255d, b = picture[from + 2] / 255d;
+            luma.Add(Luma(picture, from));
+            blue.Add(LabB(r, g, b));
+        }
+
+        return (luma, blue);
+    }
+
+    private static double Luma(byte[] picture, int from) =>
+        ((.2126 * picture[from]) + (.7152 * picture[from + 1]) + (.0722 * picture[from + 2])) / 255d;
+
+    private static void AddOthers(Dictionary<string, List<double>> others, byte[] told, byte[] picture)
+    {
+        using JsonDocument contract = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(RepoRoot.Find(), "tools", "ui-assets", "contracts", "actor_asset.json")));
+        JsonElement materials = contract.RootElement.GetProperty("materials");
+
+        // The figure's rows, bottom first: every pixel of it has a roughness.
+        int low = Height, high = -1;
+        for (int from = 0; from < told.Length; from += 4)
+        {
+            if (told[from + 1] > 0)
+            {
+                int y = from / 4 / Width;
+                (low, high) = (Math.Min(low, y), Math.Max(high, y));
             }
         }
 
-        UiFramebufferCapture.SavePng($"{path}-steel.png", Width, Height, shown);
-        return (luma, blue);
+        foreach ((string name, string material, float below) in Others)
+        {
+            double roughness = materials.GetProperty(material).GetProperty("roughness").GetDouble() * 255;
+            double metal = materials.GetProperty(material).GetProperty("metal").GetDouble() * 255;
+            int top = low + (int)((high - low) * below);
+            for (int from = 0; from < told.Length; from += 4)
+            {
+                if (from / 4 / Width <= top && Math.Abs(told[from + 1] - roughness) <= 2 && Math.Abs(told[from + 2] - metal) <= 2)
+                {
+                    others[name].Add(Luma(picture, from));
+                }
+            }
+        }
+    }
+
+    private static void SaveCounted(string path, byte[] told)
+    {
+        byte[] shown = new byte[told.Length];
+        for (int from = 0; from < told.Length; from += 4)
+        {
+            shown[from] = shown[from + 1] = shown[from + 2] = told[from];
+        }
+
+        UiFramebufferCapture.SavePng(path, Width, Height, FigureViews.TopDown(shown));
     }
 
     private static string Line(string view, List<double> luma, List<double> blue)
     {
         luma.Sort();
         blue.Sort();
-        static double At(List<double> sorted, double share) => sorted[(int)(share * (sorted.Count - 1))];
         return FormattableString.Invariant(
             $"{view}: {luma.Count} pixels, p20 {At(luma, .2):0.000}, median {At(luma, .5):0.000}, p95 {At(luma, .95):0.000}, b* {At(blue, .5):0.0}");
+    }
+
+    private static double At(List<double> values, double share)
+    {
+        values.Sort();
+        return values[(int)(share * (values.Count - 1))];
     }
 
     private static double LabB(double r, double g, double b)

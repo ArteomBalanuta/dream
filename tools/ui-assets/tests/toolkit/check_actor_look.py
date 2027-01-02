@@ -6,6 +6,7 @@ shipped shader program. Usage: python check_actor_look.py [--full] [--only PATTE
 """
 import argparse
 import fnmatch
+import hashlib
 import json
 import re
 import shutil
@@ -21,6 +22,8 @@ import numpy as np
 
 import enginelook
 from contracts import actor_look as look
+from contracts import artkit as kit
+from pictures import assets, draw
 
 GATE = "quick"
 SAMPLES = TOOLS / "contracts" / "actor_look_samples.json"
@@ -146,8 +149,8 @@ def a_changed_constant_fails():
         shutil.copytree(SHADERS, copy)
         path = copy / "actorSurface.glsl"
         source = path.read_text(encoding="utf-8")
-        expect("1.0 - 0.60 * m" in source, "the body line is not there")
-        path.write_text(source.replace("1.0 - 0.60 * m", "1.0 - 0.70 * m"), encoding="utf-8")
+        expect("1.0 - 0.90 * m" in source, "the body line is not there")
+        path.write_text(source.replace("1.0 - 0.90 * m", "1.0 - 0.70 * m"), encoding="utf-8")
         try:
             enginelook.check_contract_against_shaders(copy)
         except AssertionError as error:
@@ -194,10 +197,10 @@ def samples_reach_both_sides_of_every_step():
 # under the noon of world-look: the sun 50 degrees high on the camera's side, exposure 1.45.
 SPHERE_COLUMNS = ("day", "neutral", "night", "night, edge", "torch")
 SPHERES = {
-    "steel": (0.685, 0.716, 0.052, 0.060, 0.340), "iron": (0.283, 0.286, 0.022, 0.041, 0.128),
-    "gold": (0.709, 0.716, 0.024, 0.038, 0.407), "leather": (0.242, 0.238, 0.008, 0.036, 0.107),
+    "steel": (0.544, 0.539, 0.057, 0.057, 0.285), "iron": (0.243, 0.247, 0.025, 0.040, 0.115),
+    "gold": (0.559, 0.554, 0.028, 0.036, 0.341), "leather": (0.242, 0.238, 0.008, 0.036, 0.107),
     "cloth": (0.383, 0.375, 0.010, 0.035, 0.164), "wood": (0.440, 0.442, 0.012, 0.038, 0.193),
-    "bone": (0.685, 0.688, 0.029, 0.053, 0.299),
+    "bone": (0.685, 0.688, 0.029, 0.053, 0.299), "lacquer": (0.348, 0.353, 0.014, 0.035, 0.184),
 }
 
 
@@ -222,6 +225,115 @@ def spheres():
             got = float(np.median(brightest[edge] if column.endswith("edge") else brightest))
             if abs(got - want) > 0.02:
                 problems.append(f"{kind}, {column}: {got:.3f}, the table says {want}")
+    expect(not problems, "; ".join(problems))
+
+
+def lab(colour) -> np.ndarray:
+    return enginelook._lab(colour)
+
+
+def metal_ball(kind: str, light) -> tuple[np.ndarray, np.ndarray]:
+    """(N,3) what a ball of this material shows from the camera, and which points are its edge."""
+    right = unit(np.cross(-EYE, (0.0, 1.0, 0.0)))
+    up = np.cross(right, -EYE)
+    x, y = (g.ravel() for g in np.meshgrid(*[np.linspace(-1, 1, 121)] * 2))
+    inside = x * x + y * y <= 1
+    x, y = x[inside], y[inside]
+    normal = x[:, None] * right + y[:, None] * up + np.sqrt(np.maximum(1 - x * x - y * y, 0))[:, None] * EYE
+    n, row = len(normal), look.material(kind)
+    surface = look.Surface(np.tile(row.albedo, (n, 1)), normal, normal * 0.25 + (0, 1.6, 0), np.ones(n),
+                           np.full(n, row.roughness), np.full(n, row.metal), np.zeros(n), None)
+    return look.shade(surface, EYE, light), x * x + y * y >= 0.81
+
+
+@case
+def metals_stay_apart():
+    lights = look.lights()
+    for name in ("day", "neutral", "torch"):
+        medians = [lab(np.median(metal_ball(kind, lights[name])[0], axis=0)) for kind in ("steel", "iron", "gold")]
+        apart = min(np.linalg.norm(a - b) for i, a in enumerate(medians) for b in medians[i + 1:])
+        expect(apart >= 8, f"{name}: two metals are only {apart:.1f} apart in Lab")
+    for name in ("day", "neutral"):
+        brightest = metal_ball("steel", lights[name])[0].max(axis=1)
+        contrast = np.percentile(brightest, 95) / np.percentile(brightest, 20)
+        expect(contrast >= 1.8, f"{name}: the contrast of steel is {contrast:.2f}")
+    colour, edge = metal_ball("steel", lights["night"])
+    night = float(np.median(colour.max(axis=1)[edge]))
+    expect(night >= 0.035, f"the night edge of steel is {night:.3f}")
+
+
+@case
+def steel_without_a_lamp_is_a_ramp():
+    dark = (0.0, 0.0, 0.0)
+    light = look.lights()["day"]._replace(sun_colour=dark, moon_colour=dark, points=())
+    # normals from down to up, on the side the camera sees
+    level = unit((EYE[0], 0.0, EYE[2]))
+    angles = np.radians(np.linspace(-60, 90, 31))
+    normal = np.cos(angles)[:, None] * level + np.sin(angles)[:, None] * np.array((0.0, 1.0, 0.0))
+    n, row = len(normal), look.material("steel")
+    surface = look.Surface(np.tile(row.albedo, (n, 1)), normal, normal * 0.25 + (0, 1.6, 0), np.ones(n),
+                           np.full(n, row.roughness), np.full(n, row.metal), np.zeros(n), None)
+    brightest = look.shade(surface, EYE, light).max(axis=1)
+    expect(brightest.min() > 0.02, f"somewhere steel mirrors nothing: {brightest.min():.3f}")
+    expect(brightest[-1] > 1.2 * brightest[0], f"up {brightest[-1]:.3f} is not above down {brightest[0]:.3f}")
+    expect(len(np.unique(np.round(brightest * 255))) >= 10, "steel is one flat tone")
+
+
+# The screen values of the samples without metal, taken from the file before the metal terms changed.
+WITHOUT_METAL = "be0121bbdda0dd9017b82d3cb40c8fcaec7b5faaec0d7fb8611d2dd0dfc23662"
+
+
+@case
+def samples_without_metal_are_those_of_the_base():
+    table = json.loads(SAMPLES.read_text(encoding="utf-8"))
+    kept = [[s["kind"], s["light"], s["screen"]] for s in table["samples"] if s["metal"] == 0]
+    expect(len(kept) == 96, f"{len(kept)} samples without metal")
+    found = hashlib.sha256(json.dumps(kept).encode("utf-8")).hexdigest()
+    expect(found == WITHOUT_METAL, f"a sample without metal changed: {found}")
+
+
+def steel_mask(surface, view, light, **_):
+    """In place of `shade`: steel white, everything else black, told as FigureEyeSteelMask.cs tells it."""
+    steel = ((surface.metal > 0.9) & (surface.roughness > 0.18) & (surface.roughness < 0.46)
+             & (surface.albedo[:, 2] > surface.albedo[:, 0]))
+    return np.repeat(steel[:, None], 3, axis=1).astype(float)
+
+
+def six_views(distance: float):
+    """(N,3) the steel pixels of cuirass and sword as the picture tool draws them, standing and walking, from front,
+    side and back."""
+    sources = assets.Sources()
+    camera = sources.tool_json("pictures/camera.json") | {"distance": distance}
+    rig = kit.load_rig()
+    items = [sources.item(name) for name in ("worn.body.plate-cuirass", "held.weapon.sword")]
+    for clip, seconds in (("idle", 1.25), ("forward-walk", 1.25)):
+        sources.clip(clip)
+        parts = assets.figure(sources, rig, items, assets.pose(rig, items, clip, seconds), body=True)
+        for yaw in (45.0, 135.0, 225.0):
+            job = draw.Job(parts, camera, rig.height, "day", yaw, "real", ["steel"], "")
+            shown, box = draw.render(job)
+            shade = draw.actor_look.shade
+            draw.actor_look.shade = steel_mask
+            try:
+                told, _ = draw.render(job)
+            finally:
+                draw.actor_look.shade = shade
+            rows, columns = slice(box["y"], box["y"] + box["height"]), slice(box["x"], box["x"] + box["width"])
+            steel = (told[rows, columns] == 255).all(axis=2)
+            expect(steel.any(), f"{clip}, yaw {yaw:g}: no steel")
+            yield shown[rows, columns][steel] / 255
+
+
+@case
+def steel_of_the_six_views():
+    problems = []
+    for distance in (18.0, 10.0):
+        colour = np.concatenate(list(six_views(distance)))
+        luma = colour @ np.array((0.2126, 0.7152, 0.0722))
+        p20, median, p95 = (float(np.percentile(luma, share)) for share in (20, 50, 95))
+        blue = float(np.median([lab(pixel)[2] for pixel in colour]))
+        if not (0.38 <= median <= 0.44 and 2 * p20 <= p95 <= 0.90 and blue >= -7.3):
+            problems.append(f"{distance:g} m: p20 {p20:.3f}, median {median:.3f}, p95 {p95:.3f}, b* {blue:.1f}")
     expect(not problems, "; ".join(problems))
 
 

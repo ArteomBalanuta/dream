@@ -205,7 +205,7 @@ public partial class PlayScene
         if (!_readiness.Ready)
         {
             _readiness.ObserveFrame(
-                ModelAssets.PendingCount + (FigureSwitch.UseNew ? _render.ActorMotion.PendingClips : 0),
+                ModelAssets.PendingCount + (FigureSwitch.UseNew ? _render.ActorMotion.PendingClips + _render.Figures.PendingStandIns : 0),
                 worldRenderStats.StaticChunkRebuiltMeshes, args.Time);
             LogWorldReadinessTimeout();
         }

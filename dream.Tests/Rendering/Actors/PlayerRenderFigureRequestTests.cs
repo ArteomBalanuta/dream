@@ -181,12 +181,12 @@ public class PlayerRenderFigureRequestTests
     }
 
     [Fact]
-    public void ClipsStillLoading_HoldTheWorldBack_OnlyForTheNewFigure()
+    public void ClipsAndStandInsStillLoading_HoldTheWorldBack_OnlyForTheNewFigure()
     {
         string scene = Source("dream", "Client", "Scenes", "PlayScene.Render.cs");
 
         Assert.Matches(
-            @"_readiness\.ObserveFrame\(\s*ModelAssets\.PendingCount \+ \(FigureSwitch\.UseNew \? _render\.ActorMotion\.PendingClips : 0\),",
+            @"_readiness\.ObserveFrame\(\s*ModelAssets\.PendingCount \+ \(FigureSwitch\.UseNew \? _render\.ActorMotion\.PendingClips \+ _render\.Figures\.PendingStandIns : 0\),",
             scene);
     }
 
