@@ -45,9 +45,12 @@ internal static class ClothSim
 
     private const float Gravity = 9.81f * RigPerWorld;
 
-    // Each second: speed lost against the air, by the cloak and by the rest, against the body, and sideways against the
-    // body. More than this sideways and the cloth creeps back after a turn instead of swinging past its place.
-    private const float CloakAirDamping = 1.72f, AirDamping = 2.1f, BodyDamping = 2.5f, SideDamping = 2f;
+    // Each second: speed lost against the air and against the body, by the cloak and by the rest, and sideways against the
+    // body. More than this and the cloth creeps back after a turn instead of swinging past its place; less, and the cloak
+    // flies out at a start and slaps the back.
+    private const float CloakAirDamping = 1.72f, AirDamping = 2.1f, SideDamping = 2f;
+    private const float CloakBodyDamping = 3.2f, BodyDamping = 2.5f;
+
     // The wide cloak catches this much more while it hangs across the wind, and half of it where it flies at this speed
     // along it. So it trails at a walk and does not stand out like a board at a sprint.
     private const float CloakCatches = 2.2f, FliesAt = 4f;
@@ -107,7 +110,7 @@ internal static class ClothSim
         }
         else
         {
-            Hang(cloth, frame.Velocity);
+            Hang(cloth, frame.Velocity, facing);
         }
 
         Write(cloth, in frame, facing, turns);
@@ -145,8 +148,9 @@ internal static class ClothSim
     private static Vector3 OnBody(in ClothFrame frame, int joint, Vector3 rest) =>
         frame.WorldPlaces[joint] + Vector3.Transform(rest - HumanJoints.RestPositions[joint], frame.WorldTurns[joint]);
 
-    // The cloth hangs as the body has it, and goes with it.
-    private static void Hang(ClothState cloth, Vector3 velocity)
+    // The cloth hangs as the body has it, and goes with it. Where a bent leg is in its place it lies on that at once, or
+    // the next frame would throw it off.
+    private static void Hang(ClothState cloth, Vector3 velocity, Quaternion facing)
     {
         cloth.Running = true;
         cloth.Rest = 0f;
@@ -155,8 +159,12 @@ internal static class ClothSim
         cloth.HomeNow.CopyTo(cloth.Places, 0);
         cloth.EndsNow.CopyTo(cloth.Ends, 0);
         Array.Fill(cloth.Speeds, cloth.BodySpeed);
-        Array.Clear(cloth.Away);
-        Array.Clear(cloth.AwayBefore);
+        Array.Clear(cloth.Push);
+        Fit(cloth, facing);
+        for (int point = 0; point < ClothLayout.Count; point++)
+        {
+            cloth.Away[point] = cloth.AwayBefore[point] = cloth.Places[point] - cloth.Home[point];
+        }
     }
 
     private static void Simulate(ClothState cloth, in ClothFrame frame, Quaternion facing, float seconds)
@@ -251,7 +259,7 @@ internal static class ClothSim
             float flies = speed.Length / FliesAt;
             float air = ClothLayout.Cloak[point] ? CloakAirDamping + (CloakCatches / (1f + (flies * flies))) : AirDamping;
             Vector3 pull = (Spring * (cloth.Home[point] - cloth.Places[point]))
-                - (BodyDamping * (speed - bodySpeed)) - ((air + (SquareDrag * speed.Length)) * speed);
+                - ((ClothLayout.Cloak[point] ? CloakBodyDamping : BodyDamping) * (speed - bodySpeed)) - ((air + (SquareDrag * speed.Length)) * speed);
             pull.Y -= Gravity;
             speed += pull * StepSeconds;
             Vector3 own = speed - bodySpeed;
@@ -259,14 +267,7 @@ internal static class ClothSim
             cloth.Places[point] += speed * StepSeconds;
         }
 
-        for (int round = 0; round < Rounds; round++)
-        {
-            KeepLengths(cloth);
-            KeepNeighbours(cloth);
-            KeepSwing(cloth);
-            KeepOffTheBody(cloth, facing);
-        }
-
+        Fit(cloth, facing);
         Stick(cloth, homeBefore);
 
         for (int point = 0; point < ClothLayout.Count; point++)
@@ -276,6 +277,17 @@ internal static class ClothSim
                 : AfterThePush((cloth.Places[point] - cloth.Before[point]) / StepSeconds, bodySpeed, cloth.Push[point]);
             cloth.AwayBefore[point] = cloth.Away[point];
             cloth.Away[point] = cloth.Places[point] - cloth.Home[point];
+        }
+    }
+
+    private static void Fit(ClothState cloth, Quaternion facing)
+    {
+        for (int round = 0; round < Rounds; round++)
+        {
+            KeepLengths(cloth);
+            KeepNeighbours(cloth);
+            KeepSwing(cloth);
+            KeepOffTheBody(cloth, facing);
         }
     }
 
