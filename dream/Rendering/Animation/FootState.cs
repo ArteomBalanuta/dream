@@ -9,6 +9,10 @@ internal struct FootState
     public bool Known;
     public bool Planted;
 
+    // On its way to the place of a landing, still in the air; and come down from there in this frame.
+    public bool Landing;
+    public bool Landed;
+
     // The foot as it was shown last: ankle, turn, angle of the toes, and the speed of the ankle.
     public Vector3 Ankle;
     public Quaternion Turn;

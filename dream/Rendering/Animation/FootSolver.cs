@@ -41,6 +41,9 @@ internal static class FootSolver
     private const float QuietTurn = 1.2f * MathF.PI / 180f / Frame;
     private const float SlowEnough = .5f;
 
+    // In which the feet of a falling body come to the place of its landing.
+    private const float LandSeconds = .06f;
+
     // Clearance of a foot sent to another place.
     private const float Clearance = .045f * Metre, ClearanceStep = .012f * Metre / Frame, TravelClearance = .01f * Metre;
 
@@ -48,6 +51,14 @@ internal static class FootSolver
     private const float LongestDrop = .055f * Metre, DropDown = .014f * Metre / Frame, DropUp = .30f * Metre;
     private const float HeelStep = 8f * MathF.PI / 180f / Frame, HighestHeel = 60f * MathF.PI / 180f;
     private const float ShortBy = .012f * Metre;
+
+    // The highest the hips stay above those of a landing.
+    private const float HighestKneel = .08f * Metre;
+    private const int KneelSteps = 12;
+
+    // A swinging thigh that spreads comes no nearer than this to where a skirt hangs on the hips, and gives way from a
+    // little before: the cloth is pinned there and cannot.
+    private const float SkirtRoom = .088f, SkirtGives = .012f;
 
     // The legs are kept from stretching further than this share, or than the clip stretches them.
     private const float SoftReach = .986f, MostReach = .99f;
@@ -134,7 +145,8 @@ internal static class FootSolver
         }
 
         Span<Target> targets = stackalloc Target[2];
-        ReadTargets(state, seconds, targets);
+        bool lands = Lands(state, in inputs);
+        ReadTargets(state, seconds, targets, lands);
         int leads = LedClip(state, in inputs);
         for (int foot = 0; foot < 2; foot++)
         {
@@ -154,13 +166,21 @@ internal static class FootSolver
 
     // Targets ----------------------------------------------------------------------------------------
 
-    private static void ReadTargets(HumanMotionState state, float seconds, Span<Target> targets)
+    private static void ReadTargets(HumanMotionState state, float seconds, Span<Target> targets, bool lands)
     {
         ref PoseSource now = ref state.Now;
         Quaternion facing = Rotations.AboutY(state.Yaw + now.Turn);
+        Vector3 landing = Vector3.Zero;
+        if (lands)
+        {
+            state.Clips.Sample(state.Moves.Land, 0f, state.Scratch, out landing);
+        }
+
         for (int foot = 0; foot < 2; foot++)
         {
-            targets[foot] = Read(state, state.Newest, state.NewestPelvis, facing, foot);
+            targets[foot] = lands
+                ? Read(state, state.Scratch, landing, facing, foot)
+                : Read(state, state.Newest, state.NewestPelvis, facing, foot);
             ref Target target = ref targets[foot];
             (target.Stands, target.ToContact) = Contact(state, in now, foot);
         }
@@ -207,9 +227,23 @@ internal static class FootSolver
         for (int foot = 0; foot < 2; foot++)
         {
             ref FootState own = ref state.Feet[foot];
+            if (lands && !own.Landing)
+            {
+                Remember(ref own, in targets[foot]);
+                Aim(ref own, Vector3.Zero, LandSeconds, LandSeconds, LandSeconds, 0f);
+                own.ChangeAge = 0f;
+            }
+
+            own.Landed = own.Landing && !state.Airborne;
+            own.Landing = lands;
             targets[foot].Speed = seconds > 0f ? (targets[foot].Ankle - own.ClipAnkle) / seconds : Vector3.Zero;
         }
     }
+
+    // A body that falls straight down has the ground near: its feet come to where it will stand, or they would still be
+    // in the air when it is down.
+    private static bool Lands(HumanMotionState state, in ActorMotionInputs inputs) =>
+        state.Airborne && !state.Moving && inputs.Grounded && inputs.Velocity.Y < 0f && inputs.IsAlive && state.Moves.Land >= 0;
 
     // A clip whose standing foot hangs over the ground or sinks into it is brought to the ground.
     private static void ComeDown(HumanMotionState state, Span<Target> targets, float seconds)
@@ -530,7 +564,7 @@ internal static class FootSolver
             float settle = state.Airborne ? FeetOffSeconds
                 : gait && !target.Stands ? Math.Clamp(target.ToContact * SettleShare, RedirectSeconds, .35f)
                 : gait ? RedirectStandSeconds
-                : now.Move == BodyMove.Land ? .10f
+                : now.Move == BodyMove.Land ? (own.Landed ? LandSeconds / 2f : .10f)
                 : .19f;
             Vector3 speed = Limited(apart, 6f * Metre) * (gait || state.Airborne ? 1f : .6f);
             Aim(ref own, speed, settle, settle * .9f, settle * .9f, target.ToContact);
@@ -827,6 +861,11 @@ internal static class FootSolver
             legs[foot] = AimLeg(state, in targets[foot], foot, seconds);
         }
 
+        if (state.Now.Move == BodyMove.Land && Slides(state, legs))
+        {
+            KeepUp(state, legs);
+        }
+
         // What neither leg can keep out of the ground, the hips do: they come down no faster than a knee bends. The dead
         // fall as they fall.
         for (int pass = 0; pass < 2; pass++)
@@ -846,6 +885,37 @@ internal static class FootSolver
         {
             KeepLeg(state, in legs[foot], foot);
         }
+    }
+
+    // A body that lands sinks no faster than its knees bend over the feet that stand.
+    private static void KeepUp(HumanMotionState state, Span<Aimed> legs)
+    {
+        float down = state.Pelvis.Y;
+        for (int i = 1; i <= KneelSteps; i++)
+        {
+            state.Pelvis.Y = down + (HighestKneel * i / KneelSteps);
+            if (!Slides(state, legs))
+            {
+                state.PelvisDrop -= state.Pelvis.Y - down;
+                state.PelvisHeight = state.Pelvis.Y;
+                return;
+            }
+        }
+
+        state.Pelvis.Y = down;
+    }
+
+    // Whether a foot that stands cannot stay where it is.
+    private static bool Slides(HumanMotionState state, Span<Aimed> legs)
+    {
+        bool slides = false;
+        for (int foot = 0; foot < 2; foot++)
+        {
+            WriteLeg(state, in legs[foot], foot);
+            slides |= state.Feet[foot] is { Planted: true, Held: true };
+        }
+
+        return slides;
     }
 
     private static Aimed AimLeg(HumanMotionState state, in Target target, int foot, float seconds)
@@ -899,7 +969,7 @@ internal static class FootSolver
             }
 
             aimed.Limited = true;
-            aimed.Gladly = stride + new Vector4(FastestJoint * seconds);
+            aimed.Gladly = stride + new Vector4((own.Landing || state.Now.Move == BodyMove.Land ? MostJoint : FastestJoint) * seconds);
             aimed.Most = stride + new Vector4(MostJoint * seconds);
         }
 
@@ -959,6 +1029,18 @@ internal static class FootSolver
             leg.Write(state.Turns, state.Pelvis, aimed.Ankle, aimed.Turn, aimed.Toe, aimed.Axis, aimed.Reach);
         }
 
+        KeepOffTheSkirt(state, in aimed, leg, own.Planted);
+
+        // An ankle twists only so far. A foot that stands turns on with its leg, and then on its ball.
+        Vector3 pivot = leg.Ball + leg.InnerBall;
+        for (int i = 0; i < 3 && own.Planted && !own.OnHeel; i++)
+        {
+            leg.Read(state.Turns, state.Pelvis, out _, out _, out Quaternion turn, out _, out _);
+            leg.Write(
+                state.Turns, state.Pelvis, aimed.Ankle + Rotations.Rotate(aimed.Turn, pivot) - Rotations.Rotate(turn, pivot),
+                aimed.Turn, aimed.Toe, aimed.Axis, aimed.Reach, aimed.LeastBend, aimed.MostBend);
+        }
+
         own.Held = aimed.Limited && leg.Hold(state.Turns, own.Shown, aimed.Gladly);
         if (!own.Held)
         {
@@ -975,6 +1057,25 @@ internal static class FootSolver
         }
 
         return Sunk(state, leg);
+    }
+
+    private static void KeepOffTheSkirt(HumanMotionState state, in Aimed aimed, Leg leg, bool planted)
+    {
+        float from = leg.FromSkirt(state.Turns);
+        if (planted || state.Now.Move == BodyMove.Death || from >= SkirtRoom + SkirtGives)
+        {
+            return;
+        }
+
+        float wanted = SkirtRoom + (SkirtGives * MathF.Exp((from - SkirtRoom - SkirtGives) / SkirtGives));
+        Vector3 ankle = aimed.Ankle;
+        for (int i = 0; i < 4 && from < wanted - 1e-4f; i++)
+        {
+            ankle += leg.Inward(state.Turns) * (wanted - from);
+            leg.Write(
+                state.Turns, state.Pelvis, ankle, aimed.Turn, aimed.Toe, aimed.Axis, aimed.Reach, aimed.LeastBend, aimed.MostBend);
+            from = leg.FromSkirt(state.Turns);
+        }
     }
 
     // What was written is where the next frame goes on from. A leg that could not follow as fast as its foot asked

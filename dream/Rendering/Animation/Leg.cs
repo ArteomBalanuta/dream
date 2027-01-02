@@ -13,7 +13,7 @@ internal sealed class Leg
     private static readonly int Pelvis = HumanJoints.IndexOf(HumanJoints.Pelvis);
 
     private readonly int _thigh, _shin, _foot, _toe;
-    private readonly Vector3 _upper, _lower;
+    private readonly Vector3 _upper, _lower, _pin;
     private readonly float _fixed, _swing, _offset;
 
     private Leg(string thigh, string shin, string foot, string toe, float side)
@@ -22,6 +22,8 @@ internal sealed class Leg
         Hip = HumanJoints.RestPositions[_thigh] - HumanJoints.RestPositions[Pelvis];
         _upper = HumanJoints.RestPositions[_shin] - HumanJoints.RestPositions[_thigh];
         _lower = HumanJoints.RestPositions[_foot] - HumanJoints.RestPositions[_shin];
+        string skirt = side > 0f ? HumanJoints.SkirtSide1L : HumanJoints.SkirtSide1R;
+        _pin = HumanJoints.RestPositions[HumanJoints.IndexOf(skirt)] - HumanJoints.RestPositions[_thigh];
         Ball = HumanJoints.RestPositions[_toe] - HumanJoints.RestPositions[_foot];
         Vector3 ankle = HumanJoints.RestPositions[_foot], toes = HumanJoints.RestPositions[_toe];
 
@@ -78,6 +80,21 @@ internal sealed class Leg
 
     public Vector3 HipOf(Quaternion[] turns, Vector3 pelvis) =>
         HumanJoints.RestPositions[Pelvis] + pelvis + Rotations.Rotate(turns[Pelvis], Hip);
+
+    // How far the middle of the thigh is from where a skirt hangs on the hips beside it.
+    public float FromSkirt(Quaternion[] turns)
+    {
+        Vector3 thigh = Rotations.Rotate(turns[_thigh], _upper);
+        float part = Math.Clamp(Vector3.Dot(_pin, thigh) / thigh.LengthSquared, 0f, 1f);
+        return (_pin - (thigh * part)).Length;
+    }
+
+    // The way to the middle of the body, in rig space, for each unit that the thigh has to get away from the skirt.
+    public Vector3 Inward(Quaternion[] turns)
+    {
+        Vector3 inward = Rotations.Rotate(turns[Pelvis], new Vector3(-_pin.X, 0f, 0f));
+        return new Vector3(inward.X, 0f, inward.Z).Normalized() * (Reach / _pin.Length);
+    }
 
     // The lowest point of the sole over the ground.
     public float Lowest(Vector3 ankle, Quaternion foot, float toe)
