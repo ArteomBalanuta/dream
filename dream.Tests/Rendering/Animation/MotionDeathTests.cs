@@ -82,4 +82,18 @@ public sealed class MotionDeathTests
         Assert.InRange(Height(course.Step(), HumanJoints.Pelvis), before - .15f, before + .15f);
         Assert.Equal("die-back", course.Pose.Report.Clip);
     }
+
+    [Fact]
+    public void KilledWithoutADirectionItDoesNotFallByAnOlderHit()
+    {
+        MotionCourse course = new();
+        course.Run(1f);
+        course.Facts = course.Facts with { HitSerial = course.Facts.HitSerial + 1, HitFrom = -Vector3.UnitZ };
+        course.Step();
+        course.Facts = course.Facts with { HitFrom = Vector3.Zero };
+        course.Run(2f);
+        course.Facts = course.Facts with { IsAlive = false };
+
+        Assert.Equal("die-back", course.Step().Report.Clip);
+    }
 }
