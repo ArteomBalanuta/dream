@@ -32,6 +32,9 @@ internal static class FootSolver
     private const float LeastLiftSeconds = .12f, RedirectSeconds = .2f, RedirectStandSeconds = .18f;
     private const float FastestHang = .45f * Metre;
 
+    // A foot in the air when the body stops comes down when it has turned, or it would stand turned away.
+    private const float LongestStop = .28f;
+
     // Steps on the spot.
     private const float TurnStepSeconds = .17f, StepSeconds = .20f, ForcedStepSeconds = .13f;
     private const float FarTurn = 38f * MathF.PI / 180f, NearTurn = 9f * MathF.PI / 180f, MostTurn = 60f * MathF.PI / 180f;
@@ -57,7 +60,8 @@ internal static class FootSolver
     private const int KneelSteps = 12;
 
     // A swinging thigh that spreads comes no nearer than this to where a skirt hangs on the hips, and gives way from a
-    // little before: the cloth is pinned there and cannot.
+    // little before: the cloth is pinned there and cannot. In the strafes of the shipped clips the pin is then up to
+    // .0539 inside the thigh, and ShippedClothTests allow .055: there is no room left to take.
     private const float SkirtRoom = .088f, SkirtGives = .012f;
 
     // The legs are kept from stretching further than this share, or than the clip stretches them.
@@ -566,7 +570,7 @@ internal static class FootSolver
                 : gait && !target.Stands ? Math.Clamp(target.ToContact * SettleShare, RedirectSeconds, .35f)
                 : gait ? RedirectStandSeconds
                 : now.Move == BodyMove.Land ? (own.Landed ? LandSeconds / 2f : .10f)
-                : .19f;
+                : Math.Clamp(SpinSeconds(in own), .19f, LongestStop);
             Vector3 speed = Limited(apart, 6f * Metre) * (gait || state.Airborne ? 1f : .6f);
             Aim(ref own, speed, settle, settle * .9f, settle * .9f, target.ToContact);
             own.Arch = 0f;
@@ -576,14 +580,17 @@ internal static class FootSolver
     private static void Aim(ref FootState own, Vector3 speed, float place, float spin, float toe, float toContact)
     {
         own.Place = new Settle(own.Ankle - own.ClipAnkle, speed, place);
-        // The quintic turns 1.875 times as fast at its middle as on average.
         Vector3 turn = Rotations.ToVector(own.Turn * Rotations.Inverse(own.ClipTurn));
-        own.Spin = new Settle(turn, Vector3.Zero, MathF.Max(spin, 1.875f * turn.Length / FastestSpin));
+        own.Spin = new Settle(turn, Vector3.Zero, MathF.Max(spin, SpinSeconds(in own)));
         float bent = own.Toe - own.ClipToe;
         own.ToeTurn = new Settle(new Vector3(bent, 0f, 0f), Vector3.Zero, MathF.Max(toe, 1.875f * MathF.Abs(bent) / FastestToe));
         own.SettleAge = 0f;
         own.Slack = place / MathF.Max(toContact * SettleShare, Frame);
     }
+
+    // Seconds that a foot needs to turn to its clip: the quintic turns 1.875 times as fast at its middle as on average.
+    private static float SpinSeconds(in FootState own) =>
+        1.875f * Rotations.ToVector(own.Turn * Rotations.Inverse(own.ClipTurn)).Length / FastestSpin;
 
     // Seconds of a step that brings this foot under the body again; 0 while it stands well enough.
     private static float StepOnTheSpot(HumanMotionState state, int foot, Span<Target> targets)

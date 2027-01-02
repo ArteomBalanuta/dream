@@ -151,6 +151,42 @@ public sealed class ShippedLimitTests(ITestOutputHelper output)
         Assert.True(down > 20, $"on the ground again for {down} frames only");
     }
 
+    // In a strafe the feet point up to 60 degrees and more away from where they stand in the idle.
+    [Theory]
+    [InlineData(90f)]
+    [InlineData(-90f)]
+    public void AFootThatHasFarToTurnWhenTheBodyStopsStandsAsInTheIdle(float way)
+    {
+        MotionCourse course = ShippedClips.Course();
+        course.Run(2f);
+        float[] idle = Headings(course.Pose);
+        float farthest = 0f;
+        List<string> wrong = [];
+        for (int late = 0; late < 60; late += 4)
+        {
+            course = ShippedClips.Course();
+            course.Go(1.72f, way);
+            course.Run(1.5f + (late / 60f));
+            float[] moving = Headings(course.Pose);
+            course.Go(0f);
+            course.Facts = course.Facts with { Velocity = Vector3.Zero };
+            course.Run(1f);
+            float[] stands = Headings(course.Pose);
+            for (int foot = 0; foot < 2; foot++)
+            {
+                farthest = MathF.Max(farthest, Apart(moving[foot], idle[foot]));
+                if (Apart(stands[foot], idle[foot]) is var apart and > 3f)
+                {
+                    wrong.Add($"stopped {late} frames later: foot {foot} stands {apart:0.0} degrees off");
+                }
+            }
+        }
+
+        output.WriteLine($"the farthest foot had {farthest:0} degrees to turn");
+        Assert.True(wrong.Count == 0, string.Join("; ", wrong));
+        Assert.True(farthest > 55f, $"no foot had far to turn, the farthest {farthest:0} degrees");
+    }
+
     private static (float Share, float Lowest, int Standing) Steady(IHumanClips clips, float speed, float way)
     {
         MotionCourse course = new(clips);
@@ -171,6 +207,12 @@ public sealed class ShippedLimitTests(ITestOutputHelper output)
     }
 
     private static Vector3[][] Soles(ActorPose pose) => [MotionRig.Sole(pose, true), MotionRig.Sole(pose, false)];
+
+    // Where each foot points, from the heel to the tip, in degrees about the vertical.
+    private static float[] Headings(ActorPose pose) =>
+        [.. Soles(pose).Select(sole => MathHelper.RadiansToDegrees(MathF.Atan2(sole[3].X - sole[0].X, sole[3].Z - sole[0].Z)))];
+
+    private static float Apart(float a, float b) => MathF.Abs(MathF.IEEERemainder(a - b, 360f));
 
     // Heights are over the ground under the actor, which the course keeps at 0 in the world.
     private static float Lowest(Vector3[] sole) => sole.Min(point => point.Y);
