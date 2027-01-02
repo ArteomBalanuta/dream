@@ -93,7 +93,9 @@ internal static class FootSolver
     private const float FormerSeconds = .5f;
 
     // At take-off the body leaves at once; hips and feet stay behind for a moment, so the legs push.
-    private const float PushOffSpeed = -4.9f * Metre, PushOffSeconds = .10f, FeetOffSeconds = .12f;
+    // Out of a stand the hips stay longer, or no crouch is seen; out of a sprint the legs have no turn to spare for it.
+    private const float PushOffSpeed = -4.9f * Metre, FeetOffSeconds = .12f;
+    private const float StandingPushOff = .13f, SprintingPushOff = .10f, Sprinting = 4f;
 
     // Led feet, by clip_format.json's "legs: led": how far from the middle of its stance the body may go while a foot
     // stays, how far the foot may then be from its hip and from its spot, how fast a landing follows a new velocity
@@ -802,7 +804,9 @@ internal static class FootSolver
 
         if (state.Changed && state.Now.Move == BodyMove.Air && state.Now.Clip != state.Moves.Fall)
         {
-            state.PushOff = new Settle(Vector3.Zero, new Vector3(0f, PushOffSpeed, 0f), PushOffSeconds);
+            float speed = MathF.Max(state.Speed, feet[0].LastSpeed);
+            float push = MathHelper.Lerp(StandingPushOff, SprintingPushOff, MathF.Min(speed / Sprinting, 1f));
+            state.PushOff = new Settle(Vector3.Zero, new Vector3(0f, PushOffSpeed, 0f), push);
             state.PushOffAge = 0f;
         }
 
