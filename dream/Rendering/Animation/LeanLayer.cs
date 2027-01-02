@@ -9,10 +9,9 @@ internal static class LeanLayer
 {
     private const float Lag = .1f;
 
-    // Degrees for each world unit per second squared, and the most along and across the travel.
-    private const float PerAcceleration = .35f;
-    private const float MostAlong = 9f;
-    private const float MostAcross = 6f;
+    // Degrees for each world unit per second squared, and the most: along the travel and across it.
+    private const float AlongEach = .85f, MostAlong = 9f;
+    private const float AcrossEach = 1f, MostAcross = 7.5f;
 
     private const float LeastDegrees = .02f;
 
@@ -34,8 +33,8 @@ internal static class LeanLayer
         (float sin, float cos) = MathF.SinCos(state.TravelYaw);
         float along = (state.Acceleration.X * sin) + (state.Acceleration.Y * cos);
         float across = (state.Acceleration.X * cos) - (state.Acceleration.Y * sin);
-        along = Math.Clamp(along * PerAcceleration, -MostAlong, MostAlong);
-        across = Math.Clamp(across * PerAcceleration, -MostAcross, MostAcross);
+        along = Math.Clamp(along * AlongEach, -MostAlong, MostAlong);
+        across = Math.Clamp(across * AcrossEach, -MostAcross, MostAcross);
         if (MathF.Abs(along) + MathF.Abs(across) < LeastDegrees)
         {
             return;

@@ -12,6 +12,9 @@ internal sealed class ContactFeed
     private const float SoonestAgain = .12f;
     private const float LeastWeight = .5f;
 
+    // A foot on its way down is seen to land once its sole is this near the ground, a little before it is planted.
+    private const float SeenToLand = .0112f * HumanFigure.RestHeight / HumanFigure.TargetWorldHeight;
+
     private static readonly int[] Feet = [HumanJoints.IndexOf(HumanJoints.FootL), HumanJoints.IndexOf(HumanJoints.FootR)];
 
     private FootContact[] _contacts = new FootContact[32];
@@ -19,7 +22,7 @@ internal sealed class ContactFeed
 
     public ReadOnlySpan<FootContact> Contacts => _contacts.AsSpan(0, _count);
 
-    // Marks in the state the feet that came to stand in this frame, as the foot stage shows them, and can be heard.
+    // Marks in the state the feet that are seen to land in this frame, as the foot stage shows them, and can be heard.
     public static void Apply(HumanMotionState state, in ActorMotionInputs inputs, float seconds)
     {
         state.Landed = 0;
@@ -28,7 +31,7 @@ internal sealed class ContactFeed
         for (int foot = 0; foot < Feet.Length; foot++)
         {
             state.SinceContact[foot] += seconds;
-            bool down = state.Now.Move == BodyMove.Rest || state.Feet[foot].Planted;
+            bool down = state.Now.Move == BodyMove.Rest || state.Feet[foot].Planted || Lands(state, foot);
             if (down && !state.Down[foot] && !quiet && state.SinceContact[foot] >= SoonestAgain)
             {
                 state.Landed |= 1 << foot;
@@ -37,6 +40,13 @@ internal sealed class ContactFeed
 
             state.Down[foot] = down;
         }
+    }
+
+    private static bool Lands(HumanMotionState state, int foot)
+    {
+        FootState own = state.Feet[foot];
+        return state.Now.Move == BodyMove.Gait && own.Speed.Y < 0f
+            && Leg.Both[foot].Lowest(own.Ankle, own.Turn, own.Toe) <= SeenToLand;
     }
 
     public void Clear() => _count = 0;
