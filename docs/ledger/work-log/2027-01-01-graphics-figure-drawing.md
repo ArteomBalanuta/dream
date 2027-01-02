@@ -69,9 +69,12 @@ Debug build, RTX 4090, milliseconds. "Before" is the base's figure code, "after"
 | after, back to back 2 (`ab-head2/`) | .315 | 1.645 | .446 | 1.199 | 6.32 |
 | after, alone (`head/`) | .309 | 1.854 | .381 | 1.473 | 4.97 |
 
-- Drawing is inside the 1.5 ms limit in every run.
+- Drawing is inside the 1.5 ms limit in every run but pair 3 below, where base (1.674) and head (1.802) both exceed it
+  at 100 % load. Open: to be timed in the same quiet run, limit 1.5 ms.
 - **The limit of 1.0 ms more for equipment shadows (D-13) is open: to be timed on a quiet PC, base `1c06de3b` and head
   in turn, limit 1.0 ms.** The GL state reads of the shadow views take .015 ms, so removing them would not close the gap.
+  Those of the visible pass take .049 to .341 ms in the eight paired runs with full gear; in pair 3 .061 (base) and
+  .128 (head), so without them both would still exceed 1.5 ms. The reads stay.
 - The first sight of a geared player is clearly shorter.
 
 ### Paired runs, testhost at priority High (`paired-*/`)
@@ -91,8 +94,9 @@ while the testhost ran, GPU the range. Other builds and tests were running. Limi
 | 4, head first | base | 1.133 | 5.477 | 0.402 | 5.075 | 100 % | 0 to 75 % |
 
 Head was more than a fifth slower in all three pairs run base first. In pair 4, run head first, the base was the slower
-one, and each testhost used under one of the 16 processors at 88 to 100 % total load. The code between the two does not
-touch the path that submits the draws. These pairs measure the PC and the order, not the code.
+one, and each testhost used under one of the 16 processors at 88 to 100 % total load. Between the two, head makes the
+same draw calls; `Begin` and `BeginDepth` moved into the `try`, in `FigureRenderer` and `FigureCasters`. These pairs
+measure the PC and the order, not the code.
 
 ## Acceptance tests at base and head
 
@@ -107,7 +111,7 @@ and R188 fails. No test that passed at the base fails at the head.
 | R076 | the attack moves no joint | the clips of S12 |
 | R077, R079 | 0 of 3 villager models | S17 |
 | R188 | the body is darker than the ground on 7 % of its edge, at least 90 % | S08 |
-| R192, R193, R194 | noon tiles moved: terrain 501, props 262, sky 84 of 768 | recorded anew when the systems are joined (red since the current daylight came in, S34) |
+| R192, R193, R194 | noon tiles moved: terrain 501, props 262, sky 84 of 768; the sky also 4 at midnight, 16 at sunrise and 16 at sunset | recorded anew when the systems are joined (red since the current daylight came in, S34) |
 | R258 | 2 of 26 worn and held models | S15, S16, S18, S19, S28 to S32 |
 
 R067: the stand-in rides the forearm, as designed, and the test raises the hand alone.
