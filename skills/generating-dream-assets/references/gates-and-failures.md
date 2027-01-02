@@ -1,13 +1,17 @@
 # Gates and common failures
 
-## check_sources.py (runs over every `tools/ui-assets/*.py`, not the tests)
+## check_sources.py (runs over `tools/ui-assets/*.py`, the ArtKit folders and the folders below `tests/`)
 
-- **Imports**: top-level module must be in `ALLOWED_MODULES`: `__future__ json math sys pathlib numpy PIL uiart typing
-  dataclasses re hashlib tempfile importlib zlib forge gemtrace concurrent os isoforge gen_window charforge gltfwrite
-  gen_char_player struct io enginelook gen_char_npc gen_char_beast gen_char_skeleton`. Any other sibling (`gen_props`, `groundkit`,
-  `gen_iso_nature`, ...) is imported by name: `GP = importlib.import_module("gen_props")`, with `sys.path` holding the
-  tools directory. A plain `import gen_props` fails the gate. Widening `ALLOWED_MODULES` needs the new name to be an
-  original generator in this directory, with a comment saying so.
+- **Two import rules.**
+  1. *Our own modules are allowed by place*: the modules of `tools/ui-assets/`, `artkit/`, `contracts/` and
+     `pictures/` for every file, a family folder (`equipment/`, `clips/`, `figure/`) for its own files and for
+     `contracts/`, and a folder `tests/<name>/` for itself and the family of its name.
+  2. *Everything from outside is a closed list with a stated count* (`OUTSIDE`, `OUTSIDE_COUNT`), so adding a name
+     is a visible change. It holds no scipy, scikit-image, xatlas or fast-simplification: a generator that does use
+     one of them commits its output, and its check uses numpy and Pillow only. A check may import the whole
+     standard library.
+- `importlib.import_module` takes a constant name, except in the files listed in `ANY_NAME_FILES` and
+  `NAME_ALLOW`; only a family's `_family.py` loads a module by path.
 - **No file reads**: every `.open(` / `.read_bytes(` / `.read_text(` call in a generator must match a `READ_ALLOW`
   entry keyed on `(file, exact call source)` with a reason; a stale entry also fails. `uiart.py` is the only exempt
   file. Generators build from code and fixed seeds; they never read images, fonts or the network.
@@ -17,6 +21,20 @@
 - **No source-game names** in sprite names, atlas file names or tokens (`BAD_NAME` regex). Name things by what they
   are (`tree_gallows_oak`), never after another game's places, items or brands.
 - `check_items.py` adds its own stricter import list for `gen_items.py` (`numpy PIL uiart forge` + basic stdlib).
+
+## The group `art`
+
+`tools/dev/pygates.ps1 -Group art` runs every check marked `GATE = "quick"`; it is part of `-Group quick`, which
+each change runs. A check is found by its place (`tools/ui-assets/tests/<folder>/check_*.py`), so no list is kept.
+`-Group art-full` adds the checks marked `integration` and calls each with `--full`; it is run where branches are
+merged. A check of `art` is ended after 300 s and counts as failed.
+
+## Same art
+
+A rebuilt asset is compared with the shipped one by bytes first. If they differ it is compared by content: JSON as
+values, GLB as its JSON plus arrays, PNG as pixels. A difference of at most one rounding step in numbers, or 2 of 255
+in pixels, is the same art: the check prints a note, and `build_all.py` leaves the shipped file alone. PNG bytes
+depend on the zlib in use, so this keeps two machines from rewriting each other's files.
 
 ## Shipped bytes and determinism
 
@@ -70,7 +88,7 @@ as far as needed and a comment with the reason, e.g. `"stump_axe": {"azimuth_max
 | manifest bytes differ only on Windows | CRLF checkout | `.gitattributes` must pin `text eol=lf` for the manifest path (ground, iso, terrain are pinned); GLB/PNG are `binary`. A new JSON output path needs a new pin |
 | new stem missing from the manifest / GLB reported stale | written by an `--only` run, which never touches the manifest | rerun the full family (no `--only`) into the default root |
 | `stale: <family>/x.glb is not in the manifest` | removed or renamed a stem, the old GLB is still on disk | delete the old GLB from the family folder and commit the removal |
-| `check_sources` red: `import gen_props` | direct sibling import | `importlib.import_module("gen_props")` |
+| `check_sources` red: `import <name>` | a package outside the closed list, or a module of another family | use what is listed; reach another family through `contracts/` |
 | `check_sources` red: `reads ...` | a generator reads a file | build from code; if it re-reads its own output, add a `READ_ALLOW` entry with the reason |
 | `check_sources` red: `string 'reference...'` | a short literal hit `BAD_STR` | reword the literal |
 | engine shows none of a new class | class missing in C# `GroundAssetSet.Classes` / `GroundAssetClass` | add both; check `[render-fault] ground-assets` lines in stdout |

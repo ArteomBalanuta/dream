@@ -21,7 +21,6 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     // Fields of PlayerEquipmentVisuals.KeyFields: the two hands come first, what is worn follows.
     private const int MainHandField = 0, OffHandField = 1, FirstWornField = 2;
 
-    private static readonly Vector3 SilhouetteTint = new(.5f, 2f, 6f);
     private static readonly Matrix4[] InverseBind =
         [.. HumanJoints.RestPositions.Select(rest => Matrix4.CreateTranslation(-rest))];
 
@@ -63,8 +62,16 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     // False records nothing to cast from.
     internal bool RecordsShadows { get; set; } = ShadowSettings.Enabled;
 
-    // Starts the load of the player's body.
-    public void Preload() => _meshes.Request(HumanFigure.PlayerModelPath, out _);
+    // Starts the load of the player's body and the building of every stand-in: the mannequin, and the form
+    // without a model of each item, which is what is drawn while there is no model.
+    public void Preload()
+    {
+        _meshes.Request(HumanFigure.PlayerModelPath, out _);
+        _meshes.PreloadStandIns([null, .. _catalog.Items.Select(_catalog.WithoutModel)]);
+    }
+
+    // Preloaded stand-ins that are still to come.
+    internal int PendingStandIns => _disposed ? 0 : _meshes.PendingStandIns;
 
     // Once, before the first Draw of a frame.
     public void BeginFrame() => _frame++;
@@ -109,7 +116,7 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
 
         if (request.Silhouette)
         {
-            Pass(actor, in view, in projection, eye, outfit, silhouette: true, SilhouetteTint, Vector3.Zero, Vector3.Zero);
+            Pass(actor, in view, in projection, eye, outfit, silhouette: true, ActorPass.SilhouetteTint, Vector3.Zero, Vector3.Zero);
         }
 
         Pass(actor, in view, in projection, eye, outfit, silhouette: false,
@@ -165,7 +172,13 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
     public bool TryGetFlamePoint(ActorKey actor, string? identity, in PlayerEquipmentVisuals shown, out Vector3 point)
     {
         point = Vector3.Zero;
+        // Only two identities that are both named can disagree. The local player is drawn without one and asked
+        // for by session, and may be asked for before its first draw: neither may lose its flame.
         return !_disposed
+            && !(identity is not null
+                && _outfits.TryGetValue(actor, out ActorOutfit? drawn)
+                && drawn.Identity is not null
+                && !string.Equals(drawn.Identity, identity, StringComparison.Ordinal))
             && _poses.TryGet(actor, out ActorPose? pose)
             && (TryGetFlame(pose, EquipmentSlot.OffHand, shown.OffHand, out point)
                 || TryGetFlame(pose, EquipmentSlot.MainHand, shown.MainHand, out point));
@@ -301,9 +314,10 @@ public sealed class FigureRenderer : IActorDrawFacts, IDisposable
         Vector3 tintOffset, Vector3 rim, Vector3 rimEye)
     {
         FigurePieces pieces = outfit.Pieces;
-        _meshes.Begin(actor, in view, in projection, eye, outfit.Palette, silhouette);
         try
         {
+            // Inside: a pass that fails half-way through its beginning is ended too.
+            _meshes.Begin(actor, in view, in projection, eye, outfit.Palette, silhouette);
             for (int piece = 0; piece < pieces.Count; piece++)
             {
                 _meshes.Draw(pieces.Mesh(piece), in pieces.Model(piece), pieces.HiddenOf(piece), in pieces.Tint(piece),

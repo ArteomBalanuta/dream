@@ -24,7 +24,9 @@ already have an answer here. Each `skills/<name>/SKILL.md` is the procedure; rea
 
 | You want to | Use | Where it is documented |
 | --- | --- | --- |
-| See a change in the real game (PNG screenshots, unattended, parallel runs) | `skills/capturing-dream-screenshots/scripts/capture.ps1` (`DREAM_HUD_CAPTURE`; `-FromSource`, `-DataDir`, `-Seed`, `-Serial`; exit 0/1/2/3) | `capturing-dream-screenshots` skill, `docs/configuration.md` (HUD (classic and ImGui), Capture traps) |
+| See a change in the real game (PNG screenshots, unattended, parallel runs) | `skills/capturing-dream-screenshots/scripts/capture.ps1` (`DREAM_HUD_CAPTURE`; `-FromSource`, `-DataDir`, `-Seed`, `-Serial`; exit 0/1/2/3/4) | `capturing-dream-screenshots` skill, `docs/configuration.md` (HUD (classic and ImGui), Capture traps) |
+| Show gear, a set or a held moment on the player | `wear:`, `act:` and `crowd:` capture steps | `docs/configuration.md` (Capture steps `wear:`, `act:` and `crowd:`) |
+| See an item, set or clip without the game | `python tools/ui-assets/pictures item <visual id>` | `tools/ui-assets/contracts/picture_tool.md` |
 | Stage the world (spawn enemies, give items, teleport, clear, heal, set hp/mana) | `/dev <sub>[; <sub>...]` chat command, or the `dev:` capture step; loopback and dev-commands-allowed only | `docs/configuration.md` (Dev commands) |
 | Force a time of day for a look | `tod:<hours>` or `tod:off` capture step (client-only visual); `/dev tod <time>` or `dev:tod:<time>` jumps the real world clock forward for everyone | `docs/configuration.md` (Capture steps `dev:` and `tod:`) |
 | Catch visual regressions | `tools/golden/run.ps1 -Scene all [-FromSource]` (median baselines, per-step noise, pixel/tone/block checks) | `tools/golden/README.md` |
@@ -50,8 +52,9 @@ Deliberately not built yet: live hot reload of content, a scripted bot client, `
 
 - **Look, do not guess.** A green suite does not show a sword pointing at the sky or a trail above the head. Any
   visual change gets a capture (and the golden run when a staged scene covers it) before it is called done.
-- **Render colours are albedo.** Output is albedo times a gain of about 2.17 with no tonemap: keep lit catalog and
-  generator colours at or below 0.40 per channel. Unlit additive effects are exempt.
+- **Render colours are albedo.** Output is albedo times a gain of about 2.17. The world pass ends in a soft shoulder
+  with its knee at 0.80. Keep lit catalogue and generator colours at or below 0.40 per channel all the same. Unlit
+  additive effects are exempt.
 - **One test suite at a time.** Concurrent `testhost` runs produce false failures; `test.ps1` refuses to start
   beside one (exit 3). Never trust an exit code that went through a pipe to `tail`.
 - **Never `git stash`.** The stash stack is shared by every worktree, so parallel agents take each other's work. Use

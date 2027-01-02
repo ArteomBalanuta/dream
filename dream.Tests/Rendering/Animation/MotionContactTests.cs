@@ -1,5 +1,6 @@
 using Dream.Rendering.Animation;
 using Dream.Rendering.Contracts;
+using OpenTK.Mathematics;
 using Xunit;
 
 namespace Dream.Tests.Rendering.ActorAnimation;
@@ -46,6 +47,39 @@ public sealed class MotionContactTests
         MotionRig walking = new();
         walking.Move(.64f);
         Assert.Empty(Listen(walking, 1));
+    }
+
+    // A foot that only steps on the spot lands at no speed.
+    [Fact]
+    public void ATurnOnTheSpotIsHeardAsStepsWithoutSpeed()
+    {
+        MotionRig rig = new(new MadeUpMoves());
+        rig.Run(.5f);
+        rig.Facts = rig.Facts with { Facing = Vector3.UnitX };
+
+        List<FootContact> heard = Listen(rig, 60);
+
+        Assert.Contains(heard, c => c.Foot == 0);
+        Assert.Contains(heard, c => c.Foot == 1);
+        Assert.All(heard, c => Assert.Equal(0f, c.Speed));
+    }
+
+    [Theory]
+    [InlineData(.64f)]
+    [InlineData(1.72f)]
+    [InlineData(4f)]
+    public void EachFootSoundsOnceAStride(float speed)
+    {
+        MotionRig rig = new(new MadeUpMoves());
+        rig.Move(speed);
+        rig.Run(1f);
+        float cycle = speed == .64f ? 1f : speed == 1.72f ? .6f : .52f;
+
+        List<FootContact> heard = Listen(rig, 240);
+
+        int strides = (int)MathF.Round(4f / cycle);
+        Assert.InRange(heard.Count(c => c.Foot == 0), strides - 1, strides + 1);
+        Assert.InRange(heard.Count(c => c.Foot == 1), strides - 1, strides + 1);
     }
 
     [Theory]

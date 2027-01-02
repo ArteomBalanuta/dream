@@ -4,6 +4,7 @@ using Dream.Client.Scenes;
 using Dream.Rendering.Actors;
 using Dream.Rendering.Contracts;
 using Dream.Server;
+using Dream.Simulation.Enemies;
 using Dream.Simulation.Players;
 using Dream.Tests.Integration;
 using Dream.Tests.Server.Persistence.Migrations;
@@ -257,8 +258,9 @@ public sealed class PlaySceneMotionInputsTests
             return fixture;
         }
 
-        public ActorMotionInputs[] Collect(IReadOnlyList<RemotePlayerPresentationState> remotes) =>
-            Client.Scene.CollectActorInputs(true, remotes).ToArray();
+        public ActorMotionInputs[] Collect(
+            IReadOnlyList<RemotePlayerPresentationState> remotes, IReadOnlyList<EnemyActor>? enemies = null) =>
+            Client.Scene.CollectActorInputs(true, remotes, enemies).ToArray();
 
         public void Set(string field, object value) =>
             typeof(PlayScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Client.Scene, value);

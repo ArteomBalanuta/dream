@@ -57,16 +57,47 @@ public sealed class PlaySceneMotionRemoteTests(PlaySceneMotionRemoteTests.Shared
         // A frame has moved when the body is drawn elsewhere than in the frame before.
         int bodyStarts = Enumerable.Range(1, frames.Count - 1).First(i => Moved(frames, i));
         int bodyStops = 1 + Enumerable.Range(1, frames.Count - 1).Last(i => Moved(frames, i));
-        int legsStart = frames.FindIndex(frame => frame.Clip == "forward-walk");
-        int legsStop = frames.FindLastIndex(frame => frame.Clip == "forward-walk") + 1;
+        int legsStart = frames.FindIndex(frame => IsGait(frame.Clip));
+        int legsStop = frames.FindLastIndex(frame => IsGait(frame.Clip)) + 1;
         float slid = (frames[bodyStops].Drawn - frames[Math.Min(legsStop, bodyStops)].Drawn).Length;
         string told = $"delay {delay}, {speed} u/s: body {bodyStarts}..{bodyStops}, legs {legsStart}..{legsStop}, slid {slid:0.00}";
         output.WriteLine(told);
 
         Assert.True(Math.Abs(legsStart - bodyStarts) <= 3 && Math.Abs(legsStop - bodyStops) <= 3, told);
-        // One walk: idle before, idle after, nothing between.
-        Assert.All(frames.GetRange(legsStart, legsStop - legsStart), frame => Assert.Equal("forward-walk", frame.Clip));
+        // One gait: idle before, idle after, nothing between.
+        Assert.All(frames.GetRange(legsStart, legsStop - legsStart), frame => Assert.True(IsGait(frame.Clip), frame.Clip));
         AssertVelocityIsTheDrawnOne(frames);
+    }
+
+    [Theory]
+    [InlineData(6, 1.72f)]
+    [InlineData(6, 4.0f)]
+    [InlineData(12, 1.72f)]
+    [InlineData(12, 4.0f)]
+    public void WhenTheSnapshotsStopInMidWalk_TheFigureIdles_AndWalksAgainWithThem(int delay, float speed)
+    {
+        const int Lost = 60, Back = 200, Ticks = 240;
+        // One second of simulation ticks.
+        const int Second = SimulationClock.AuthoritativeTicksPerSecond;
+        PlaySceneMotionInputsTests.Fixture fixture = shared.Scene;
+        Vector3 stand = StandingPlace(fixture, out _);
+        // The body goes on, but what it does between the two ticks is never told.
+        List<Frame> frames = Play(
+            fixture, delay, Ticks, tick => stand + (Vector3.UnitZ * speed * TickSeconds * Math.Min(tick, Lost + (Math.Max(0, tick - Back)))),
+            tick => tick is < Lost or >= Back);
+
+        int bodyStops = 1 + Enumerable.Range(1, Back - 1).Last(i => Moved(frames, i));
+        // The first snapshot back may move the drawn body once; it walks again when frame after frame does.
+        int bodyReturns = Enumerable.Range(Back, Ticks - Back - 3).First(i => Enumerable.Range(i, 3)
+            .All(j => (frames[j].Drawn - frames[j - 1].Drawn).Length > .5f * speed * TickSeconds));
+        int idle = frames.FindIndex(bodyStops, frame => frame.Clip.StartsWith("idle", StringComparison.Ordinal));
+        int walks = frames.FindIndex(Back, frame => IsGait(frame.Clip));
+        string told = $"delay {delay}, {speed} u/s: body stops {bodyStops} and returns {bodyReturns}, idle {idle}, walks {walks}";
+        output.WriteLine(told);
+
+        Assert.True(IsGait(frames[bodyStops - 1].Clip), told);
+        Assert.True(idle >= 0 && idle - bodyStops <= Second && walks >= 0 && Math.Abs(walks - bodyReturns) <= 3, told);
+        Assert.All(frames.GetRange(idle, bodyReturns - 3 - idle), frame => Assert.StartsWith("idle", frame.Clip));
     }
 
     [Theory]
@@ -157,7 +188,14 @@ public sealed class PlaySceneMotionRemoteTests(PlaySceneMotionRemoteTests.Shared
 
     private static bool Moved(List<Frame> frames, int i) => (frames[i].Drawn - frames[i - 1].Drawn).Length > 1e-4f;
 
-    private static List<Frame> Play(PlaySceneMotionInputsTests.Fixture fixture, int delay, int ticks, Func<int, Vector3> at)
+    // A clip of the legs that travel: any direction, any speed.
+    private static bool IsGait(string clip) =>
+        clip.StartsWith("forward-", StringComparison.Ordinal) || clip.StartsWith("back-", StringComparison.Ordinal)
+        || clip.StartsWith("left-", StringComparison.Ordinal) || clip.StartsWith("right-", StringComparison.Ordinal);
+
+    // arrives tells the ticks whose snapshot reaches the client; none holds back every one.
+    private static List<Frame> Play(
+        PlaySceneMotionInputsTests.Fixture fixture, int delay, int ticks, Func<int, Vector3> at, Func<int, bool>? arrives = null)
     {
         ClientScenePresenter presenter = new("me");
         ActorMotionSystem motion = ShippedClips();
@@ -165,7 +203,7 @@ public sealed class PlaySceneMotionRemoteTests(PlaySceneMotionRemoteTests.Shared
         List<Frame> frames = [];
         for (int tick = 0; tick < ticks; tick++)
         {
-            if (tick % SnapshotTicks == 0)
+            if (tick % SnapshotTicks == 0 && arrives?.Invoke(tick) != false)
             {
                 presenter.ApplySnapshot(Snapshot((ulong)tick, at(tick)));
             }

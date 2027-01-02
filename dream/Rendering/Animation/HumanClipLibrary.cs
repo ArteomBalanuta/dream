@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Dream.Assets;
 using Dream.Rendering.Contracts;
 using OpenTK.Mathematics;
@@ -68,6 +69,16 @@ internal sealed class HumanClipLibrary : IHumanClips
         ["foot"] = new(-70, 70, -30, 30, -35, 35),
         ["toe"] = new(-65, 65, 0, 0, 0, 0),
     };
+
+    /// <summary>
+    /// Ranges that hold instead of those of <see cref="JointRanges"/> in clips whose whole name matches: the pelvis of
+    /// a dying body lets it lie down. Every other limit holds there too.
+    /// </summary>
+    internal static IReadOnlyList<(string Names, string Joint, JointRange Range)> JointRangeExceptions { get; } =
+    [
+        ("^die-[a-z0-9-]+$", "pelvis",
+            JointRanges["pelvis"] with { FlexMin = -90, FlexMax = 90, SideMin = -15, SideMax = 15 }),
+    ];
 
     // The kinds of clip the fields belong to. A file does not say which one it is: it has to fit one of them.
     private static readonly string[] ClipTypes = ["gait", "hold", "idle", "air", "turn", "hit", "death", "swing", "skill"];
@@ -154,6 +165,19 @@ internal sealed class HumanClipLibrary : IHumanClips
 
     public bool Loops(int clip) => At(clip).Loops;
 
+    /// <summary>Degrees from the facing, positive to the left; 0 for a clip that is no gait.</summary>
+    public float Direction(int clip) => At(clip).Direction;
+
+    /// <summary>The phase at which the left foot of a gait lands; the right one lands half a cycle later.</summary>
+    public float Landing(int clip) => At(clip) is { Gait: true, Stances: [[var first, ..], _] } ? first.Start % 1f : 0f;
+
+    /// <summary>The share of a gait's cycle each foot stands.</summary>
+    public float StanceShare(int clip) =>
+        At(clip) is { Gait: true, Stances: [[var first, ..], _] } ? first.End - first.Start : 1f;
+
+    /// <summary>legs: led. The planted foot stays in the world and the velocity leads the next landing.</summary>
+    public bool LegsLed(int clip) => At(clip).Led;
+
     /// <summary>
     /// Whether a foot (0 left, 1 right) stands at a phase of the clip. A foot the clip does not name is planted all the
     /// time, except in a gait.
@@ -186,7 +210,8 @@ internal sealed class HumanClipLibrary : IHumanClips
 
     /// <summary>
     /// The pose at a time: a turn for every joint of the rig, the identity without a key, and the pelvis as an offset
-    /// from rest. A loop wraps; any other clip stops at its ends.
+    /// from rest. A loop wraps; any other clip stops at its ends. An additive clip gives what it adds to its first key:
+    /// a turn to be applied after the pose below, for a forearm its flex and twist to be added to those of the pose.
     /// </summary>
     public void Sample(int clip, float seconds, Span<Quaternion> turns, out Vector3 pelvis)
     {
@@ -415,17 +440,56 @@ internal sealed class HumanClipLibrary : IHumanClips
             .Select(k => new Vector3(moved[3 * k], moved[(3 * k) + 1], moved[(3 * k) + 2]) - rest)];
 
         CheckRoot(meta, rotations, places, loops);
-        CheckRanges(rotations.Keys, dense, keys);
+        // The limits are those of the stored poses, before an additive clip is turned into differences.
+        CheckRanges(name, rotations.Keys, dense, keys);
+        if (meta.GetProperty("kind").GetString() == "additive")
+        {
+            TakeFirstKeyOff(dense, pelvis);
+        }
+
         return new Clip(
             name,
             times[^1],
             meta.TryGetProperty("speed", out JsonElement speed) ? speed.GetSingle() : 0f,
+            meta.TryGetProperty("direction", out JsonElement direction) ? direction.GetSingle() : 0f,
+            meta.TryGetProperty("legs", out JsonElement legs) && legs.GetString() == "led",
             loops,
             meta.TryGetProperty("speed", out _),
             meta.TryGetProperty("mirror", out JsonElement mirror) ? mirror.GetString() : null,
             [Stances(meta, Feet[0]), Stances(meta, Feet[1])],
             dense,
             pelvis);
+    }
+
+    // An additive clip is stored as whole poses. A forearm is a hinge with a twist: the two angles are taken apart, or
+    // the difference of two twisted forearms would bend the elbow sideways.
+    private static void TakeFirstKeyOff(Quaternion[] dense, Vector3[] pelvis)
+    {
+        for (int joint = 0; joint < HumanJoints.Count; joint++)
+        {
+            bool forearm = HumanJoints.Names[joint] is HumanJoints.ForearmL or HumanJoints.ForearmR;
+            Quaternion first = dense[joint];
+            (float firstFlex, _, float firstTwist) = Rotations.SwingTwist(first);
+            Quaternion undone = Quaternion.Invert(first);
+            for (int i = joint; i < dense.Length; i += HumanJoints.Count)
+            {
+                if (forearm)
+                {
+                    (float flex, _, float twist) = Rotations.SwingTwist(dense[i]);
+                    dense[i] = Rotations.FromSwingTwist(flex - firstFlex, 0f, twist - firstTwist);
+                }
+                else
+                {
+                    dense[i] = (undone * dense[i]).Normalized();
+                }
+            }
+        }
+
+        Vector3 rest = pelvis[0];
+        for (int key = 0; key < pelvis.Length; key++)
+        {
+            pelvis[key] -= rest;
+        }
     }
 
     // The joint of every node, after checking that the nodes are the rig's own joints, at rest. A joint that no track
@@ -646,15 +710,30 @@ internal sealed class HumanClipLibrary : IHumanClips
         }
     }
 
-    private static void CheckRanges(IEnumerable<int> turned, Quaternion[] dense, int keys)
+    private static JointRange RangeOf(string clip, string joint)
+    {
+        foreach ((string names, string excepted, JointRange range) in JointRangeExceptions)
+        {
+            if (joint == excepted && Regex.IsMatch(clip, names))
+            {
+                return range;
+            }
+        }
+
+        return JointRanges[joint];
+    }
+
+    private static void CheckRanges(string clip, IEnumerable<int> turned, Quaternion[] dense, int keys)
     {
         List<(int Joint, JointRange Range, float Sign, bool Spine)> ranged = [];
         foreach (int joint in turned)
         {
             string name = HumanJoints.Names[joint];
             bool sided = name.EndsWith("-l", StringComparison.Ordinal) || name.EndsWith("-r", StringComparison.Ordinal);
-            if (JointRanges.TryGetValue(sided ? name[..^2] : name, out JointRange range))
+            string both = sided ? name[..^2] : name;
+            if (JointRanges.ContainsKey(both))
             {
+                JointRange range = RangeOf(clip, both);
                 float sign = name.EndsWith("-r", StringComparison.Ordinal) ? -1f : 1f;
                 ranged.Add((joint, range, sign, name is HumanJoints.Spine1 or HumanJoints.Spine2));
             }
@@ -665,7 +744,7 @@ internal sealed class HumanClipLibrary : IHumanClips
             Vector3 spine = default;
             foreach ((int joint, JointRange range, float sign, bool isSpine) in ranged)
             {
-                (float flex, float side, float twist) = SwingTwist(dense[(key * HumanJoints.Count) + joint]);
+                (float flex, float side, float twist) = Rotations.SwingTwist(dense[(key * HumanJoints.Count) + joint]);
                 if (!Within(flex, range.FlexMin, range.FlexMax) || !Within(sign * side, range.SideMin, range.SideMax)
                     || !Within(sign * twist, range.TwistMin, range.TwistMax))
                 {
@@ -683,19 +762,6 @@ internal sealed class HumanClipLibrary : IHumanClips
         }
 
         static bool Within(float degrees, float low, float high) => degrees >= low - DegreeSlack && degrees <= high + DegreeSlack;
-    }
-
-    // Degrees of a turn as a swing about X and Z after a twist about Y.
-    private static (float Flex, float Side, float Twist) SwingTwist(Quaternion turn)
-    {
-        float scale = (turn.W < 0f ? -1f : 1f) / turn.Length;
-        float x = turn.X * scale, y = turn.Y * scale, z = turn.Z * scale, w = turn.W * scale;
-        float length = MathF.Sqrt((y * y) + (w * w));
-        (float ty, float tw) = length > 1e-9f ? (y / length, w / length) : (0f, 1f);
-        float sx = (x * tw) + (z * ty), sz = (z * tw) - (x * ty), sw = (w * tw) + (y * ty);
-        float across = MathF.Sqrt((sx * sx) + (sz * sz));
-        float per = across > 1e-12f ? MathHelper.RadiansToDegrees(2f * MathF.Atan2(across, sw)) / across : 0f;
-        return (sx * per, sz * per, MathHelper.RadiansToDegrees(2f * MathF.Atan2(ty, tw)));
     }
 
     private static float Dot(Quaternion a, Quaternion b) => Vector3.Dot(a.Xyz, b.Xyz) + (a.W * b.W);
@@ -728,6 +794,8 @@ internal sealed class HumanClipLibrary : IHumanClips
         string Name,
         float Length,
         float Speed,
+        float Direction,
+        bool Led,
         bool Loops,
         bool Gait,
         string? Mirror,
@@ -753,6 +821,7 @@ internal sealed class HumanClipLibrary : IHumanClips
             return this with
             {
                 Name = name,
+                Direction = -Direction,
                 Mirror = null,
                 Stances = [Stances[1], Stances[0]],
                 Turns = turns,

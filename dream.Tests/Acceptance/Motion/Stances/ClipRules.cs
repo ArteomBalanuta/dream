@@ -57,6 +57,7 @@ internal static class ClipRules
         if (times.Select((t, i) => MathF.Abs(t - (i * step))).Max() > 1e-4f) problems.Add("the time grid is not uniform");
         if (samplers.Any(s => (int)s!["input"]! != (int)samplers[0]!["input"]!)) problems.Add("more than one time accessor");
 
+        JsonNode ranges = RangesOf((string)animation["name"]!, format);
         bool loop = (string?)meta["kind"] == "loop";
         foreach (JsonNode? channel in animation["channels"]!.AsArray())
         {
@@ -86,7 +87,7 @@ internal static class ClipRules
             if (turns.Any(q => MathF.Abs(q.Length - 1f) > 1e-4f)) problems.Add($"{joint}: not a unit quaternion");
             if (turns.Zip(turns.Skip(1)).Any(p => Dot(p.First, p.Second) < 0f)) problems.Add($"{joint}: neighbours of opposite sign");
             if (joint == HumanJoints.Root) CheckRootTurn(turns, format["root"]!, problems);
-            else CheckRange(joint, turns, format["jointRange"]!, problems);
+            else CheckRange(joint, turns, ranges, problems);
         }
 
         return problems;
@@ -115,6 +116,22 @@ internal static class ClipRules
 
     private static float Degrees(Quaternion a, Quaternion b) =>
         MathHelper.RadiansToDegrees(2f * MathF.Acos(Math.Min(MathF.Abs(Dot(a, b)), 1f)));
+
+    // jointRange, with the limits of the exceptions that hold for a clip of this name.
+    private static JsonNode RangesOf(string name, JsonNode format)
+    {
+        JsonNode ranges = format["jointRange"]!.DeepClone();
+        foreach (JsonNode? exception in format["jointRangeExceptions"]?.AsArray() ?? [])
+        {
+            if (!Regex.IsMatch(name, (string)exception!["names"]!)) continue;
+            foreach ((string joint, JsonNode? parts) in exception["jointRange"]!.AsObject())
+            {
+                foreach ((string part, JsonNode? limits) in parts!.AsObject()) ranges[joint]![part] = limits!.DeepClone();
+            }
+        }
+
+        return ranges;
+    }
 
     // Swing after twist about the joint's own Y; flex and side are the X and Z of the swing's rotation vector.
     private static void CheckRange(string joint, Quaternion[] turns, JsonNode ranges, List<string> problems)

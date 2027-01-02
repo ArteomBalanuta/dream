@@ -109,8 +109,18 @@ def _swing_twist(turns: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return sx * per, sz * per, np.degrees(2 * np.arctan2(ty, tw))
 
 
-def _check_ranges(rotations, form) -> None:
-    ranges = form["jointRange"]
+def _ranges_of(name: str, form) -> dict:
+    """The limits of `jointRange` for a clip of this name, with those of the exceptions that hold for it."""
+    ranges = dict(form["jointRange"])
+    for exception in form["jointRangeExceptions"]:
+        if re.fullmatch(exception["names"], name):
+            for joint, parts in exception["jointRange"].items():
+                ranges[joint] = {**ranges[joint], **parts}
+    return ranges
+
+
+def _check_ranges(name: str, rotations, form) -> None:
+    ranges = _ranges_of(name, form)
     measured = {}
     for joint, turns in rotations.items():
         base, sign = (joint[:-2], -1 if joint.endswith("-r") else 1) if joint.endswith(("-l", "-r")) else (joint, 1)
@@ -179,7 +189,7 @@ def _check(clip: ClipData, rig: Rig, form) -> None:
         _require(np.isfinite(offsets).all(), f"{name} has a place that is not finite")
         _require(not loop or np.abs(offsets[-1] - offsets[0]).max() <= _UNIT, f"loop: {name} does not end as it starts")
     _check_root(clip, form)
-    _check_ranges(clip.rotations, form)
+    _check_ranges(clip.name, clip.rotations, form)
     for name in ("strike", "chainAt"):
         if name in clip.meta:
             _require(np.abs(times - clip.meta[name]).min() <= _TIME, f"no key lies on {name}")

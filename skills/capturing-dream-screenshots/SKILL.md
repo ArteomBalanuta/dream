@@ -51,7 +51,8 @@ writes `NN-<step>.png` of the real back buffer, and closes itself. The full step
    on the next launch with no rebuild), `-Serial` (wait for any running `dream.exe` first, the old behaviour),
    `-IdentityFile` (only when given), `-AllowDevErrors`, `-TimeoutSeconds` (300), `-WaitForIdleSeconds` (900, with
    `-Serial`). Exit codes: 0 = PNGs written, 1 = timeout or no PNG, 2 = `-Serial` wait aborted, 3 = a `dev:` step
-   replied `[dev] error:` or got no reply (unless `-AllowDevErrors`). Output: `<OutRoot>\<Name>\NN-<step>.png`,
+   replied `[dev] error:` or got no reply (unless `-AllowDevErrors`), 4 = a `wear:`, `act:` or `crowd:` step failed
+   (`-AllowDevErrors` does not hide it). Where several apply, the first of 1, 3, 4 is taken. Output: `<OutRoot>\<Name>\NN-<step>.png`,
    `out.log`, `err.log`; every `[hud-capture] dev` line is echoed in the summary.
 3. Parallel captures: launch several with distinct `-Name` (one PowerShell job or process each); each gets its own
    world and data dir. Only a capture on a kept, shared data dir must wait for the previous one.
@@ -80,13 +81,23 @@ writes `NN-<step>.png` of the real back buffer, and closes itself. The full step
 5. Look at the PNGs (Read them). Measure when a number matters:
    `python tools/ui-assets/tests/check_look.py <png> --actor-from-log <out.log>` (A1 value tails, A3 actor contrast).
 
-## Before you capture equipment at all: the model sheet
+## Before you capture equipment: a picture without a window
 
-A capture is the wrong first tool for a geometry question. The gallery step is chosen from the
-client clock, so you cannot ask a run for a named piece, and a Release build plus two runs is
-minutes. `tools/ui-assets/tests/modelsheet.py` composes every model in both equipment catalogues out
-of the unit meshes the engine actually builds and draws all 50, by name, at the shipped camera
-angle, in about a second:
+A capture is the wrong first tool for a question of shape or colour: it needs a Release build and a window. The
+picture tool (`tools/ui-assets/contracts/picture_tool.md`) draws an item, a set or a clip with the game's camera in
+seconds, opens no window and may run beside anything:
+
+```powershell
+python tools/ui-assets/pictures item held.weapon.sword
+python tools/ui-assets/pictures clip forward-walk --phase 0.25
+```
+
+`set`, `strip` and `compare` are in the same contract; one the tool answers with "is not there yet" has not been
+built. Use a capture for what a picture cannot show: shadows,
+fog, bloom, the other lights, movement in the world and the frame rate.
+
+For the items that are still part models, `tools/ui-assets/tests/modelsheet.py` draws every model of both
+equipment catalogues out of the unit meshes the engine builds, by name:
 
 ```powershell
 $dump = "$env:TEMP\shapes"
@@ -96,19 +107,33 @@ python tools\ui-assets\tests\modelsheet.py $dump armour.png armour
 python tools\ui-assets\tests\shapesheet.py $dump shapes.png     # the primitives alone
 ```
 
-It is NOT the engine: no tint, no equipment pattern, no point lights, no shadow, one constant gain.
-Use it for "is this piece the shape I meant, does it read as one object, is any part a floating
-slab", and use a capture for everything in the list at the end of the next section. In pass 4 the
-sheet found three defects in one picture each - a Lame whose steps were 0.01 of a radius and
-rendered as a smooth taper, a wing whose ribs were a third of a pixel deep, and five back items
-reading as loose rectangles - and every one of them was green on every gate.
+## Showing gear, a pose and a crowd
+
+Three capture steps change only what this client draws: no inventory, stats or network traffic. None writes a PNG,
+so follow them with `snap`.
+
+- `wear:` shows gear on the local player without owning it: visual ids joined by `+`, `set.<name>`
+  (`leather`, `iron`, `plate`, `sorcerer`), `off.<visual id>` for the off hand, or `wear:off`.
+  Example: `play,keys:g:3,wear:set.plate+held.weapon.sword+held.shield.kite,wait:60,snap`.
+- `act:<action>[:<milliseconds>]` holds a moment of `stand`, `walk`, `run`, `sprint`, `attack`, `runattack` or of a
+  skill by its key; `act:off` ends it. It needs `DREAM_NEW_FIGURE=1`.
+  Example: `play,keys:g:3,act:walk:700,wait:60,snap`. **It shows nothing in the picture until moments are played**:
+  the state and the log change, the figure goes on standing.
+- `crowd:<n>` (0 to 8) lets n geared players walk a circle round the place where the local player stands, for the frame rate.
+  Example: `play,keys:g:3,crowd:8,wait:600,snap,crowd:0`.
+
+A step that names something unknown changes nothing, logs `[hud-capture] <wear|act|crowd> failed: <reason>` and
+makes `capture.ps1` end with exit code 4, also with `-AllowDevErrors`. The summary prints all their lines under
+`--- gear steps ---`.
 
 ## Looking at worn and held equipment
+
+Name the gear with `wear:` and the pose with `act:`, as above. The gallery stays for browsing the catalogue.
 
 Equipment is the one thing a normal capture shows badly: the shipped window puts the whole figure at
 **28 x 101 px**, and a helm is then about 14 x 12. Three things together make it inspectable.
 
-1. **Turn on the gallery.** `-Env "DREAM_LOOPBACK_REMOTE_PLAYERS=1"` puts the item gallery in the
+1. **To browse, turn on the gallery.** `-Env "DREAM_LOOPBACK_REMOTE_PLAYERS=1"` puts the item gallery in the
    local player's hands AND on two orbiting remote figures: every three seconds each one takes the
    next item in every slot, so the whole catalog cycles with no items, no vendor and no starter kit.
 2. **Make the window tall.** Put `size:1600:1800` early in the script. The isometric camera is a

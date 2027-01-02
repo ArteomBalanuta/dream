@@ -11,6 +11,10 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from pictures.partmodels import load_obj  # noqa: E402
+
 SRC = sys.argv[1]
 OUT = sys.argv[2]
 TILE = int(sys.argv[3]) if len(sys.argv) > 3 else 176
@@ -21,19 +25,6 @@ PITCH = math.radians(50.0)
 YAW = math.radians(45.0)
 LIGHT = np.array([0.45, 0.80, 0.40])
 LIGHT /= np.linalg.norm(LIGHT)
-
-
-def load_obj(path):
-    pos, nrm, faces = [], [], []
-    with open(path) as fh:
-        for line in fh:
-            if line.startswith("v "):
-                pos.append([float(x) for x in line.split()[1:4]])
-            elif line.startswith("vn "):
-                nrm.append([float(x) for x in line.split()[1:4]])
-            elif line.startswith("f "):
-                faces.append([int(t.split("/")[0]) - 1 for t in line.split()[1:4]])
-    return np.array(pos), np.array(nrm), np.array(faces, dtype=np.int64)
 
 
 def view_matrix():

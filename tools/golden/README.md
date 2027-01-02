@@ -21,6 +21,19 @@ Build the capture exe first (see the capture skill), or pass `-Bin`.
 
 `golden.py` can be used directly: `compare <actualDir> <scene>`, `record <scene> <dir> <dir> <dir> [...]`, `selftest`.
 
+## The gear scenes
+
+`gear-rest-day`, `gear-rest-night`, `gear-motion-day` and `gear-motion-night` show the new figure
+(`DREAM_NEW_FIGURE=1`) in the plate set with sword and kite shield: standing, running and in a running attack, at
+18 m and at 10 m. They have no baseline yet. They wait until held moments are played by the figure and the plate set
+has its models; recorded before that, they would pin a standing figure in stand-ins.
+
+Until they are recorded, `-Scene all` fails for them (`no baseline`). Record each with `-Record`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\golden\run.ps1 -Scene gear-rest-day -Record -Runs 10
+```
+
 ## Scene file `scenes/<name>.json`
 
 ```json

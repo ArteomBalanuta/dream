@@ -2,7 +2,7 @@
 
 Each asset's files are the same art as what its family builds now, the generated tables are fresh, and the family
 folders of dream/animations hold no file that no asset owns. Nothing below the repository is written.
-No family ships an asset yet, so the check first proves on made-up ones that it finds what it looks for.
+Beside that, a process of its own proves on made-up assets that the check finds what it looks for.
 Usage: python check_assets.py [--full] [--only PATTERN] [--selftest]
 """
 import argparse
@@ -11,8 +11,10 @@ import fnmatch
 import importlib
 import json
 import struct
+import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[2]
@@ -30,6 +32,7 @@ OLD_FILES = ("players/player-grim.glb", "npcs/villager-smith.glb", "npcs/village
              "npcs/villager-warden.glb")
 ONLY_WITH_FULL = ("fit_poses",)     # stale on purpose in the task that changes a clip
 ALWAYS_MADE = ("body_form",)        # a table that no family makes any more would otherwise pass
+WORKERS = 3                         # asset processes; with the self-test beside them, four processes
 
 
 def check(tools: Path, game: Path, only: str | None, full: bool) -> list[str]:
@@ -40,13 +43,16 @@ def check(tools: Path, game: Path, only: str | None, full: bool) -> list[str]:
         jobs = [job for job in jobs if fnmatch.fnmatch(job.name, only)]
         if not jobs:
             raise LookupError(f"no asset matches {only}")
-    report = kit.build(jobs, game, write=False)
+    # the tables are made in this process while the assets are built in theirs
+    with ThreadPoolExecutor(1) as beside:
+        made = None if only is not None else beside.submit(jobs_of.build_tables, tools, None, write=False)
+        report = kit.build(jobs, game, WORKERS, write=False)
     problems = [f"{asset}: {error}" for asset, error in report.failed.items()]
     problems += [f"{path}: missing or not the art its family builds now" for path in report.stale]
     if only is not None:
         return problems
 
-    tables = jobs_of.build_tables(tools, None, write=False)
+    tables = made.result()
     problems += [f"{family}: {error}" for family, error in tables.failed.items()]
     problems += [f"table {name}: not what its family makes now" for name in tables.stale
                  if full or name not in ONLY_WITH_FULL]
@@ -123,6 +129,25 @@ def made_up(folder: Path):
         forget_families()
 
 
+@contextlib.contextmanager
+def built_once():
+    """Each asset is built one time, here in this process; every later look compares with those bytes."""
+    jobs_of = importlib.import_module("artkit.jobs")
+    real, made = jobs_of._run, {}
+
+    def run(jobs, workers):
+        for job in jobs:
+            if job not in made:
+                made[job] = jobs_of._work(job.family, job.name)
+        return [made[job] for job in jobs]
+
+    jobs_of._run = run
+    try:
+        yield
+    finally:
+        jobs_of._run = real
+
+
 def moved_vertex(data: bytes) -> bytes:
     """The same GLB with its first position moved by a hundredth of a unit."""
     length = struct.unpack_from("<I", data, 12)[0]
@@ -138,11 +163,11 @@ def moved_vertex(data: bytes) -> bytes:
 def selftest() -> list[str]:
     """What the check gets wrong on made-up art: nothing when it passes good files and finds each broken one."""
     problems = []
-    with tempfile.TemporaryDirectory() as folder, made_up(Path(folder).resolve()) as (tools, game):
+    with tempfile.TemporaryDirectory() as folder, made_up(Path(folder).resolve()) as (tools, game), built_once():
         glb = game / "animations" / "equipment" / "blade.glb"
         table = tools / "contracts" / "body_form.json"
         foreign = game / "animations" / "npcs" / "stray.glb"
-        report = kit.build(kit.discover(tools), game, 1)
+        report = kit.build(kit.discover(tools), game)
         importlib.import_module("artkit.jobs").build_tables(tools, None)
         if report.failed or not glb.is_file() or not table.is_file():
             return [f"selftest: the made-up art did not build: {dict(report.failed)}"]
@@ -180,22 +205,36 @@ def selftest() -> list[str]:
 
 # run --------------------------------------------------------------------------------------------
 
+def proved(process: subprocess.Popen) -> list[str]:
+    """The problems of the self-test that ran beside, without the line that only counts them."""
+    said = [line for line in process.communicate()[0].splitlines() if not line.startswith("assets: ")]
+    if process.returncode == 0:
+        return []
+    return said or [f"selftest: exit code {process.returncode}"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true", help="hold fit_poses fresh too")
     parser.add_argument("--only", metavar="PATTERN", help="only the assets whose name matches")
     parser.add_argument("--selftest", action="store_true", help="only prove the check on made-up art")
     options = parser.parse_args()
-    problems = []
+    problems, proof = [], None
     try:
-        problems += selftest()
-        if not options.selftest:
+        if options.selftest:
+            problems += selftest()
+        else:
+            proof = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--selftest"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
             problems += check(TOOLS, GAME, options.only, options.full)
     except LookupError as error:
         print(error)
         return 2
     except Exception as error:
         problems.append(f"{type(error).__name__}: {' '.join(str(error).split())}")
+    finally:
+        if proof is not None:
+            problems[:0] = proved(proof)
     for problem in problems:
         print(problem)
     print(f"assets: {len(problems)} problems")

@@ -41,7 +41,7 @@ public sealed class PlaySceneMotionHeldKeyTests
         }
 
         run.Frames(30, [Keys.W]);
-        Assert.Equal("forward-walk", run.Pose.Report.Clip);
+        AssertGait(run);
 
         int moving = 0;
         while (run.Speed >= StandsBelow || moving == 0)
@@ -50,11 +50,13 @@ public sealed class PlaySceneMotionHeldKeyTests
             Assert.True(++moving < 600, $"The body never stands: {run.Say()}");
         }
 
-        int standing = 0;
+        // A jump counts from its landing: in the air the second does not run.
+        int standing = 0, frames = 0;
         while (run.Pose.Report.Clip != "idle")
         {
             run.Frames(1, [held]);
-            Assert.True(++standing < 60, $"One second after its body stands the figure still walks: {run.Say()}");
+            standing += run.Last.Grounded ? 1 : 0;
+            Assert.True(standing < 60 && ++frames < 600, $"One second after its body stands the figure still moves: {run.Say()}");
         }
 
         for (int i = 0; i < 60; i++)
@@ -78,12 +80,15 @@ public sealed class PlaySceneMotionHeldKeyTests
         {
             run.Frames(1, [Keys.S, .. sprint]);
             slow += run.Speed < StandsBelow ? 1 : 0;
-            Assert.Equal("forward-walk", run.Pose.Report.Clip);
+            AssertGait(run);
         }
 
         Assert.True(slow > 0, "The body never passed through a standstill.");
         Assert.True(Vector3.Dot(before, run.Last.Velocity) < 0f, "The body did not turn back.");
     }
+
+    // Any gait: the clips of the legs that travel.
+    private static void AssertGait(Run run) => Assert.Matches("^(forward|back|left|right)-", run.Pose.Report.Clip);
 
     private sealed class Run : IAsyncDisposable
     {

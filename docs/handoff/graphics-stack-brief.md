@@ -1,14 +1,14 @@
 # Graphics stack brief — `dream`
 
-Written 2026-11-19 against master `ccb2068e`. Everything below was read out of the code, not
-remembered.
+Written 2026-11-19 against master `ccb2068e`; the frame, lighting, camera and headroom parts were read
+again on 2027-01-01 at `805b85ec`. Everything below was read out of the code, not remembered.
 
 ## The one-line answer
 
 **There is no game engine.** `dream` is a custom renderer written directly against **OpenGL 3.3
 core** (GLSL `#version 330 core`) through **OpenTK 4.9.4**, in **C# / .NET 10**. No Unity, no
-Unreal, no Godot, no MonoGame, no Veldrid, no intermediate render framework. About 24 hand-written
-GLSL shaders and ~40k lines of C# rendering code are the whole graphics layer.
+Unreal, no Godot, no MonoGame, no Veldrid, no intermediate render framework. About 30 hand-written
+GLSL files and ~40k lines of C# rendering code are the whole graphics layer.
 
 Anything an engine would normally hand you — the render graph, batching, the material model, the
 lighting rig, the HUD compositor, the asset pipeline — exists here as project code that can be
@@ -33,48 +33,58 @@ Entry point: `dream/Application/Game.cs` (`OnRenderFrame`) then `dream/Client/Sc
 
 ## Frame structure
 
-One pass over the default framebuffer. **The only FBO in the entire codebase is the shadow map**
-(`dream/Rendering/Shadows/ShadowMapTargets.cs`). There is no HDR target, no G-buffer, no
-post-processing chain, no bloom, no SSAO, no TAA, no colour grading.
+The world is drawn into an **HDR scene target** (RGBA16F, `dream/Rendering/Post/SceneTarget.cs`), multisampled
+like the window and resolved before the **post chain** (`PostChain.cs`) writes it to the default framebuffer:
+bloom at a quarter resolution, then a tone shoulder (`dream/shaders/postTone.glsl`). The other offscreen targets
+are the shadow maps (`dream/Rendering/Shadows/ShadowMapTargets.cs`). There is no G-buffer, no SSAO, no TAA and no
+colour grading. `DREAM_POST=0`, or a driver that cannot make the float target, draws straight to the window.
 
 Per frame, in order (from `PlayScene.Render.cs`):
 
 1. **Sky model evaluated** — time of day drives sun/moon direction and colour, ambient sky/ground,
    fog colour. Clear colour is the horizon colour, so uncovered pixels already match the distance.
-2. **Shadows** — sun (single 2048 ortho map, 9-tap PCF) plus up to 4 casting fires into a
+2. **Shadows** — the stronger of sun and moon (single 2048 ortho map, 9-tap PCF) plus up to 4 casting fires into a
    4x4x2048 atlas, 4 perspective faces each. `dream/Rendering/Shadows/`.
 3. **World** — static voxel/cube terrain, chunked and frustum-culled, instanced.
    `dream/Rendering/World/StaticWorldChunkRenderer.cs`. Props on top.
 4. **Actors** — skinned glTF models: enemies, local player, remote players.
 5. **Economy entities, sky dome, boundary mist, war mist.**
 6. **Effects pass** — skill FX, particles. `dream/Rendering/Effects/`.
-7. **HUD** — the classic HUD batch, then optionally the ImGui dev overlay.
-8. `SwapBuffers`, then `CheckGLErrorsAfterFrame`.
+7. **Post** — multisample resolve, bright pass, blur, tone shoulder, onto the window.
+8. **HUD** — the classic HUD batch, then optionally the ImGui dev overlay. It is drawn after the shoulder, so its
+   colours are not rolled off.
+9. `SwapBuffers`, then `CheckGLErrorsAfterFrame`.
 
 GPU timing is already instrumented per section — `GpuTimerSection { World, Actors, Hud, Effects,
-Shadows }` in `dream/Rendering/Core/GpuFrameTimer.cs` — plus CPU-side `RenderCounters` for draw
+Shadows, Post }` in `dream/Rendering/Core/GpuFrameTimer.cs` — plus CPU-side `RenderCounters` for draw
 calls, program binds and uniform uploads. **Real per-section numbers are available before
 proposing anything.** Use them rather than guessing.
 
 ## The lighting model — read this before touching any colour
 
 This is the most important constraint in the project and the most common source of wasted work.
-The pipeline is **strictly linear in albedo, with no tonemap and no gamma encode.** Final output
-is a flat multiply followed by a hardware clamp:
+The pipeline is **linear in albedo with no gamma encode**. The world shaders multiply by an exposure and write
+into the HDR target without clamping; the only tone curve is the shoulder of the post chain, which is the identity
+below a max channel of **0.80** and bends what is above it towards 1.0:
 
 ```glsl
 // lighting.glsl
-vec3 dreamExpose(vec3 c) { return c * uLightingParams.x; }   // that is the entire "tonemap"
+vec3 dreamExpose(vec3 c) { return c * uLightingParams.x; }
+
+// postTone.glsl, applied to scene + bloom
+m = max(c.r, c.g, c.b)
+m <= 0.80 ? c : c * (0.80 + 0.20 * t / (t + 0.20)) / m     // t = m - 0.80
 ```
 
 The full actor transfer function, verified line-by-line against the shaders:
 
 ```
 G    = ambient(n)*ambientScale + (directShaded(n,p) + points(n,p)) * 0.75
-out  = clamp(max(albedo*G, albedo*floor) * exposure + emissive, 0, 1)
+lit  = max(albedo*G, albedo*floor) + specular + rim          # specular and rim: equipment and actors that ask
+out  = shoulder(lit * exposure + emissive + bloom)           # fog and boundary mist lie between
 ambient(n) = mix(ambientGround, ambientSky, n.y*0.5 + 0.5)
 direct(n)  = max(dot(n,sunDir),0)*sunI*sunCol + max(dot(n,moonDir),0)*moonI*moonCol
-points: s = d^2/r^2 ; f = clamp(1-s,0,1)^2 / (1 + 1.5*s)
+points: s = d^2/r^2 ; f = 1.27 * clamp(1-s^2,0,1)^2 / (1 + 8*s)
         contribution = colour * f * (0.25 + 0.75*max(dot(n,l),0)) * lightV
 albedo = texel/255 * baseColorFactor      # the texture bytes ARE linear albedo
 ```
@@ -83,12 +93,13 @@ Consequences to design around:
 
 - **Texture bytes are linear albedo, not sRGB.** There is no sRGB framebuffer and no
   `GL_FRAMEBUFFER_SRGB` anywhere in the codebase.
-- **Gain reaches ~2.17x with no roll-off.** An authored channel much above **~0.42** clips to flat
-  white on screen. That is a hard ceiling on authored art, not a style preference.
-- **It is a *channel* that clips, not a luma.** A saturated colour blows out one channel while its
-  luma still looks safe. Any brightness bound must be on the max channel.
-- Lighting is Lambert plus hemispherical ambient. **No specular, no normal maps, no PBR BRDF** in
-  the world path, despite the art being authored through a PBR-ish offline forge.
+- **Gain reaches ~2.17x.** An authored channel much above **~0.42** lands above the knee beside a fire, where
+  the shoulder compresses it and it loses its detail. Keep lit authored colours at or below 0.40 per channel.
+- **It is a *channel* that rolls off, not a luma.** A saturated colour can push one channel over the knee while
+  its luma still looks safe. Any brightness bound must be on the max channel.
+- Diffuse light is Lambert plus hemispherical ambient. On top of it there is **specular** light: a normalised
+  Blinn-Phong lobe with a rim (`dream/shaders/surface.glsl`) on equipment, on the actors that ask for it and on
+  the world materials that have a response (`cubeFragment.glsl`). There is still no PBR BRDF.
 - Point lights: **hard cap of 16** per frame (`LightList.MaxLights`), of which at most 4 cast
   shadows.
 - Fog is exponential-squared on distance; its origin is the isometric focus, not the eye.
@@ -101,10 +112,14 @@ the new contract becomes.
 
 ## Camera
 
-Isometric is the only reachable view. It is a **perspective** projection at a fixed rig, not a true
-orthographic iso (`dream/Client/Presentation/IsometricView.cs`):
+Isometric is the only reachable view. It is a **perspective** projection, not a true orthographic iso
+(`dream/Client/Presentation/IsometricView.cs`), placed by the tactical camera
+(`dream/Client/CameraControl/TacticalCameraRig.cs`):
 
-- pitch 50 deg, yaw 45 deg, distance 18 units, FOV 35 deg, near 1, far 98
+- pitch 50 deg, FOV 35 deg, near 1, far distance + 80
+- yaw 45 deg and distance 18 units by default; the player can rotate and pan
+- zoom in and out between 10 m and `TacticalCameraLimits.MaxDistance` (about 22 m), the farthest view the sun
+  shadow volume still covers
 - vertical smoothing 0.18 s, snap at 4 units
 
 The HUD and startup menu use `CreateOrthographicOffCenter`; the world does not.
@@ -160,20 +175,17 @@ Not a work plan — these are the gaps worth knowing exist. Choose with measurem
 
 **Lighting / material**
 
-- No specular and no normal mapping anywhere in the world path. Everything is Lambert over flat
-  albedo, which is the deepest reason surfaces read as painted rather than lit.
-- No tonemap at all. A filmic or even Reinhard curve would reclaim the whole top end of the range
-  and remove the ~0.42 authoring ceiling that currently constrains every art decision in the
-  project. **Probably the highest-leverage single change available** — it would let a lot of
-  existing art breathe without being redrawn. But it invalidates every brightness gate and every
-  authored albedo at once, so it is a project, not a patch, and it needs the HDR target below.
-- No ambient occlusion of any kind.
+- Specular light is an added Blinn-Phong lobe, not a material model for everything: surfaces without a response
+  are still Lambert over albedo. Terrain bumps its normal from the tile's relief height; it has no normal maps.
+- The tone shoulder only rescues the bright end. It is the identity below 0.80, so it does not lift the
+  ~0.42 authoring ceiling by itself; a full filmic curve would, and would invalidate every brightness gate and
+  authored albedo at once.
+- No screen-space ambient occlusion.
 - A 16-light cap with 4 shadow casters is low for a torchlit gothic setting.
 
 **Pipeline**
 
-- No post chain at all: no bloom for the fires and gems, no colour grading, no vignette, no
-  depth of field. An HDR render target is the prerequisite for all of it and for the tonemap above.
+- The post chain does bloom and the shoulder only: no colour grading, vignette or depth of field.
 - MSAA 4x is the only antialiasing.
 - Single-threaded render loop.
 

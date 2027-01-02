@@ -1,6 +1,5 @@
 """ArtKit, the art library behind `contracts.artkit`: import from there.
 
-The functions that measure a figure are not here yet, so the contract raises NotImplementedError for them.
 `rigid_parts` holds the helpers of the old generators and is taken by its own name. `glb` exports no function; it is
 imported so that the readers find the module as `artkit.glb`.
 """
@@ -15,6 +14,7 @@ from artkit.field import cone, ellipsoid, gradient, surface_nets, union
 from artkit.flatten import unwrap
 from artkit.jobs import build, discover, fresh
 from artkit.light import occlusion, raster
+from artkit.measure import clearance, coverage, open_edges, piercing, show_through, stretch
 from artkit.paint import Painter
 from artkit.plates import curve, limb, mirrored, plate, sheet
 from artkit.rig import load_rig, pose, skin
