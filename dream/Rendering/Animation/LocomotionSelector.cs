@@ -365,7 +365,7 @@ internal static class LocomotionSelector
     // Struck from the front it falls on its back.
     private static int DeathClip(HumanMotionState state, in ActorMotionInputs inputs)
     {
-        Vector3 from = inputs.HitFrom.Xz.LengthSquared > 0f ? inputs.HitFrom : state.HitFrom;
+        Vector3 from = inputs.HitFrom;
         float ahead = (from.X * MathF.Sin(state.Yaw)) + (from.Z * MathF.Cos(state.Yaw));
         int clip = ahead < 0f ? state.Moves.DieFront : state.Moves.DieBack;
         return clip >= 0 ? clip : Math.Max(state.Moves.DieBack, state.Moves.DieFront);
