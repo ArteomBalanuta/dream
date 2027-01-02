@@ -234,7 +234,8 @@ internal static class FootSolver
                 own.ChangeAge = 0f;
             }
 
-            own.Landed = own.Landing && !state.Airborne;
+            // Only a foot that had the time to come to where it lands stands there at once.
+            own.Landed = own.Landing && !state.Airborne && own.SettleAge >= own.Place.Seconds;
             own.Landing = lands;
             targets[foot].Speed = seconds > 0f ? (targets[foot].Ankle - own.ClipAnkle) / seconds : Vector3.Zero;
         }
