@@ -64,11 +64,20 @@ public sealed class MotionStageOrderTests
             AttackSerial = 1, AttackIntervalSeconds = .4f, SkillSerial = 1, SkillKey = "made-up", SkillAgeSeconds = 0f,
             HitSerial = 1, Grounded = false, MainHand = "held.weapon.sword", OffHand = "held.shield.buckler", WearsCloth = true,
         };
+        // Only the busy one wears cloth, whose chains hang and swing on their own joints.
+        int[] body = [.. Enumerable.Range(0, HumanJoints.Count).Where(joint => !IsCloth(joint))];
         for (int i = 0; i < 20; i++)
         {
-            Assert.Equal(calm.Step().Joints.ToArray(), busy.Step().Joints.ToArray());
+            ActorPose still = calm.Step(), hit = busy.Step();
+            foreach (int joint in body)
+            {
+                Assert.Equal(still.Joints[joint], hit.Joints[joint]);
+            }
         }
     }
+
+    private static bool IsCloth(int joint) =>
+        ((string[])["cloak", "skirt", "wing"]).Any(chain => HumanJoints.Names[joint].StartsWith(chain, StringComparison.Ordinal));
 
     [Fact]
     public void AHitFlashesAndFades_AndStartsAgainAtMostEveryFifteenHundredths()

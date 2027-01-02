@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Dream.Rendering.Contracts;
 using OpenTK.Mathematics;
 
@@ -9,6 +10,7 @@ namespace Dream.Rendering.Animation;
 public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
 {
     private readonly IHumanClips _clips;
+    private readonly MoveClips _moves;
     private readonly Dictionary<ActorKey, HumanMotionState> _actors = [];
     private readonly Stack<HumanMotionState> _pool = new();
     private readonly List<ActorKey> _gone = [];
@@ -30,7 +32,11 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     {
     }
 
-    internal ActorMotionSystem(IHumanClips clips) => _clips = clips;
+    internal ActorMotionSystem(IHumanClips clips)
+    {
+        _clips = clips;
+        _moves = new MoveClips(clips);
+    }
 
     internal ReadOnlySpan<FootContact> Contacts => _contacts.Contacts;
 
@@ -39,6 +45,7 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
         seconds = float.IsFinite(seconds) && seconds > 0f ? seconds : 0f;
         _frame++;
         _contacts.Clear();
+        HeldPoses = 0;
         foreach (ref readonly ActorMotionInputs inputs in actors)
         {
             Solve(in inputs, seconds);
@@ -54,6 +61,9 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     }
 
     public int PendingClips => _clips.Pending;
+
+    // The poses published again, unchanged, in the last advance.
+    internal int HeldPoses { get; private set; }
 
     public ReadOnlySpan<EnemyPose> Enemies => default;
 
@@ -89,13 +99,14 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     {
         if (!_pool.TryPop(out HumanMotionState? state))
         {
-            state = new HumanMotionState(_clips, actor);
+            state = new HumanMotionState(_clips, actor, _moves);
         }
 
         state.Pose.Assign(actor);
-        while (state.Pose.Revision <= _retired)
+        if (state.Pose.Revision <= _retired)
         {
-            Hold(state);
+            // In one step, however long ago the other record was retired.
+            SetRevision(state.Pose, _retired + 1);
         }
 
         state.StartFresh();
@@ -125,13 +136,18 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
     }
 
     // The same pose again, under a new revision.
-    private static void Hold(HumanMotionState state)
+    private void Hold(HumanMotionState state)
     {
+        HeldPoses++;
         ActorPose pose = state.Pose;
         Matrix4 model = pose.ModelMatrix;
         ActorAnimationReport report = pose.Report;
         pose.Publish(in model, pose.HitFlash, pose.IsDead, pose.MainHandInLeft, in report);
     }
+
+    // The pose is a contract: its revision has no setter for others.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_Revision")]
+    private static extern void SetRevision(ActorPose pose, uint revision);
 
     // A cast that never was has an age of positive infinity, so that one is only checked for not being a number.
     private static bool Usable(in ActorMotionInputs inputs) =>
@@ -158,6 +174,14 @@ public sealed class ActorMotionSystem : IActorPoseSource, IEnemyPoseSource
         public float Length(int clip) => 0f;
 
         public float Speed(int clip) => 0f;
+
+        public float Direction(int clip) => 0f;
+
+        public float Landing(int clip) => 0f;
+
+        public float StanceShare(int clip) => 1f;
+
+        public bool LegsLed(int clip) => false;
 
         public bool Loops(int clip) => false;
 
